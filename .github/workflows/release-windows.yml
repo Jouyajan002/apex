@@ -1,0 +1,192 @@
+name: اپیکس — نسخهٔ نصبیِ ویندوز ۱۰/۱۱ (Tauri)
+
+# با ساختِ تگِ نسخه (مثلاً v2.0.0) اجرا می‌شود و برای هر «هویتِ نصب» یک نصب‌کننده می‌سازد:
+#   store → همان شناسهٔ نصبِ «APEX Store Manager» (com.hesabdar.desktop) — روی نسخهٔ قبلی نصب می‌شود
+#   pump  → همان شناسهٔ نصبِ «APEX Pump Station Manager» (com.apexpump.station.desktop)
+# هر دو نصب‌کننده «اپیکسِ کامل» (همهٔ ماژول‌ها) هستند؛ فقط هویتِ نصب فرق دارد تا داده‌های قبلیِ
+# هر کاربر دست‌نخورده بماند. نامِ فایل‌ها: APEX-store_… و APEX-pump_… (بروزرسانیِ داخلِ برنامه
+# هر کاربر را فقط به نصب‌کنندهٔ هویتِ خودش می‌برد).
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: ویندوز (x64) — ${{ matrix.flavor }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [ store, pump ]
+
+    steps:
+      - name: دریافت کد
+        uses: actions/checkout@v4
+
+      - name: تعیینِ نسخه و بررسیِ هماهنگی با ota-versions.json
+        id: ver
+        shell: pwsh
+        run: |
+          $shell = (Get-Content ota-versions.json -Raw | ConvertFrom-Json).shell
+          $ref = "${{ github.ref_name }}"
+          if ("${{ github.ref }}" -like 'refs/tags/v*') {
+            $v = $ref -replace '^v',''
+            if ($v -ne $shell) { throw "نسخهٔ تگ ($v) با shell در ota-versions.json ($shell) یکی نیست. اول ota-versions.json را درست کنید." }
+          } else { $v = $shell }
+          "v=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "نسخه: $v | هویتِ نصب: ${{ matrix.flavor }}"
+
+      # src-tauriِ همان هویتِ نصب (identifier، آیکن، main.rs) به ریشه کپی می‌شود
+      - name: آماده‌سازیِ src-tauri (${{ matrix.flavor }})
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (Test-Path src-tauri) { Remove-Item -Recurse -Force src-tauri }
+          Copy-Item -Recurse "native/${{ matrix.flavor }}/src-tauri" src-tauri
+          Get-ChildItem src-tauri | Select-Object Name
+
+      - name: نصب Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: کشِ Rust
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+          prefix-key: 'apex-${{ matrix.flavor }}'
+
+      - name: کشِ Tauri CLI
+        id: cli-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-tauri.exe
+          key: cargo-tauri-v2-${{ runner.os }}
+
+      - name: نصب Tauri CLI
+        if: steps.cli-cache.outputs.cache-hit != 'true'
+        run: cargo install tauri-cli --version "^2" --locked
+
+      - name: راه‌اندازیِ Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # فقط عنوانِ پنجره «اپیکس» می‌شود؛ productName و identifier عمداً عوض نمی‌شوند تا نصب
+      # «روی» نسخهٔ قبلی انجام شود (نه کنارِ آن) و پوشهٔ دادهٔ WebView همان بماند.
+      - name: عنوانِ پنجره
+        run: node -e "const fs=require('fs'),f='src-tauri/tauri.conf.json',j=JSON.parse(fs.readFileSync(f,'utf8'));j.app.windows[0].title='\u0627\u067e\u06cc\u06a9\u0633 \u2014 APEX';fs.writeFileSync(f,JSON.stringify(j,null,2)+'\n');console.log('identifier:',j.identifier,'| productName:',j.productName)"
+
+      # خروجیِ نصبیِ اپیکس: لانچر + همهٔ ماژول‌ها (بدونِ service-worker/pwa-register، مثلِ قبل)
+      - name: ساختِ dist-web
+        shell: pwsh
+        env:
+          APEX_OTA_PUBLIC_JWK: ${{ vars.APEX_OTA_PUBLIC_JWK }}
+        run: node tools/build-web.js --target native --flavor ${{ matrix.flavor }} --shell-version ${{ steps.ver.outputs.v }} --out src-tauri/dist-web
+
+      - name: تنظیمِ ورودِ گوگلِ پمپ استیشن (کلاینتِ وب)
+        shell: bash
+        env:
+          WEB_ID: ${{ secrets.APEXPS_GOOGLE_WEB_CLIENT_ID }}
+          REDIRECT: ${{ secrets.APEXPS_OAUTH_REDIRECT_URL }}
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.event.repository.name }}
+        run: |
+          F="src-tauri/dist-web/modules/pump/jouya-google-config.js"
+          if [ ! -f "$F" ]; then echo "::warning::$F پیدا نشد"; exit 0; fi
+          if [ -z "$REDIRECT" ]; then REDIRECT="https://$(echo "$OWNER" | tr '[:upper:]' '[:lower:]').github.io/$REPO/modules/pump/oauth-callback.html"; fi
+          node -e '
+            const fs=require("fs"), f=process.argv[1], id=process.env.WEB_ID||"", rd=process.env.REDIRECT||"";
+            let s=fs.readFileSync(f,"utf8");
+            if (id) s=s.replace(/var WEB_CLIENT_ID = \x27[^\x27]*\x27;/, "var WEB_CLIENT_ID = " + JSON.stringify(id).replace(/"/g,"\x27") + ";");
+            if (rd) s=s.replace(/var OAUTH_REDIRECT_URL = \x27[^\x27]*\x27;/, "var OAUTH_REDIRECT_URL = " + JSON.stringify(rd).replace(/"/g,"\x27") + ";");
+            fs.writeFileSync(f,s);
+          ' "$F"
+
+      - name: تزریقِ نسخه در tauri.conf.json و Cargo.toml
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.v }}"
+          $p = 'src-tauri/tauri.conf.json'
+          (Get-Content $p -Raw) -replace '("version"\s*:\s*")[^"]*(")', ('${1}' + $v + '${2}') | Set-Content -Encoding UTF8 $p
+          $c = 'src-tauri/Cargo.toml'
+          (Get-Content $c -Raw) -replace '(?m)^(version\s*=\s*")[^"]*(")', ('${1}' + $v + '${2}') | Set-Content -Encoding UTF8 $c
+          Select-String -Path $p -Pattern '"version"' | Select-Object -First 1
+          Select-String -Path $c -Pattern '^version' | Select-Object -First 1
+
+      - name: محافظت از سورسِ ماژول‌ها (obfuscate + رمزنگاری)
+        shell: pwsh
+        run: |
+          npm install --no-audit --no-fund javascript-obfuscator@4
+          Get-ChildItem -Directory src-tauri/dist-web/modules | ForEach-Object {
+            Write-Host "— $($_.Name) —"
+            node tools/obfuscate.js $_.FullName
+            node tools/pack-encrypt.js $_.FullName
+          }
+
+      # همان مرحلهٔ قبلیِ استور: فرمانِ «پنجرهٔ چاپِ ویندوز» (اگر از قبل ثبت باشد، کاری نمی‌کند)
+      - name: افزودنِ فرمانِ چاپِ سیستمیِ ویندوز (hb_print)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $Src = 'src-tauri/src'
+          if (-not (Test-Path -LiteralPath (Join-Path $Src 'hb_print.rs'))) { Write-Host 'hb_print.rs نیست؛ رد شد.'; exit 0 }
+          $utf8 = New-Object System.Text.UTF8Encoding $false
+          $f = Get-ChildItem -LiteralPath $Src -Filter '*.rs' |
+               Where-Object { $_.Name -ne 'hb_print.rs' -and ([IO.File]::ReadAllText($_.FullName) -match 'generate_handler!\s*\[') } |
+               Select-Object -First 1
+          if (-not $f) { throw 'generate_handler! در src-tauri/src پیدا نشد.' }
+          $t = [IO.File]::ReadAllText($f.FullName)
+          if ($t -notmatch 'hb_print::hb_print_system') {
+            $rxH = [regex]'generate_handler!\s*\['
+            $t = $rxH.Replace($t, '$0' + "`n            hb_print::hb_print_system,", 1)
+          }
+          if ($t -notmatch '(?m)^\s*(pub\s+)?mod\s+hb_print\s*;') {
+            $rxM = [regex]'(?m)^(?=(use |mod |pub |fn |async |#\[|const |static |struct |enum |extern |type |impl ))'
+            $m = $rxM.Match($t)
+            if ($m.Success) { $t = $t.Insert($m.Index, "mod hb_print;`n") } else { $t = $t + "`nmod hb_print;`n" }
+          }
+          [IO.File]::WriteAllText($f.FullName, $t, $utf8)
+          $c = (Resolve-Path 'src-tauri/Cargo.toml').Path
+          $ct = [IO.File]::ReadAllText($c)
+          $add = ''
+          if ($ct -notmatch '(?m)^\s*webview2-com\s*=') { $add += "webview2-com = `"0.39`"`n" }
+          if ($ct -notmatch '(?m)^\s*windows-core\s*=') { $add += "windows-core = `"0.62`"`n" }
+          if ($add) { $ct = $ct.TrimEnd() + "`n`n[target.'cfg(all(windows))'.dependencies]`n" + $add; [IO.File]::WriteAllText($c, $ct, $utf8) }
+          Select-String -LiteralPath $f.FullName -Pattern 'hb_print' | ForEach-Object { Write-Host ("   {0}: {1}" -f $_.LineNumber, $_.Line.Trim()) }
+
+      - name: ساخت نصب‌کننده
+        working-directory: src-tauri
+        run: cargo tauri build
+
+      - name: نام‌گذاریِ خروجی‌ها (APEX-${{ matrix.flavor }}_…)
+        shell: pwsh
+        run: |
+          $b = 'src-tauri/target/release/bundle'
+          Get-ChildItem -Recurse -File $b | Where-Object { $_.Extension -in '.exe', '.msi' } | ForEach-Object {
+            $rest = $_.Name.Substring($_.Name.IndexOf('_'))      # _2.0.0_x64-setup.exe
+            $new = "APEX-${{ matrix.flavor }}" + $rest
+            Rename-Item -LiteralPath $_.FullName -NewName $new
+            Write-Host "→ $new ($([math]::Round($_.Length/1MB,2)) MB)"
+          }
+
+      - name: بارگذاریِ نصب‌کننده (آرتیفکت)
+        uses: actions/upload-artifact@v4
+        with:
+          name: apex-${{ matrix.flavor }}-windows-setup
+          if-no-files-found: error
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/msi/*.msi
+
+      - name: انتشار در Releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/msi/*.msi
+          fail_on_unmatched_files: false

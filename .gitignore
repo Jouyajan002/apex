@@ -1,0 +1,12 @@
+node_modules/
+dist/
+www/
+android/
+/src-tauri/
+package.json
+package-lock.json
+capacitor.config.json
+prev-manifest.json
+*.keystore
+# کلیدِ خصوصیِ بروزرسانی هرگز در مخزن نباشد (فقط apex/ota-public.jwk.json)
+*private*.json

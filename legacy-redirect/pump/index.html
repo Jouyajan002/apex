@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>اپیکس — APEX</title>
+<script>
+/* این نشانی به «اپیکس» منتقل شد. اطلاعاتِ این مرورگر روی همین دامنه (github.io) می‌ماند و اپیکس
+   همان را باز می‌کند؛ هیچ داده‌ای پاک نمی‌شود. */
+(function () {
+  var target = '../apex/?apex_module=pump';
+  try {
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(function (rs) {
+        rs.forEach(function (r) { if (r.scope.indexOf(location.pathname.replace(/[^/]*$/, '')) === 0) r.unregister(); });
+      }).catch(function () {});
+    }
+  } catch (e) {}
+  location.replace(target);
+})();
+</script>
+</head>
+<body style="font-family:Tahoma,sans-serif;text-align:center;padding:40px">
+<p>برنامه به «اپیکس» منتقل شد… <a href="../apex/?apex_module=pump">باز کردن</a></p>
+</body>
+</html>

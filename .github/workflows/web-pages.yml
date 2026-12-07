@@ -1,0 +1,106 @@
+name: اپیکس — انتشارِ وب و بروزرسانیِ مستقیم (GitHub Pages)
+
+# با هر push به main:
+#   ۱) نسخهٔ وبِ اپیکس (لانچر + همهٔ ماژول‌ها) ساخته، محافظت و منتشر می‌شود (کاربرانِ وب فوراً تازه می‌شوند).
+#   ۲) بسته‌های امضاشدهٔ «بروزرسانیِ مستقیم» برای نسخه‌های نصبی (ویندوز/اندروید) ساخته می‌شود —
+#      فقط برای بخشی که نسخه‌اش در ota-versions.json از نسخهٔ نصبی (shell) بالاتر است.
+#      پس تغییرِ ماژولِ استور فقط به کاربرانِ استور می‌رسد و برعکس.
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  JOUYA_OBFUSCATE: "1"
+  JOUYA_ENCRYPT: "1"
+
+jobs:
+  build-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: دریافت کد
+        uses: actions/checkout@v4
+
+      - name: راه‌اندازیِ Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: ساختِ خروجیِ وب
+        env:
+          APEX_OTA_PUBLIC_JWK: ${{ vars.APEX_OTA_PUBLIC_JWK }}
+        run: node tools/build-web.js --target web --out dist
+
+      - name: تنظیمِ ورودِ گوگلِ پمپ استیشن (کلاینتِ وب)
+        shell: bash
+        env:
+          WEB_ID: ${{ secrets.APEXPS_GOOGLE_WEB_CLIENT_ID }}
+          REDIRECT: ${{ secrets.APEXPS_OAUTH_REDIRECT_URL }}
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.event.repository.name }}
+        run: |
+          F="dist/modules/pump/jouya-google-config.js"
+          if [ ! -f "$F" ]; then echo "::warning::$F پیدا نشد"; exit 0; fi
+          if [ -z "$REDIRECT" ]; then REDIRECT="https://$(echo "$OWNER" | tr '[:upper:]' '[:lower:]').github.io/$REPO/modules/pump/oauth-callback.html"; fi
+          node -e '
+            const fs=require("fs"), f=process.argv[1], id=process.env.WEB_ID||"", rd=process.env.REDIRECT||"";
+            let s=fs.readFileSync(f,"utf8");
+            if (id) s=s.replace(/var WEB_CLIENT_ID = \x27[^\x27]*\x27;/, "var WEB_CLIENT_ID = " + JSON.stringify(id).replace(/"/g,"\x27") + ";");
+            if (rd) s=s.replace(/var OAUTH_REDIRECT_URL = \x27[^\x27]*\x27;/, "var OAUTH_REDIRECT_URL = " + JSON.stringify(rd).replace(/"/g,"\x27") + ";");
+            fs.writeFileSync(f,s);
+          ' "$F"
+          echo "صفحهٔ بازگشتِ گوگلِ پمپ: $REDIRECT"
+
+      - name: نصبِ ابزارِ محافظت
+        run: npm install --no-audit --no-fund javascript-obfuscator@4
+
+      # هر ماژول جداگانه محافظت می‌شود (کلیدِ رمزنگاریِ جدا برای هر ماژول)
+      - name: محافظت از سورسِ ماژول‌ها (obfuscate + رمزنگاری)
+        run: |
+          set -e
+          for d in dist/modules/*/; do
+            echo "— $d —"
+            node tools/obfuscate.js "$d"
+            node tools/pack-encrypt.js "$d"
+          done
+
+      # manifest.jsonِ منتشرشدهٔ قبلی برای بررسیِ «تغییر بدونِ بالا بردنِ نسخه»
+      - name: دریافتِ فهرستِ بسته‌های قبلی
+        shell: bash
+        run: |
+          URL="https://$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]').github.io/${{ github.event.repository.name }}/bundles/manifest.json"
+          curl -fsSL "$URL" -o prev-manifest.json && echo "دریافت شد: $URL" || { echo "قبلی وجود ندارد (اولین انتشار)"; rm -f prev-manifest.json; }
+
+      - name: ساختِ بسته‌های بروزرسانیِ مستقیم
+        env:
+          APEX_OTA_PRIVATE_JWK: ${{ secrets.APEX_OTA_PRIVATE_JWK }}
+        run: node tools/make-bundles.js --built dist --out dist/bundles --prev prev-manifest.json
+
+      - name: فایل‌های جانبی
+        run: |
+          touch dist/.nojekyll
+          echo "— ریشهٔ dist —"; ls -la dist; echo "— بسته‌ها —"; ls -la dist/bundles
+
+      - name: پیکربندیِ Pages
+        uses: actions/configure-pages@v5
+
+      - name: بارگذاریِ آرتیفکتِ Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - name: انتشار در Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
