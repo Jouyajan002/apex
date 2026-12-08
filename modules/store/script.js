@@ -4035,6 +4035,8 @@ function saveProduct() {
     productData.secondaryPurchasePrices[_pBaseCode] = productData.secondaryPurchasePriceAFN;
     productData.secondarySalePrices = Object.assign({}, (_extraPrices.secSale || {}));
     productData.secondarySalePrices[_pBaseCode] = productData.secondarySalePriceAFN;
+    // (APEX 2.1.2) «قیمت فروش دوم» به هر ارز
+    try { productData.salePrices2 = _apexCollectP2(); } catch (e) {}
 
     // (v1.6.11) آینه‌های قدیمیِ «…AFN/…USD» فقط قیمتِ همان ارز را نگه می‌دارند.
     //  پیش‌تر با ارز پایهٔ غیرافغانی، عددِ فیلدِ ثابت (مثلاً ۷۷ دالر) در purchasePriceAFN هم
@@ -4123,6 +4125,8 @@ function saveProduct() {
         if (typeof resetProductForm === 'function') resetProductForm();
         if (!editId && typeof _padjAfterProductSaved === 'function' && _padjAfterProductSaved(result.data)) {
             // (APEX) از فیلدِ جنسِ فورمِ «ورودی/خروجی جدید» آمده بود → جنسِ تازه همان‌جا انتخاب شد
+        } else if (editId && _productPickerInput && typeof _apexPickEditReturn === 'function' && _apexPickEditReturn()) {
+            // (APEX 2.1.2) ویرایش از لیستِ انتخاب (گدام) → برگشت به همان لیست، حالتِ انتخاب حفظ می‌شود
         } else if (_productPickerInput && result.data) {
             // در حالت picker: جنس جدید را مستقیم انتخاب کن
             _selectProductForPicker(result.data);
@@ -7047,6 +7051,39 @@ function _buildCurrencyPriceRow(code, label, kind) {
     return wrap;
 }
 
+// (APEX 2.1.2) «قیمت فروش دوم» برای یک ارزِ غیرپایه (تمام‌عرض، فقط واحدِ اصلی)
+function _apexBuildP2Row(code, label) {
+    var wrap = document.createElement('div');
+    wrap.className = 'mc-price-row bill-field bill-field-icononly apx-p2-cell';
+    wrap.dataset.curCode = code;
+    wrap.dataset.kind = 'sale2';
+    wrap.innerHTML =
+        '<i class="fas fa-tags bill-field-icon"></i>' +
+        '<input type="number" id="product-sale-price2-x-' + code + '" class="apx-p2-input" data-cur="' + code + '" step="0.01" placeholder="قیمت فروش دوم(' + label + ')">';
+    return wrap;
+}
+// (APEX 2.1.2) جمع‌آوریِ «قیمت فروش دوم» همهٔ ارزها: { [کدِ ارز]: مبلغ }
+function _apexCollectP2() {
+    var out = {};
+    var base = _baseCur();
+    document.querySelectorAll('#productForm .apx-p2-input').forEach(function (el) {
+        var code = el.dataset.base === '1' ? base : el.dataset.cur;
+        if (!code) return;
+        out[code] = el.value === '' ? 0 : (parseFloat(el.value) || 0);
+    });
+    return out;
+}
+// (APEX 2.1.2) پرکردنِ «قیمت فروش دوم» از جنس (ارزِ پایه + ردیف‌های ارزهای دیگر)
+function _apexFillP2(product) {
+    var m = (product && product.salePrices2 && typeof product.salePrices2 === 'object') ? product.salePrices2 : {};
+    var base = _baseCur();
+    document.querySelectorAll('#productForm .apx-p2-input').forEach(function (el) {
+        var code = el.dataset.base === '1' ? base : el.dataset.cur;
+        var v = (code && m[code] != null) ? parseFloat(m[code]) : NaN;
+        el.value = (isNaN(v) || v === 0) ? '' : v;
+    });
+}
+
 // رندرِ همهٔ ردیف‌های ارزهای اضافی داخل فرم جنس
 function _renderExtraCurrencyPriceRows(activeCodes) {
     var anchorSale = document.getElementById('product-sale-price-usd');
@@ -7066,6 +7103,7 @@ function _renderExtraCurrencyPriceRows(activeCodes) {
         var lbl = c.symbol || c.nameLocal || c.code;
         grid.appendChild(_buildCurrencyPriceRow(c.code, lbl, 'purchase'));
         grid.appendChild(_buildCurrencyPriceRow(c.code, lbl, 'sale'));
+        grid.appendChild(_apexBuildP2Row(c.code, lbl));   // (APEX 2.1.2) قیمت فروش دوم همین ارز
     });
     _renderAddCurrencyButton(grid);
 }
@@ -7130,7 +7168,7 @@ function _fillExtraCurrencyPrices(product) {
     if (product) {
         _extraCurrencyList().forEach(function (c) {
             var has = false;
-            ['purchasePrices', 'salePrices', 'secondaryPurchasePrices', 'secondarySalePrices'].forEach(function (k) {
+            ['purchasePrices', 'salePrices', 'secondaryPurchasePrices', 'secondarySalePrices', 'salePrices2'].forEach(function (k) {
                 var m = product[k];
                 if (m && typeof m === 'object' && m[c.code] != null && parseFloat(m[c.code])) has = true;
             });
@@ -7156,6 +7194,7 @@ function _fillExtraCurrencyPrices(product) {
             if (el) { var v = parseFloat(map[code]); el.value = (isNaN(v) || v === 0) ? '' : v; }
         });
     });
+    try { _apexFillP2(product); } catch (e) {}   // (APEX 2.1.2) قیمت فروش دوم
 }
 window._fillExtraCurrencyPrices = _fillExtraCurrencyPrices;
 
@@ -7286,40 +7325,8 @@ function _resolveProductPrice(product, currency, kind, unitType) {
         }
     } catch (e) {}
 
-    // ۳) برای فروش: اگر هیچ قیمتِ فروشی (نه در این ارز نه در پایه) نبود، قیمتِ خریدِ
-    //    همان ارز به‌عنوان آخرین گزینه (رفتارِ قبلیِ سیستم برای اجناسِ بدونِ قیمتِ فروش)
-    if (isSale) {
-        var pp = null;
-        try {
-            if (isSec && typeof db.getSecondaryPrice === 'function') pp = db.getSecondaryPrice(product, code, 'purchase');
-            else if (!isSec && typeof db.getPurchasePrice === 'function') pp = db.getPurchasePrice(product, code);
-            pp = parseFloat(pp);
-            if (!isNaN(pp) && pp > 0) { res.price = pp; res.source = 'explicit'; return res; }
-        } catch (e) {}
-    }
-
-    // ۴) آخرین گزینه: تبدیلِ قیمتِ خریدِ ارزِ پایه (برای فروشِ اجناسِ بدونِ قیمتِ فروش)
-    try {
-        if (!base) return res;
-        if (base === code) return res;
-        var basePrice = null;
-        if (isSale) {
-            try {
-                var bpp = isSec ? db.getSecondaryPrice(product, base, 'purchase') : db.getPurchasePrice(product, base);
-                bpp = parseFloat(bpp);
-                if (!isNaN(bpp) && bpp > 0) basePrice = bpp;
-            } catch (e) {}
-        }
-        if (basePrice == null) return res;
-        var conv = CurrencySystem.convert(basePrice, base, code, isSale ? 'sell' : 'buy');
-        if (conv == null) conv = CurrencySystem.convert(basePrice, base, code, 'rate');
-        if (conv == null) return res;
-        res.price = Math.round((conv + Number.EPSILON) * 100) / 100;
-        res.source = 'converted';
-        res.fromCurrency = base;
-        var br = CurrencySystem.baseRate(code, 'rate');
-        res.rate = (br == null) ? null : br;
-    } catch (e) {}
+    // (APEX 2.1.2) جنسی که قیمتِ فروش (یا خرید) ندارد، در بل با «صفر» می‌آید.
+    //  پیش‌تر برای فروش، قیمتِ خرید جای قیمتِ فروشِ صفر نشانده می‌شد؛ به درخواستِ کاربر برداشته شد.
     return res;
 }
 
@@ -8029,6 +8036,8 @@ function loadProductsList(productsArg) {
         if (isPickerMode) {
             var _pj = JSON.stringify({ id: product.id, name: product.name }).replace(/"/g, '&quot;');
             actionsHtml = '<button class="btn-primary" style="padding:5px 14px;font-size:12px;" onclick="event.stopPropagation();_selectProductForPicker(' + _pj + ')">انتخاب</button>';
+            // (APEX 2.1.2) ویرایشِ جنس از همین لیستِ انتخاب؛ پس از ثبت/برگشت، دوباره همین لیست با حالتِ انتخاب
+            actionsHtml += '<button type="button" class="apx-pick-edit" title="ویرایش جنس" onclick="event.stopPropagation();_apexPickEditProduct(' + product.id + ')"><i class="fas fa-pen"></i></button>';
         } else {
             // onclick برای لمس لازم است: روی اندروید باز شدن با هاورِ ساختگی غیرفعال شده،
             // پس نوار فقط با لمسِ خودِ این دکمه باز می‌شود. روی دسکتاپ هاور مثلِ قبل کار می‌کند.
@@ -8694,7 +8703,8 @@ function _syncProductPriceLabels() {
             'product-purchase-price-afn': 'قیمت خرید (' + lbl + ')',
             'product-secondary-purchase-price-afn': 'قیمت خرید (' + lbl + ')',
             'product-sale-price-afn': 'قیمت فروش (' + lbl + ')',
-            'product-secondary-sale-price-afn': 'قیمت فروش (' + lbl + ')'
+            'product-secondary-sale-price-afn': 'قیمت فروش (' + lbl + ')',
+            'product-sale-price2-base': 'قیمت فروش دوم (' + lbl + ')'
         };
         Object.keys(map).forEach(function (id) {
             var el = document.getElementById(id);
@@ -33846,6 +33856,8 @@ function productFormGoBack() {
     if (typeof _padjQuickAddCancel === 'function' && _padjQuickAddCancel()) return;
     // (APEX) اگر فورم از «ثبت جنس» داخلِ بل باز شده بود → مستقیم به همان بل
     if (typeof _apexQuickAddCancel === 'function' && _apexQuickAddCancel('product')) return;
+    // (APEX 2.1.2) ویرایش از لیستِ انتخاب (گدام) → برگشت به همان لیست با حالتِ انتخاب
+    if (_productPickerInput && typeof _apexPickEditReturn === 'function' && _apexPickEditReturn()) return;
     if (_productDetailReturnForForm != null) {
         var id = _productDetailReturnForForm; _productDetailReturnForForm = null;
         if (typeof showProductDetail === 'function') { showProductDetail(id); return; }
@@ -46213,6 +46225,8 @@ function _bfcFit(table) {
     for (var c = 0; c < n; c++) {
         if (c === NAME) continue;
         var th = ths[c];
+        // (APEX 2.1.2) ستونِ پنهان (بلِ خالی در موبایل) جایی نمی‌گیرد
+        try { if (getComputedStyle(th).display === 'none') { cols[c].style.width = '0px'; continue; } } catch (e) {}
         var w = _bfcTextW(ctx, th, (th.textContent || '').trim()) + _bfcBoxX(th);
         for (var r = 0; r < rows.length; r++) {
             var cell = rows[r].cells[c];
@@ -46499,6 +46513,7 @@ function _apexBackupOptionsCard(ov) {
     var email = (acc && acc.email) ? String(acc.email) : '';
     var canEmail = !!(email && window.AuthUI && typeof AuthUI.openBackupModal === 'function');
     var canDrive = !!(window.DriveBackup && typeof DriveBackup.openModal === 'function');
+    var canJson = (typeof ssbExportData === 'function');
     var esc = function (s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
     var lastE = '', lastD = '';
     try { lastE = localStorage.getItem('jouya_last_email_backup') || ''; lastD = localStorage.getItem('jouya_last_gdrive_backup') || ''; } catch (e) {}
@@ -46519,10 +46534,11 @@ function _apexBackupOptionsCard(ov) {
             '</div>' +
         '</div>' +
         '<div class="aubc-options">' +
-            '<button type="button" class="aubc-option-btn" data-bk="email"' + (canEmail ? '' : ' disabled') + '>' +
-                '<div class="aubc-opt-icon aubc-icon-email"><i class="fas fa-envelope"></i></div>' +
-                '<div class="aubc-opt-texts"><div class="aubc-opt-title">پشتیبان ایمیل</div>' +
-                    '<div class="aubc-opt-meta">' + (canEmail ? ('آخرین: ' + esc(_apexFmtWhen(lastE))) : 'ابتدا با ایمیل وارد حسابِ برنامه شوید') + '</div></div>' +
+            // (APEX) به‌جای «پشتیبان ایمیل»: «دانلود JSON» — همان کارِ «دانلود JSON» در سایدبار (ssbExportData)
+            '<button type="button" class="aubc-option-btn" data-bk="json"' + (canJson ? '' : ' disabled') + '>' +
+                '<div class="aubc-opt-icon aubc-icon-email"><i class="fas fa-file-export"></i></div>' +
+                '<div class="aubc-opt-texts"><div class="aubc-opt-title">دانلود JSON</div>' +
+                    '<div class="aubc-opt-meta">فایلِ پشتیبانِ کاملِ اطلاعات</div></div>' +
                 '<i class="fas fa-chevron-left aubc-arrow"></i>' +
             '</button>' +
             '<button type="button" class="aubc-option-btn" data-bk="drive"' + (canDrive ? '' : ' disabled') + '>' +
@@ -46538,7 +46554,8 @@ function _apexBackupOptionsCard(ov) {
         var which = b.getAttribute('data-bk');
         if (typeof ndCloseBackupModal === 'function') ndCloseBackupModal();
         try {
-            if (which === 'email') window.AuthUI.openBackupModal();
+            if (which === 'json') ssbExportData();
+            else if (which === 'email') window.AuthUI.openBackupModal();
             else window.DriveBackup.openModal();
         } catch (err) { console.error('backup open:', err); }
     });
