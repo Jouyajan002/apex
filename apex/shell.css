@@ -1,32 +1,52 @@
-/* APEX — صفحهٔ آغاز (انتخابِ کسب‌وکار) */
+/* APEX — صفحهٔ حساب (ورود / ساختِ حساب) */
 @font-face { font-family: 'ApexVazir'; font-weight: 400; font-display: swap; src: url(../modules/store/assets/fonts/Vazirmatn-Regular.woff2) format('woff2'); }
 @font-face { font-family: 'ApexVazir'; font-weight: 700; font-display: swap; src: url(../modules/store/assets/fonts/Vazirmatn-Bold.woff2) format('woff2'); }
 
-.apex-shell { --ink:#0f172a; --mut:#64748b; --line:#e2e8f0; --bg:#f8fafc; --card:#fff; --pri:#2563eb; --pri-ink:#fff;
-  min-height: 100vh; box-sizing: border-box; padding: 28px 16px 40px; background: var(--bg); color: var(--ink);
+.apex-shell { --ink:#0f172a; --mut:#64748b; --line:#e2e8f0; --bg:#f1f5f9; --card:#fff; --pri:#2563eb; --pri-ink:#fff; --bad:#dc2626; --soft:#eff6ff;
+  min-height: 100vh; box-sizing: border-box; padding: 26px 14px 30px; background: var(--bg); color: var(--ink);
   font-family: 'ApexVazir', Vazirmatn, Tahoma, sans-serif; direction: rtl; display: flex; flex-direction: column; align-items: center; }
 @media (prefers-color-scheme: dark) {
-  .apex-shell { --ink:#f1f5f9; --mut:#94a3b8; --line:#334155; --bg:#0b1220; --card:#111a2e; }
+  .apex-shell { --ink:#f1f5f9; --mut:#94a3b8; --line:#334155; --bg:#0b1220; --card:#111a2e; --soft:rgba(37,99,235,.14); }
 }
 .apex-shell * { box-sizing: border-box; }
-.apex-head { text-align: center; margin: 10px 0 22px; }
-.apex-logo { font-size: 34px; font-weight: 700; letter-spacing: .5px; margin: 0; }
-.apex-logo span { color: var(--pri); }
-.apex-tag { color: var(--mut); margin: 6px 0 0; font-size: 14.5px; }
-.apex-q { font-size: 16px; font-weight: 700; margin: 6px 0 12px; text-align: center; }
-.apex-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; width: 100%; max-width: 760px; }
-.apex-card { background: var(--card); border: 2px solid var(--line); border-radius: 18px; padding: 18px; text-align: right; cursor: pointer;
-  font: inherit; color: inherit; display: flex; flex-direction: column; gap: 10px; transition: border-color .15s, transform .15s; position: relative; }
-.apex-card:hover, .apex-card:focus-visible { border-color: var(--pri); outline: none; transform: translateY(-1px); }
-.apex-card.sel { border-color: var(--pri); box-shadow: 0 0 0 4px rgba(37,99,235,.15); }
-.apex-card svg { width: 46px; height: 46px; color: var(--pri); }
-.apex-card h3 { margin: 0; font-size: 18px; }
-.apex-card p { margin: 0; color: var(--mut); font-size: 13.5px; line-height: 1.8; }
-.apex-has { position: absolute; top: 14px; left: 14px; font-size: 11.5px; background: #dcfce7; color: #166534; padding: 2px 9px; border-radius: 999px; }
-.apex-act { width: 100%; max-width: 760px; margin-top: 16px; display: none; gap: 10px; flex-wrap: wrap; justify-content: center; }
-.apex-act.on { display: flex; }
-.apex-btn { border: 0; border-radius: 12px; padding: 12px 20px; font: inherit; font-weight: 700; cursor: pointer; min-width: 210px; }
+.apex-head { text-align: center; margin: 4px 0 16px; }
+.apex-logo-img { width: 72px; height: 72px; border-radius: 18px; display: block; margin: 0 auto 8px; }
+.apex-logo { font-size: 30px; font-weight: 700; letter-spacing: 2px; margin: 0; direction: ltr; }
+.apex-tag { color: var(--mut); margin: 4px 0 0; font-size: 14px; }
+.apex-card-box { width: 100%; max-width: 620px; background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 16px; box-shadow: 0 10px 30px rgba(15,23,42,.06); }
+.apex-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: var(--bg); padding: 5px; border-radius: 14px; margin-bottom: 14px; }
+.apex-tabs button { border: 0; background: transparent; color: var(--mut); font: inherit; font-weight: 700; padding: 10px; border-radius: 10px; cursor: pointer; }
+.apex-tabs button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+.apex-sec { font-weight: 700; font-size: 14px; margin: 4px 0 8px; }
+.apex-sec i, .apex-f i { color: var(--bad); font-style: normal; }
+.apex-types { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; }
+.apex-type { display: flex; gap: 10px; align-items: flex-start; text-align: right; border: 2px solid var(--line); background: var(--card); color: inherit;
+  border-radius: 14px; padding: 12px; font: inherit; cursor: pointer; transition: border-color .15s; }
+.apex-type:hover, .apex-type:focus-visible { border-color: var(--pri); outline: none; }
+.apex-type.sel { border-color: var(--pri); background: var(--soft); }
+.apex-type svg { width: 34px; height: 34px; color: var(--pri); flex: 0 0 auto; }
+.apex-type b { display: block; font-size: 15px; }
+.apex-type small { display: block; color: var(--mut); font-size: 12px; line-height: 1.7; margin-top: 2px; }
+.apex-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+@media (max-width: 520px) { .apex-grid { grid-template-columns: 1fr; } }
+.apex-f { display: block; margin-top: 10px; }
+.apex-f span { display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; }
+.apex-f input { width: 100%; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 10px; padding: 10px 11px; font: inherit; }
+.apex-f input:focus { outline: none; border-color: var(--pri); box-shadow: 0 0 0 3px rgba(37,99,235,.15); }
+.apex-f input.bad { border-color: var(--bad); }
+.apex-file { display: flex; align-items: center; gap: 10px; border: 1px dashed var(--line); border-radius: 10px; padding: 8px 10px; cursor: pointer; }
+.apex-file b { background: var(--soft); color: var(--pri); border-radius: 8px; padding: 5px 12px; font-size: 13px; }
+.apex-file em { color: var(--mut); font-style: normal; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apex-err { display: block; color: var(--bad); font-size: 12px; font-style: normal; min-height: 0; margin-top: 3px; }
+.apex-note2 { font-size: 13px; margin-top: 10px; min-height: 1em; }
+.apex-note2.bad { color: var(--bad); font-weight: 700; }
+.apex-info { background: var(--soft); border-radius: 10px; padding: 9px 11px; font-size: 12.5px; line-height: 1.9; margin-bottom: 10px; }
+.apex-btn { border: 0; border-radius: 12px; padding: 12px 18px; font: inherit; font-weight: 700; cursor: pointer; }
+.apex-btn.wide { width: 100%; margin-top: 12px; }
 .apex-btn.pri { background: var(--pri); color: var(--pri-ink); }
 .apex-btn.sec { background: var(--card); color: var(--ink); border: 1px solid var(--line); }
-.apex-note { max-width: 760px; color: var(--mut); font-size: 12.5px; line-height: 1.9; text-align: center; margin-top: 22px; }
-.apex-foot { margin-top: auto; padding-top: 26px; color: var(--mut); font-size: 11.5px; }
+.apex-btn[disabled] { opacity: .6; cursor: default; }
+.apex-or { text-align: center; color: var(--mut); font-size: 12px; margin: 12px 0 0; }
+.apex-link { display: block; margin: 12px auto 0; background: none; border: 0; color: var(--pri); font: inherit; font-weight: 700; cursor: pointer; }
+.apex-local { margin-top: 12px; }
+.apex-foot { margin-top: auto; padding-top: 22px; color: var(--mut); font-size: 11.5px; direction: ltr; }

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "APEX Store Manager",
-  "mainBinaryName": "hesabdar",
-  "version": "0.0.0",
+  "productName": "APEX",
+  "mainBinaryName": "APEX",
+  "version": "2.1.0",
   "identifier": "com.hesabdar.desktop",
   "build": {
     "frontendDist": "dist-web",
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "APEX Store Manager",
+        "title": "APEX",
         "width": 1280,
         "height": 840,
         "minWidth": 1000,
@@ -37,7 +37,10 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi"],
+    "targets": [
+      "nsis",
+      "msi"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -47,10 +50,10 @@
     ],
     "resources": [],
     "externalBin": [],
-    "copyright": "APEX Store Manager",
+    "copyright": "APEX",
     "category": "Business",
-    "shortDescription": "APEX Store Manager — سیستم مدیریت فروشگاه",
-    "longDescription": "APEX Store Manager — سیستم مدیریت فروشگاه و حسابداری، نسخهٔ دسکتاپ، کاملاً آفلاین.",
+    "shortDescription": "APEX",
+    "longDescription": "APEX — یک برنامه برای مدیریتِ کسب‌وکار (فروشگاه، پمپ استیشن و …)",
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper",
@@ -59,9 +62,12 @@
       "allowDowngrades": true,
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["English"],
+        "languages": [
+          "English"
+        ],
         "displayLanguageSelector": false,
-        "compression": "lzma"
+        "compression": "lzma",
+        "installerHooks": "windows/apex-hooks.nsh"
       }
     },
     "linux": {

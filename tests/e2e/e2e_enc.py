@@ -1,10 +1,11 @@
 import asyncio
 from playwright.async_api import async_playwright
+from seed import SEED
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
         for m in ['store', 'pump']:
-            ctx = await b.new_context(service_workers='block'); page = await ctx.new_page(); errs=[]
+            ctx = await b.new_context(service_workers='block'); await ctx.add_init_script(SEED); page = await ctx.new_page(); errs=[]
             page.on('pageerror', lambda e: errs.append(str(e)[:120]))
             await page.goto('http://127.0.0.1:8765/enc/index.html?apex_module=' + m)
             await page.wait_for_function('typeof window.showSection === "function" && window.showSection.__apexGuard', timeout=40000)

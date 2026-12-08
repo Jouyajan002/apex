@@ -13,6 +13,7 @@ $P -d t_store -f $S/03_apex_announcements.sql >/dev/null
 $P -d t_store -f $S/03_apex_announcements.sql >/dev/null
 $P -d t_store -f test_01_after.sql 2>&1 | grep -c "PASS" | sed 's/^/test_01_after PASS: /'
 $P -d t_store -f test_02_new.sql 2>&1 | grep -c "PASS" | sed 's/^/test_02_new PASS: /'
+$P -d t_store -f test_04_shared.sql 2>&1 | grep -c "PASS" | sed "s/^/test_04_shared PASS: /"
 $P -d t_store -f $S/02b_pump_import.sql >/dev/null
 $P -d t_store -f $S/02b_pump_import.sql >/dev/null
 echo "SQL OK"

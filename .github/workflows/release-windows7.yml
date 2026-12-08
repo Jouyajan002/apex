@@ -1,11 +1,11 @@
 name: اپیکس — نسخهٔ نصبیِ سازگار با ویندوز ۷ (Tauri)
 
-# با ساختِ تگِ نسخه (مثلاً v2.0.0) اجرا می‌شود و برای هر «هویتِ نصب» یک نصب‌کننده می‌سازد:
-#   store → همان شناسهٔ نصبِ «APEX Store Manager» (com.hesabdar.desktop) — روی نسخهٔ قبلی نصب می‌شود
-#   pump  → همان شناسهٔ نصبِ «APEX Pump Station Manager» (com.apexpump.station.desktop)
-# هر دو نصب‌کننده «اپیکسِ کامل» (همهٔ ماژول‌ها) هستند؛ فقط هویتِ نصب فرق دارد تا داده‌های قبلیِ
-# هر کاربر دست‌نخورده بماند. نامِ فایل‌ها: APEX-store_… و APEX-pump_… (بروزرسانیِ داخلِ برنامه
-# هر کاربر را فقط به نصب‌کنندهٔ هویتِ خودش می‌برد).
+# با ساختِ تگِ نسخه (مثلاً v2.1.0) اجرا می‌شود. نامِ برنامه در هر دو «APEX» و با لوگوی APEX است.
+#   store → APEX_<نسخه>_x64-setup.exe  — نصب‌کنندهٔ اصلی (کاربرانِ تازه + کاربرانِ قبلیِ استور)
+#           شناسهٔ پوشهٔ داده: com.hesabdar.desktop (همان قبلی)
+#   pump  → APEX-pump_<نسخه>_…        — فقط برای کاربرانِ قبلیِ پمپ استیشن (com.apexpump.station.desktop)
+# هر دو «APEXِ کامل» (همهٔ ماژول‌ها)اند؛ فقط شناسهٔ پوشهٔ داده فرق دارد تا اطلاعاتِ قبلیِ هر کاربر
+# همان‌جا بماند. بروزرسانیِ داخلِ برنامه هر کاربر را فقط به نصب‌کنندهٔ هویتِ خودش می‌برد.
 # روشِ فنی همان ورک‌فلوی قبلیِ ویندوز ۷ است: هدفِ x86_64-win7-windows-msvc با nightly و build-std.
 # فقط دستی اجرا می‌شود (Actions › این ورک‌فلو › Run workflow) — ترجیحاً با انتخابِ همان تگ.
 on:
@@ -85,10 +85,18 @@ jobs:
         with:
           node-version: '20'
 
-      # فقط عنوانِ پنجره «اپیکس» می‌شود؛ productName و identifier عمداً عوض نمی‌شوند تا نصب
-      # «روی» نسخهٔ قبلی انجام شود (نه کنارِ آن) و پوشهٔ دادهٔ WebView همان بماند.
-      - name: عنوانِ پنجره
-        run: node -e "const fs=require('fs'),f='src-tauri/tauri.conf.json',j=JSON.parse(fs.readFileSync(f,'utf8'));j.app.windows[0].title='\u0627\u067e\u06cc\u06a9\u0633 \u2014 APEX';fs.writeFileSync(f,JSON.stringify(j,null,2)+'\n');console.log('identifier:',j.identifier,'| productName:',j.productName)"
+      # نامِ برنامه «APEX» است (در tauri.conf.json). identifier همان قبلی می‌ماند تا پوشهٔ دادهٔ
+      # WebView همان باشد؛ installer hook (windows/apex-hooks.nsh) فقط مدخلِ برنامهٔ قبلی را برمی‌دارد.
+      - name: بررسیِ نام و شناسه
+        run: node -e "const j=require('./src-tauri/tauri.conf.json');console.log('productName:',j.productName,'| identifier:',j.identifier,'| hooks:',j.bundle.windows.nsis.installerHooks)"
+
+      # آیکن‌ها از لوگوی APEX (branding/apex-logo.png)
+      - name: ساختِ آیکن‌ها از لوگوی APEX
+        shell: pwsh
+        run: |
+          python -m pip install --quiet pillow
+          python tools/make-icons.py
+          cargo tauri icon branding/apex-logo.png
 
       # خروجیِ نصبیِ اپیکس: لانچر + همهٔ ماژول‌ها (بدونِ service-worker/pwa-register، مثلِ قبل)
       - name: ساختِ dist-web
@@ -177,13 +185,14 @@ jobs:
           CARGO_BUILD_TARGET: ${{ env.WIN7_TARGET }}
         run: cargo tauri build
 
-      - name: نام‌گذاریِ خروجی‌ها (APEX-${{ matrix.flavor }}_…-win7)
+      - name: نام‌گذاریِ خروجی‌ها (…-win7)
         shell: pwsh
         run: |
           $b = "src-tauri/target/${{ env.WIN7_TARGET }}/release/bundle"
           Get-ChildItem -Recurse -File $b | Where-Object { $_.Extension -in '.exe', '.msi' } | ForEach-Object {
-            $rest = $_.BaseName.Substring($_.BaseName.IndexOf('_'))      # _2.0.0_x64-setup
-            $new = "APEX-${{ matrix.flavor }}" + $rest + '-win7' + $_.Extension
+            $pfx = if ('${{ matrix.flavor }}' -eq 'store') { 'APEX' } else { 'APEX-${{ matrix.flavor }}' }
+            $rest = $_.BaseName.Substring($_.BaseName.IndexOf('_'))      # _2.1.0_x64-setup
+            $new = $pfx + $rest + '-win7' + $_.Extension
             Rename-Item -LiteralPath $_.FullName -NewName $new
             Write-Host "→ $new ($([math]::Round($_.Length/1MB,2)) MB)"
           }

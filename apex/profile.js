@@ -1,0 +1,269 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+ *  APEX — پروفایلِ هدرِ داشبورد (بخشِ مشترکِ همهٔ ماژول‌ها)
+ * ---------------------------------------------------------------------------
+ *  به پنجرهٔ «پروفایلِ کاربر» (دکمهٔ هدرِ داشبورد) این‌ها افزوده می‌شود:
+ *    ‑ نقشِ فعلی + «تغییرِ نقش» (فقط با رمزِ مدیر = همان رمزی که برنامه را باز می‌کند)
+ *    ‑ «کسب‌وکارهای من»: جابه‌جایی میانِ کسب‌وکارهای همین حساب (هر کدام دادهٔ جدا دارد)
+ *    ‑ افزودنِ کسب‌وکارِ دیگر با همین ایمیل (با کدِ فعال‌سازی)
+ *    ‑ اعضا و دسترسی‌ها (فقط مالک) · تعویضِ حساب (ورود با ایمیلِ دیگر)
+ *  هیچ تابع یا دادهٔ ماژول تغییر نمی‌کند؛ پنجرهٔ خودِ ماژول ساخته می‌شود و این بخش زیرِ آن می‌آید.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+(function () {
+    'use strict';
+    if (window.APEX_PROFILE) return;
+    var B = window.APEX_BRIDGE, A = window.__APEX || {}, CFG = window.APEX_CONFIG || {};
+    if (!B) return;
+    var esc = B.esc, MOD = B.module, P = B.P;
+
+    var CSS = '' +
+        '.apx-pp{border-top:1px solid rgba(148,163,184,.35);margin-top:10px;padding-top:8px;direction:rtl;font-family:inherit}' +
+        '.apx-pp-row{display:flex;align-items:center;gap:8px;justify-content:space-between;margin:4px 0;font-size:13px}' +
+        '.apx-pp-row b{font-weight:800}' +
+        '.apx-pp-cap{font-size:11.5px;opacity:.7;margin:10px 0 4px;font-weight:700}' +
+        '.apx-pp-biz{display:flex;flex-direction:column;gap:5px}' +
+        '.apx-pp-b{display:flex;align-items:center;gap:8px;width:100%;text-align:right;border:1px solid rgba(148,163,184,.45);background:transparent;' +
+        'color:inherit;border-radius:10px;padding:7px 9px;font:inherit;font-size:12.5px;cursor:pointer}' +
+        '.apx-pp-b.cur{border-color:#2563eb;background:rgba(37,99,235,.08);cursor:default}' +
+        '.apx-pp-b small{margin-inline-start:auto;opacity:.7;font-size:11px}' +
+        '.apx-pp-act{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}' +
+        '.apx-pp-l{border:0;background:rgba(148,163,184,.18);color:inherit;border-radius:9px;padding:6px 10px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}' +
+        '.apx-pp-l.pri{background:#2563eb;color:#fff}';
+    function css() {
+        B.injectCss();
+        if (document.getElementById('apx-pp-css')) return;
+        var s = document.createElement('style'); s.id = 'apx-pp-css'; s.textContent = CSS; document.head.appendChild(s);
+    }
+    function modById(id) { for (var i = 0; i < B.modules.length; i++) if (B.modules[i].id === id) return B.modules[i]; return null; }
+    function email() { var S = B.session(); return (S && S.email) || ''; }
+
+    // ─────────── رمزِ مدیر ───────────
+    function askAdmin(title, then) {
+        if (!B.hasAdminPass()) {
+            var d0 = B.dialog('<h3>' + esc(title) + '</h3><p>اول باید «رمزِ مدیر» ساخته شود. رمزِ مدیر همان رمزی است که برنامه را باز می‌کند ' +
+                '(تنظیمات › امنیت). پس از ساختن، همین رمز برای تغییرِ نقش هم لازم است.</p>' +
+                '<div class="apx-row">' + (B.can('roles.manage') ? '<button class="apx-btn pri" data-k="sec">ساختنِ رمزِ مدیر</button>' : '') +
+                '<button class="apx-btn" data-k="x">بستن</button></div>');
+            d0.el.addEventListener('click', function (ev) {
+                var k = ev.target.getAttribute && ev.target.getAttribute('data-k'); if (!k) return;
+                d0.close();
+                if (k === 'sec') { try { window.openSidebar && window.openSidebar(); window.ssbOpenSub && window.ssbOpenSub('security'); } catch (e) {} }
+            });
+            return;
+        }
+        var d = B.dialog('<h3>' + esc(title) + '</h3><p>رمزِ مدیر (همان رمزی که برنامه را باز می‌کند) را وارد کنید.</p>' +
+            '<input class="apx-in" type="password" autocomplete="off" id="apx-pw"><div class="apx-err" id="apx-pw-err"></div>' +
+            '<div class="apx-row"><button class="apx-btn pri" id="apx-pw-ok">تأیید</button><button class="apx-btn" id="apx-pw-x">انصراف</button></div>');
+        var inp = d.$('#apx-pw'), fails = 0;
+        setTimeout(function () { try { inp.focus(); } catch (e) {} }, 50);
+        var ok = function () {
+            if (B.verifyAdmin(inp.value)) { d.close(); then(); return; }
+            fails++; inp.value = ''; d.$('#apx-pw-err').textContent = 'رمز نادرست است' + (fails >= 3 ? ' (' + fails + ' بار)' : '');
+        };
+        d.$('#apx-pw-ok').onclick = ok;
+        inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') ok(); });
+        d.$('#apx-pw-x').onclick = d.close;
+    }
+
+    // ─────────── تغییرِ نقش ───────────
+    function openRoles() {
+        var dr = B.deviceRole(), er = B.role(), cr = B.cloudRole();
+        var d = B.dialog('<h3>تغییرِ نقش</h3>' +
+            '<p>نقشِ فعلیِ این دستگاه: <b>' + esc(B.roleFa(er)) + '</b>' + (cr !== 'owner' ? ' <span class="apx-muted">(نقشِ شما در این کسب‌وکار: ' + esc(B.roleFa(cr)) + ')</span>' : '') + '</p>' +
+            '<div class="apx-roles">' + B.ROLES.map(function (r) {
+                return '<label class="' + (r.id === dr ? 'cur' : '') + '"><input type="radio" name="apx-role" value="' + r.id + '"' + (r.id === dr ? ' checked' : '') + '>' +
+                    '<span><b>' + esc(r.fa) + '</b><small>' + esc(r.d) + '</small></span></label>';
+            }).join('') + '</div>' +
+            '<div class="apx-row"><button class="apx-btn pri" id="apx-role-save">ذخیره (با رمزِ مدیر)</button><button class="apx-btn" id="apx-role-x">بستن</button></div>' +
+            '<p class="apx-muted">رمزِ مدیر همان رمزی است که برنامه را باز می‌کند و از «تنظیمات › امنیت» عوض می‌شود (فقط مالک).</p>');
+        d.$('#apx-role-x').onclick = d.close;
+        d.$('#apx-role-save').onclick = function () {
+            var sel = d.el.querySelector('input[name="apx-role"]:checked'); if (!sel) return;
+            var to = sel.value, from = B.deviceRole();
+            if (to === from) { d.close(); return; }
+            askAdmin('تغییرِ نقش به «' + B.roleFa(to) + '»', function () {
+                B.setDeviceRole(to);
+                B.audit(B.wsId(), 'client.role_changed', { from: from, to: to, module: MOD });
+                d.close();
+                B.toast('نقشِ این دستگاه: ' + esc(B.roleFa(B.role())));
+                try { if (window.showSection && window.showSection.__apexOrig) window.showSection('dashboard'); } catch (e) {}
+            });
+        };
+    }
+
+    // ─────────── اعضا و دسترسی‌ها (مالک) ───────────
+    function memberErr(code) {
+        return ({ user_not_found: 'کاربری با این ایمیل در APEX ثبت‌نام نکرده است', forbidden: 'اجازه ندارید', bad_role: 'نقش نامعتبر است',
+            owner_fixed: 'نقشِ مالکِ کسب‌وکار قابلِ تغییر یا حذف نیست', already_member: 'این کاربر از قبل عضو است',
+            not_member: 'این کاربر عضو نیست' })[code] || (code || 'ناموفق');
+    }
+    function openMembers() {
+        var ws = B.wsId();
+        if (!B.onUnified || !B.session() || !ws) { B.toast('برای مدیریتِ اعضا اول وارد حسابِ ابری شوید.'); return; }
+        var opts = B.ROLES.filter(function (r) { return r.id !== 'owner'; });
+        var d = B.dialog('<h3>اعضا و دسترسی‌ها — ' + esc(B.me.title) + '</h3>' +
+            '<p class="apx-muted">هر کارمند با ایمیلِ خودش در APEX حساب بسازد؛ سپس این‌جا اضافه شود. پس از ورود، فقط اطلاعاتِ همین کسب‌وکار را با نقشِ تعیین‌شده می‌بیند.</p>' +
+            '<div id="apx-mem-list" class="apx-muted">در حال بارگذاری…</div>' +
+            '<input class="apx-in" id="apx-mem-email" type="email" placeholder="ایمیلِ کارمند">' +
+            '<select class="apx-in" id="apx-mem-role">' + opts.map(function (r) { return '<option value="' + r.id + '">' + esc(r.fa) + '</option>'; }).join('') + '</select>' +
+            '<div class="apx-err" id="apx-mem-err"></div><div class="apx-row"><button class="apx-btn pri" id="apx-mem-add">افزودنِ عضو</button><button class="apx-btn" id="apx-mem-x">بستن</button></div>');
+        var list = d.$('#apx-mem-list'), err = d.$('#apx-mem-err');
+        d.$('#apx-mem-x').onclick = d.close;
+        var load = function () {
+            B.rpc('apex_list_members', { p_ws: ws }).then(function (rows) {
+                if (rows && rows.ok === false) { list.textContent = memberErr(rows.error); return; }
+                rows = Array.isArray(rows) ? rows : (rows && rows.members) || [];
+                if (!rows.length) { list.textContent = 'عضوی نیست.'; return; }
+                list.innerHTML = rows.map(function (m) {
+                    var uid = m.user_id;
+                    return '<div class="apx-mem"><span>' + esc(m.email || uid) + ' — <b>' + esc(B.roleFa(m.role)) + '</b></span>' + (m.is_owner ? '' :
+                        '<span><select data-u="' + esc(uid) + '" class="apx-mem-sel">' + opts.map(function (r) {
+                            return '<option value="' + r.id + '"' + (r.id === m.role ? ' selected' : '') + '>' + esc(r.fa) + '</option>'; }).join('') + '</select> ' +
+                        '<button class="apx-btn dan" data-rm="' + esc(uid) + '">حذف</button></span>') + '</div>';
+                }).join('');
+            }).catch(function (e) { list.textContent = 'بارگذاری نشد: ' + e.message; });
+        };
+        load();
+        d.$('#apx-mem-add').onclick = function () {
+            var em = d.$('#apx-mem-email').value.trim(), role = d.$('#apx-mem-role').value;
+            if (!em) { err.textContent = 'ایمیل را بنویسید'; return; }
+            askAdmin('افزودنِ ' + em + ' به‌عنوانِ «' + B.roleFa(role) + '»', function () {
+                B.rpc('apex_add_member', { p_ws: ws, p_email: em, p_role: role }).then(function (j) {
+                    if (j && j.ok === false) { err.textContent = memberErr(j.error); return; }
+                    err.textContent = ''; d.$('#apx-mem-email').value = ''; load(); B.toast('عضو اضافه شد');
+                }).catch(function (e) { err.textContent = e.message; });
+            });
+        };
+        list.addEventListener('change', function (ev) {
+            var s = ev.target; if (!s.classList || !s.classList.contains('apx-mem-sel')) return;
+            askAdmin('تغییرِ نقشِ عضو', function () {
+                B.rpc('apex_set_member_role', { p_ws: ws, p_user: s.getAttribute('data-u'), p_role: s.value })
+                    .then(function (j) { if (j && j.ok === false) err.textContent = memberErr(j.error); load(); })
+                    .catch(function (e) { err.textContent = e.message; load(); });
+            });
+        });
+        list.addEventListener('click', function (ev) {
+            var u = ev.target.getAttribute && ev.target.getAttribute('data-rm'); if (!u) return;
+            askAdmin('حذفِ عضو از این کسب‌وکار', function () {
+                B.rpc('apex_remove_member', { p_ws: ws, p_user: u })
+                    .then(function (j) { if (j && j.ok === false) err.textContent = memberErr(j.error); load(); })
+                    .catch(function (e) { err.textContent = e.message; });
+            });
+        });
+    }
+
+    // ─────────── کسب‌وکارهای من ───────────
+    function cachedBiz() {
+        var c = B.rjson(P + 'acct_ws', null), out = {}, list = (c && c.list) || [];
+        list.forEach(function (w) { if (w && w.business_type && !out[w.business_type]) out[w.business_type] = { type: w.business_type, name: w.name || '', role: w.role || '' }; });
+        if (!out[MOD]) out[MOD] = { type: MOD, name: '', role: B.cloudRole() };
+        return Object.keys(out).map(function (k) { return out[k]; }).filter(function (x) { return modById(x.type); });
+    }
+    function refreshBiz(cb) {
+        if (!B.onUnified || !B.session()) return;
+        B.rpc('apex_my_workspaces', {}).then(function (list) {
+            if (Array.isArray(list)) { B.rset(P + 'acct_ws', JSON.stringify({ at: Date.now(), list: list })); cb && cb(); }
+        }).catch(function () {});
+    }
+    // رفتن به کسب‌وکارِ دیگر. اگر آن کسب‌وکار روی این دستگاه نشستِ فعال دارد → فوری؛
+    // وگرنه یک بار رمزِ همین حساب پرسیده و ورود در همان ماژول انجام می‌شود.
+    function switchTo(type) {
+        if (type === MOD) return;
+        var go = function (h) {
+            try { if (window.JouyaSync && window.JouyaSync.pushNow) window.JouyaSync.pushNow(); } catch (e) {}
+            setTimeout(function () { if (h) A.handoffReload(h, type); else { B.rset(P + 'active_module', type); location.reload(); } }, 500);
+        };
+        if (A.hasSession && A.hasSession(type)) { go(null); return; }
+        var em = email();
+        var d = B.dialog('<h3>رفتن به «' + esc(B.modTitle(type)) + '»</h3>' +
+            '<p>برای بارِ اول روی این دستگاه، رمزِ حسابِ <b dir="ltr">' + esc(em || '—') + '</b> را وارد کنید.</p>' +
+            (em ? '' : '<input class="apx-in" id="apx-sw-em" type="email" placeholder="ایمیل" dir="ltr">') +
+            '<input class="apx-in" id="apx-sw-pw" type="password" placeholder="رمزِ حساب" autocomplete="current-password">' +
+            '<div class="apx-err" id="apx-sw-err"></div>' +
+            '<div class="apx-row"><button class="apx-btn pri" id="apx-sw-ok">ورود و رفتن</button><button class="apx-btn" id="apx-sw-x">انصراف</button></div>');
+        d.$('#apx-sw-x').onclick = d.close;
+        var ok = function () {
+            var e2 = em || (d.$('#apx-sw-em') && d.$('#apx-sw-em').value.trim().toLowerCase()), pw = d.$('#apx-sw-pw').value;
+            if (!e2 || !pw) { d.$('#apx-sw-err').textContent = 'ایمیل و رمز را بنویسید'; return; }
+            d.$('#apx-sw-ok').disabled = true; d.$('#apx-sw-err').textContent = 'در حال بررسی…';
+            // بررسیِ رمز با سرورِ مشترک (اگر اینترنت نیست، ورود به خودِ ماژول سپرده می‌شود)
+            fetch(CFG.supabaseUrl + '/auth/v1/token?grant_type=password', { method: 'POST',
+                headers: { apikey: CFG.supabaseAnonKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: e2, password: pw }) })
+                .then(function (r) {
+                    if (r.ok) { d.close(); go({ mode: 'login', email: e2, password: pw }); return; }
+                    d.$('#apx-sw-ok').disabled = false; d.$('#apx-sw-err').textContent = 'ایمیل یا رمز نادرست است';
+                }, function () { d.close(); go({ mode: 'login', email: e2, password: pw }); });
+        };
+        d.$('#apx-sw-ok').onclick = ok;
+        d.$('#apx-sw-pw').addEventListener('keydown', function (e) { if (e.key === 'Enter') ok(); });
+        setTimeout(function () { try { d.$('#apx-sw-pw').focus(); } catch (e) {} }, 50);
+    }
+    function addBusiness() {
+        var have = cachedBiz().map(function (x) { return x.type; });
+        var free = B.modules.filter(function (m) { return have.indexOf(m.id) === -1; });
+        if (!free.length) { B.toast('همهٔ نوع‌های کسب‌وکار برای این حساب ساخته شده است.'); return; }
+        var d = B.dialog('<h3>افزودنِ کسب‌وکارِ دیگر</h3><p>با همین ایمیل و رمز، یک کسب‌وکارِ جدا (با اطلاعاتِ کاملاً جدا) بسازید. ' +
+            'برای آن یک کدِ فعال‌سازی لازم است.</p><div class="apx-row">' +
+            free.map(function (m) { return '<button class="apx-btn pri" data-t="' + esc(m.id) + '">' + esc(m.title) + '</button>'; }).join('') +
+            '<button class="apx-btn" data-t="">انصراف</button></div>');
+        d.el.addEventListener('click', function (ev) {
+            var b = ev.target.closest && ev.target.closest('[data-t]'); if (!b) return;
+            d.close();
+            var t = b.getAttribute('data-t');
+            if (t) A.openAuth({ tab: 'register', module: t, email: email(), add: true });
+        });
+    }
+
+    // ─────────── بخشِ اپیکس در پنجرهٔ پروفایل ───────────
+    function bizHtml() {
+        return cachedBiz().map(function (x) {
+            var m = modById(x.type), cur = x.type === MOD;
+            return '<button type="button" class="apx-pp-b' + (cur ? ' cur' : '') + '" data-biz="' + esc(x.type) + '">' +
+                '<i class="fas ' + (m.icon === 'pump' ? 'fa-gas-pump' : 'fa-store') + '"></i><span>' + esc(m.title) +
+                (x.name ? ' <span style="opacity:.7">· ' + esc(x.name) + '</span>' : '') + '</span>' +
+                '<small>' + (cur ? 'فعال' : (x.role ? esc(B.roleFa(x.role)) : '')) + '</small></button>';
+        }).join('');
+    }
+    function section() {
+        var r = B.role();
+        return '<div class="apx-pp" id="apx-pp">' +
+            '<div class="apx-pp-row"><span>نقش: <b>' + esc(B.roleFa(r)) + '</b></span>' +
+            '<button type="button" class="apx-pp-l" data-a="role"><i class="fas fa-user-shield"></i> تغییرِ نقش</button></div>' +
+            (email() ? '<div class="apx-pp-row" style="opacity:.8"><span dir="ltr" style="font-size:12px">' + esc(email()) + '</span></div>' : '') +
+            '<div class="apx-pp-cap">کسب‌وکارهای من</div><div class="apx-pp-biz" id="apx-pp-biz">' + bizHtml() + '</div>' +
+            '<div class="apx-pp-act">' +
+            '<button type="button" class="apx-pp-l" data-a="add"><i class="fas fa-plus"></i> افزودنِ کسب‌وکار</button>' +
+            (B.can('roles.manage') ? '<button type="button" class="apx-pp-l" data-a="members"><i class="fas fa-users-gear"></i> اعضا و دسترسی‌ها</button>' : '') +
+            '<button type="button" class="apx-pp-l" data-a="account"><i class="fas fa-right-left"></i> تعویضِ حساب</button>' +
+            '</div></div>';
+    }
+    function decorate() {
+        var pop = document.getElementById('nd-profile-pop');
+        if (!pop || document.getElementById('apx-pp')) return;
+        css();
+        pop.insertAdjacentHTML('beforeend', section());
+        var box = document.getElementById('apx-pp');
+        box.addEventListener('click', function (ev) {
+            var b = ev.target.closest && ev.target.closest('[data-a],[data-biz]'); if (!b) return;
+            var a = b.getAttribute('data-a'), biz = b.getAttribute('data-biz');
+            try { window.ndCloseProfile && window.ndCloseProfile(); } catch (e) {}
+            if (biz) return switchTo(biz);
+            if (a === 'role') openRoles();
+            else if (a === 'members') openMembers();
+            else if (a === 'add') addBusiness();
+            else if (a === 'account') { try { window.AuthUI && window.AuthUI.handleLogout ? window.AuthUI.handleLogout() : B.backToApex('login'); } catch (e) {} }
+        });
+        refreshBiz(function () { var el = document.getElementById('apx-pp-biz'); if (el) el.innerHTML = bizHtml(); });
+    }
+    function hook() {
+        var f = window.ndToggleProfile;
+        if (typeof f !== 'function') return false;
+        if (f.__apexProfile) return true;
+        var g = function () { var r = f.apply(this, arguments); try { decorate(); } catch (e) {} return r; };
+        g.__apexProfile = true;
+        try { window.ndToggleProfile = g; } catch (e) { return false; }
+        return window.ndToggleProfile === g;
+    }
+    var n = 0, t = setInterval(function () { if (hook() || ++n > 80) clearInterval(t); }, 400);
+
+    window.APEX_PROFILE = { openRoles: openRoles, openMembers: openMembers, switchTo: switchTo, addBusiness: addBusiness };
+})();

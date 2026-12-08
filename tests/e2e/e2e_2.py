@@ -1,12 +1,13 @@
 import asyncio, json
 from playwright.async_api import async_playwright
+from seed import SEED
 BASE = 'http://127.0.0.1:8765/apex/'
 U = 'https://osddigmzfrxiryzerlro.supabase.co'
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
         # ── A) کاربرِ فعلیِ پمپ → خودکار پمپ ──
-        ctx = await b.new_context(service_workers='block'); page = await ctx.new_page()
+        ctx = await b.new_context(service_workers='block'); await ctx.add_init_script(SEED); page = await ctx.new_page()
         errs = []; page.on('pageerror', lambda e: errs.append(str(e)[:150]))
         await page.goto(BASE + 'index.html')
         await page.evaluate("() => { localStorage.clear(); localStorage.setItem('apexps:products','[]'); localStorage.setItem('apexps:dbLockHash','x'); }")
@@ -32,7 +33,7 @@ async def main():
         print('B cashier:', json.dumps(r, ensure_ascii=False))
         # ── C) تغییرِ نقش با رمزِ مدیر (رمزِ قفلِ پمپ) ──
         await page.evaluate("() => { localStorage.setItem('dbLockHash', _hashLockPass('1234')); }")
-        await page.evaluate("() => APEX_BRIDGE.openRoles()")
+        await page.evaluate("() => APEX_PROFILE.openRoles()")
         await page.evaluate("() => { document.querySelector('input[name=\"apx-role\"][value=\"owner\"]').checked = true; }")
         await page.evaluate("() => document.getElementById('apx-role-save').click()")
         await page.evaluate("() => { document.getElementById('apx-pw').value='9999'; document.getElementById('apx-pw-ok').click(); }")
@@ -45,7 +46,7 @@ async def main():
         await ctx.close()
 
         # ── D) استور + سرورِ ساختگی: bootstrap/check_license/announcements ──
-        ctx = await b.new_context(service_workers='block'); page = await ctx.new_page()
+        ctx = await b.new_context(service_workers='block'); await ctx.add_init_script(SEED); page = await ctx.new_page()
         seen = []
         async def handler(route):
             req = route.request; url = req.url; seen.append(req.method + ' ' + url.replace(U, ''))

@@ -30,7 +30,8 @@ function treeHash(dir, files) {
 }
 // فایل‌هایی که نسخهٔ نصبی ندارد (SW فقط برای وب است)
 var NATIVE_EXCLUDE = { 'service-worker.js': 1, 'pwa-register.js': 1 };
-var CORE_FILES = ['apex/config.js', 'apex/bridge.js', 'apex/shell.js', 'apex/shell.css'];
+// پرونده‌های هسته که با «بروزرسانیِ مستقیم» عوض می‌شوند (launcher.js و index.html فقط با نسخهٔ نصبی)
+var CORE_FILES = ['apex/config.js', 'apex/bridge.js', 'apex/guest.js', 'apex/profile.js', 'apex/shell.js', 'apex/shell.css'];
 function moduleIds() {
     return fs.readdirSync(path.join(ROOT, 'modules'), { withFileTypes: true })
         .filter(function (d) { return d.isDirectory(); }).map(function (d) { return d.name; }).sort();

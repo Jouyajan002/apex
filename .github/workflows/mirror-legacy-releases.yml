@@ -3,14 +3,14 @@ name: اپیکس — رساندنِ نسخهٔ نصبی به کاربرانِ ب
 # برنامه‌های نصب‌شدهٔ قبلی (نسخهٔ پیش از اپیکس) بروزرسانی را از مخزنِ قدیمیِ خودشان می‌خوانند.
 # این ورک‌فلو فایل‌های نصبیِ همان هویت را از انتشارِ اپیکس برمی‌دارد و با همان تگ در مخزنِ قدیمی
 # منتشر می‌کند؛ کاربر در برنامهٔ قدیمی «بروزرسانی» را می‌زند و اپیکس روی همان برنامه نصب می‌شود.
-#   APEX-store_…  → Jouyajan002/Hesabdar_Web_Version
-#   APEX-pump_…   → Jouyajan002/apex-pump-station-manager
+#   APEX_… و APEX-<نسخه>.apk  (هویتِ store) → Jouyajan002/Hesabdar_Web_Version
+#   APEX-pump…                 (هویتِ pump)  → Jouyajan002/apex-pump-station-manager
 # نیاز: سیکرتِ LEGACY_REPOS_TOKEN (توکنِ گیت‌هاب با دسترسیِ Contents: Read and write روی آن دو مخزن).
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'تگِ انتشارِ اپیکس (مثلاً v2.0.0)'
+        description: 'تگِ انتشارِ APEX (مثلاً v2.1.0)'
         required: true
 
 permissions:
@@ -34,9 +34,13 @@ jobs:
         run: |
           set -e
           mkdir -p out && cd out
-          gh release download "${{ inputs.tag }}" -R "${{ github.repository }}" -p "APEX-${{ matrix.flavor }}*"
+          if [ "${{ matrix.flavor }}" = "store" ]; then
+            gh release download "${{ inputs.tag }}" -R "${{ github.repository }}" -p "APEX_*" -p "APEX-[0-9]*"
+          else
+            gh release download "${{ inputs.tag }}" -R "${{ github.repository }}" -p "APEX-${{ matrix.flavor }}*"
+          fi
           ls -la
-          [ "$(ls | wc -l)" -gt 0 ] || { echo "::error::فایلی با نامِ APEX-${{ matrix.flavor }}* در انتشارِ ${{ inputs.tag }} نیست"; exit 1; }
+          [ "$(ls | wc -l)" -gt 0 ] || { echo "::error::فایلِ نصبیِ هویتِ ${{ matrix.flavor }} در انتشارِ ${{ inputs.tag }} نیست"; exit 1; }
 
       - name: انتشار در ${{ matrix.repo }}
         env:
@@ -45,7 +49,7 @@ jobs:
           set -e
           [ -n "$GH_TOKEN" ] || { echo "::error::سیکرتِ LEGACY_REPOS_TOKEN تعریف نشده"; exit 1; }
           cd out
-          NOTES="اپیکس: همین برنامه با همهٔ اطلاعات و کدِ فعال‌سازیِ فعلی‌تان؛ اکنون چند نوع کسب‌وکار، نقش‌ها و بروزرسانیِ مستقیم دارد."
+          NOTES="APEX: همین برنامه با همهٔ اطلاعات و کدِ فعال‌سازیِ فعلی‌تان؛ اکنون با نامِ APEX، چند نوع کسب‌وکار، نقش‌ها و بروزرسانیِ مستقیم."
           if gh release view "${{ inputs.tag }}" -R "${{ matrix.repo }}" >/dev/null 2>&1; then
             gh release upload "${{ inputs.tag }}" -R "${{ matrix.repo }}" --clobber *
           else

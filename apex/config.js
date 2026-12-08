@@ -1,36 +1,61 @@
 /* ═══════════════════════════════════════════════════════════════════════════
- *  APEX — تنظیماتِ مشترکِ پلتفرم (هسته)
+ *  APEX — تنظیماتِ پلتفرم
  * ---------------------------------------------------------------------------
+ *  ساختارِ اپیکس دو لایه دارد:
+ *
+ *  ۱) هستهٔ مشترک (core) — یک بار، برای همهٔ کسب‌وکارها:
+ *       حساب و ورود/ثبت‌نام · نوعیتِ کسب‌وکار · کدِ فعال‌سازیِ مشترک · نقش‌ها و اعضا ·
+ *       سرور و همگام‌سازی (یک پروژهٔ Supabase) · مهمان (آزمایشی) · بروزرسانی · برند (APEX)
+ *     پرونده‌ها: apex/launcher.js، bridge.js، profile.js، guest.js، shell.js
+ *
+ *  ۲) ماژول‌ها (modules) — هر نوعِ کسب‌وکار یک ماژول با دادهٔ کاملاً جدا:
+ *       فضای کاریِ جدا در سرور (workspaces.business_type) و پیشوندِ جدا روی دستگاه.
+ *
  *  فقط کلیدهای «عمومی» اینجاست (anon). کلیدِ service_role هرگز در برنامه نیست.
- *  FLAVOR، BUILD_CODE، SHELL_VERSION و OTA_PUBLIC_KEY_JWK را ابزارِ بیلد
- *  (tools/build-web.js) هنگامِ ساخت پر می‌کند؛ این‌جا مقدارِ پیش‌فرضِ «وب» است.
+ *  FLAVOR، BUILD_CODE، SHELL_VERSION و OTA_PUBLIC_KEY_JWK را tools/build-web.js پر می‌کند.
  * ═══════════════════════════════════════════════════════════════════════════ */
 window.APEX_CONFIG = {
-    // ── نقطهٔ مشترکِ همهٔ کاربرانِ تازه: یک پروژهٔ Supabase ──
+    APP_NAME: 'APEX',
+
+    // ══════════ هستهٔ مشترک ══════════
+    // یک منبعِ واحد برای حساب‌ها، کدهای فعال‌سازی، نقش‌ها و همگام‌سازیِ همهٔ ماژول‌ها
     supabaseUrl: 'https://osddigmzfrxiryzerlro.supabase.co',
     supabaseAnonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9zZGRpZ216ZnJ4aXJ5emVybHJvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc2NTcwNjcsImV4cCI6MjEwMzIzMzA2N30.d0UoGUufC1lWWNyIKX8NTLLJCrjiEKohq2semlfbRog',
 
-    // ── گذارِ پمپ استیشن به پروژهٔ مشترک ──
-    //  false: ماژولِ پمپ مثلِ قبل به پروژهٔ قدیمیِ خودش وصل می‌ماند (هیچ تغییری برای کاربر).
-    //  true : پس از اجرای 02a/02b (انتقالِ حساب‌ها و داده‌ها) روشن کنید؛ از آن لحظه پمپ هم
-    //         به پروژهٔ مشترک وصل می‌شود. با بروزرسانیِ مستقیمِ «هسته» به همه می‌رسد.
-    pumpOnUnified: false,
-    legacyProjects: { pump: 'https://nixdzurhksbpxyqagemg.supabase.co' },
+    // پمپ استیشن هم روی همین منبعِ واحد است (پس از اجرای انتقالِ 02a/02b).
+    // فقط اگر انتقال را عقب انداختید false کنید: پمپ موقتاً به پروژهٔ قدیمیِ خودش وصل می‌ماند.
+    pumpOnUnified: true,
+    legacyProjects: {
+        pump: { url: 'https://nixdzurhksbpxyqagemg.supabase.co',
+                anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5peGR6dXJoa3NicHh5cWFnZW1nIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMwNTg4NTAsImV4cCI6MjEwODYzNDg1MH0.PVO77D1n3xAsxE9PW1SBnrvk2nuqP4FKyObJuEMubJ8' }
+    },
 
-    // ── ماژول‌ها (هر نوعِ کسب‌وکار یک ماژول) ──
+    // پرونده‌های هسته که پیش از کدِ هر ماژول اجرا می‌شوند (به همین ترتیب)
+    coreScripts: ['bridge.js', 'guest.js', 'profile.js'],
+
+    // ══════════ ماژول‌ها (هر نوعِ کسب‌وکار) ══════════
+    //  id            شناسه (همان apex_modules.id و workspaces.business_type در سرور)
+    //  storagePrefix پیشوندِ دادهٔ این ماژول روی دستگاه ('' = بی‌پیشوند، فقط ماژولِ اول)
+    //  bizLabel      برچسبِ «نامِ کسب‌وکار» در فرمِ ساختِ حساب
     modules: [
-        { id: 'store', title: 'اپیکس استور منیجر', subtitle: 'فروشگاه و تجارت: فروش، خرید، گدام، صندوق و گزارش',
-          icon: 'store', storagePrefix: '', idbName: 'apex_store', legacyRepo: 'Jouyajan002/Hesabdar_Web_Version' },
-        { id: 'pump', title: 'اپیکس پمپ استیشن', subtitle: 'پمپ تیل: ذخایر، میتر، قرائت میتر، فروش و صندوق',
-          icon: 'pump', storagePrefix: 'apexps:', idbName: 'apexps_store', legacyRepo: 'Jouyajan002/apex-pump-station-manager' }
+        { id: 'store', title: 'اپیکس استور منیجر', short: 'فروشگاه',
+          subtitle: 'فروشگاه و تجارت: فروش، خرید، گدام، صندوق و گزارش',
+          bizLabel: 'نامِ فروشگاه', icon: 'store', storagePrefix: '', idbName: 'apex_store',
+          legacyRepo: 'Jouyajan002/Hesabdar_Web_Version' },
+        { id: 'pump', title: 'اپیکس پمپ استیشن', short: 'پمپ استیشن',
+          subtitle: 'پمپ تیل: ذخایر، میتر، قرائتِ میتر، فروش و صندوق',
+          bizLabel: 'نامِ پمپ استیشن', icon: 'pump', storagePrefix: 'apexps:', idbName: 'apexps_store',
+          legacyRepo: 'Jouyajan002/apex-pump-station-manager' }
     ],
 
-    // ── ساخت/بروزرسانی (ابزارِ بیلد پر می‌کند) ──
-    FLAVOR: 'web',            // web | store | pump   (store/pump = هویتِ نصبِ قبلیِ همان برنامه)
-    SHELL_VERSION: '2.0.0',
+    // ══════════ ساخت و بروزرسانی (ابزارِ بیلد پر می‌کند) ══════════
+    FLAVOR: 'web',            // web | store | pump   (store/pump = هویتِ نصبِ قبلیِ همان برنامه روی دستگاه)
+    SHELL_VERSION: '2.1.0',
     BUILD_CODE: 0,            // شمارهٔ بیلدِ نصبی؛ بسته‌های OTA فقط اگر بزرگ‌تر باشند اجرا می‌شوند
     WEB_BASE: 'https://jouyajan002.github.io/apex/',
     OTA_PUBLIC_KEY_JWK: null, // کلیدِ عمومیِ امضای بسته‌ها (ECDSA P-256)
     RELEASES_REPO: 'Jouyajan002/apex',
-    USE_RELEASES_REPO: true   // بروزرسانیِ نصبیِ داخلِ برنامه از مخزنِ اپیکس (فایل‌های همین نسخه)
+    USE_RELEASES_REPO: true,  // بروزرسانیِ نصبیِ داخلِ برنامه از مخزنِ اپیکس
+    // نامِ فایل‌های نصبیِ هر هویت در انتشارها (بروزرسانیِ داخلِ برنامه فقط همین‌ها را می‌بیند)
+    RELEASE_ASSETS: { store: '^apex[_-][0-9]', pump: '^apex-pump[_-]' }
 };

@@ -4,9 +4,10 @@
  *  ‑ فقط درخواست‌های GETِ هم‌مبدأ؛ Supabase و هر دامنهٔ دیگر دست‌نخورده می‌ماند.
  *  ‑ باز کردنِ مستقیمِ پوشهٔ یک ماژول به لانچر هدایت می‌شود (تا پل و جداسازی همیشه فعال باشد).
  * ═══════════════════════════════════════════════════════════════════════════ */
-var CACHE = 'apex-root-v1';
+var CACHE = 'apex-root-v2';
 var CORE = ['./', './index.html', './manifest.webmanifest', './apex/config.js', './apex/launcher.js',
-            './apex/bridge.js', './apex/shell.js', './apex/shell.css'];
+            './apex/bridge.js', './apex/guest.js', './apex/profile.js', './apex/shell.js', './apex/shell.css',
+            './apex/icons/icon-192.png', './apex/icons/favicon.ico'];
 
 self.addEventListener('install', function (e) {
     e.waitUntil(caches.open(CACHE).then(function (c) {

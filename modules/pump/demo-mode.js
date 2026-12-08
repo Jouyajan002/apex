@@ -198,6 +198,7 @@
 
     // ---- نمایشِ برنامه (هم‌رفتارِ closeAuthAndStart، بدونِ دست‌زدن به auth-system) ----
     function _revealApp() {
+        if (window.APEX_GUEST && window.APEX_GUEST.holdAuth()) return;   // (APEX) ورود/ساختِ حساب از صفحهٔ اپیکس در جریان است
         var ov = document.getElementById('auth-screen-overlay');
         if (ov) { ov.style.transition = 'opacity 0.35s'; ov.style.opacity = '0'; setTimeout(function () { if (ov && ov.parentNode) ov.remove(); }, 380); }
         try { document.body.style.overflow = ''; } catch (e) {}
@@ -243,6 +244,8 @@
 
     // خروجِ امنِ Demo و رفتن به «ثبت‌نامِ واقعیِ موجود» (بدونِ تغییر نسبت به قبل).
     function _exitDemoToRegister() {
+        // (APEX) صفحهٔ حسابِ اپیکس: ساختِ حساب با کدِ فعال‌سازی — اطلاعاتِ مهمان پاک نمی‌شود و در حسابِ تازه می‌ماند
+        if (window.APEX_GUEST && window.APEX_GUEST.activate('pump')) return;
         _lsDel(K_STATE);
         var DEMO_DATA_KEYS = ['persons', 'products', 'transactions', 'expenses', 'cashboxes', 'returns',
             'services', 'warehouses', 'warehouseTransfers', 'cashboxTransactions', 'meters', 'meterReadings',
@@ -260,6 +263,13 @@
     var _wiping = false;
     function _expire() {
         if (_wiping) return;
+        // (APEX) پایانِ مهمانی: هیچ اطلاعاتی پاک نمی‌شود؛ هستهٔ اپیکس برنامه را «فقط مشاهده» می‌کند،
+        // برای هر عملیه پیامِ «مهمانی شما تمام شده است…» می‌دهد و دانلودِ JSON را فراهم می‌کند.
+        if (!_hasRealAccount() && window.APEX_GUEST && window.APEX_GUEST.onExpired('pump')) {
+            if (_timer) { clearInterval(_timer); _timer = null; }
+            if (!_isUsed()) _markUsed();
+            return;
+        }
         if (_timer) { clearInterval(_timer); _timer = null; }
         var b = document.getElementById('jouya-demo-badge'); if (b) b.remove();
         // حسابِ واقعی روی دستگاه ⇒ هیچ اطلاعاتی پاک نمی‌شود؛ فقط حالتِ مهمان برداشته می‌شود
@@ -299,6 +309,7 @@
 
     // ---- کارتِ قفل پس از پاک‌سازی ----
     function _lock() {
+        if (!_hasRealAccount() && window.APEX_GUEST && window.APEX_GUEST.onExpired('pump')) return;   // (APEX) همان حالتِ «فقط مشاهده»
         try { document.body.style.overflow = 'hidden'; } catch (e) {}
         if (document.getElementById('jouya-demo-lock')) return;
         var ov = document.createElement('div');

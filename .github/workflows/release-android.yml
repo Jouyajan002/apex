@@ -1,9 +1,9 @@
 name: اپیکس — نسخهٔ اندروید (Capacitor APK)
 
-# با ساختِ تگِ نسخه (مثلاً v2.0.0) — یا دستی — برای هر «هویتِ نصب» یک APK می‌سازد:
-#   store → appId «com.hesabdar.app» (همان APEX Store Manager)
-#   pump  → appId «com.apexpump.station» (همان APEX Pump Station) — با همان کلیدِ امضای قبلی
-# هر دو APK «اپیکسِ کامل» هستند. versionCode = 100000 + شمارهٔ اجرا تا همیشه از نسخه‌های قبلی
+# با ساختِ تگِ نسخه (مثلاً v2.1.0) — یا دستی. نامِ برنامه «APEX» و آیکن از لوگوی APEX.
+#   store → APEX-<نسخه>.apk       appId «com.hesabdar.app» — APKِ اصلی (کاربرانِ تازه + کاربرانِ قبلیِ استور)
+#   pump  → APEX-pump-<نسخه>.apk  appId «com.apexpump.station» — فقط کاربرانِ قبلیِ پمپ (همان کلیدِ امضا)
+# هر دو APK «APEXِ کامل» هستند. versionCode = 100000 + شمارهٔ اجرا تا همیشه از نسخه‌های قبلی
 # (که شمارهٔ اجرای مخزن‌های قدیمی بود) بزرگ‌تر باشد و اندروید آن را «بروزرسانی» بداند.
 on:
   workflow_dispatch:
@@ -107,7 +107,7 @@ jobs:
           cat > capacitor.config.json <<JSON
           {
             "appId": "${{ matrix.app_id }}",
-            "appName": "اپیکس",
+            "appName": "APEX",
             "webDir": "www",
             "android": { "allowMixedContent": true }
           }
@@ -170,23 +170,22 @@ jobs:
           fi
           grep -n '<application\|uses-permission' "$MF" || true
 
-      - name: تولیدِ آیکن‌های اندروید
+      # آیکن و صفحهٔ آغاز از لوگوی APEX (branding/apex-logo.png) — برای هر دو هویت یکی
+      - name: تولیدِ آیکن‌های اندروید از لوگوی APEX
         run: |
           set -e
-          SRC="native/${{ matrix.flavor }}/mobile-icons/capacitor-assets"
-          if [ -d "$SRC" ]; then
-            mkdir -p assets
-            cp "$SRC/icon.png"            assets/icon-only.png   || true
-            cp "$SRC/icon.png"            assets/icon.png        || true
-            cp "$SRC/icon.png"            assets/logo.png        || true
-            cp "$SRC/icon-foreground.png" assets/icon-foreground.png || true
-            cp "$SRC/icon-background.png" assets/icon-background.png || true
-            cp "$SRC/splash.png"          assets/splash.png      || true
-            cp "$SRC/splash-dark.png"     assets/splash-dark.png || true
-            npx @capacitor/assets@3 generate --android || echo "::warning::تولیدِ آیکن ناموفق بود؛ آیکنِ پیش‌فرض باقی می‌ماند."
-          else
-            echo "::warning::$SRC پیدا نشد؛ آیکنِ پیش‌فرض باقی می‌ماند."
-          fi
+          python3 -m pip install --quiet pillow
+          python3 tools/make-icons.py
+          SRC="branding/generated/android"
+          mkdir -p assets
+          cp "$SRC/icon-only.png"       assets/icon-only.png
+          cp "$SRC/icon-only.png"       assets/icon.png
+          cp "$SRC/icon-only.png"       assets/logo.png
+          cp "$SRC/icon-foreground.png" assets/icon-foreground.png
+          cp "$SRC/icon-background.png" assets/icon-background.png
+          cp "$SRC/splash.png"          assets/splash.png
+          cp "$SRC/splash-dark.png"     assets/splash-dark.png
+          npx @capacitor/assets@3 generate --android || { echo "::error::تولیدِ آیکنِ APEX ناموفق بود"; exit 1; }
 
       - name: محافظت از سورسِ ماژول‌ها (obfuscate + رمزنگاری)
         run: |
@@ -286,7 +285,7 @@ jobs:
         id: out
         run: |
           set -e
-          DST="APEX-${{ matrix.flavor }}-${{ steps.ver.outputs.vname }}.apk"
+          if [ "${{ matrix.flavor }}" = "store" ]; then DST="APEX-${{ steps.ver.outputs.vname }}.apk"; else DST="APEX-${{ matrix.flavor }}-${{ steps.ver.outputs.vname }}.apk"; fi
           cp android/app/build/outputs/apk/debug/app-debug.apk "$DST"
           echo "apk=$DST" >> "$GITHUB_OUTPUT"
           ls -la "$DST"

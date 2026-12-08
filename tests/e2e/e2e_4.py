@@ -1,10 +1,11 @@
 import asyncio, json
 from playwright.async_api import async_playwright
+from seed import SEED
 U = 'https://osddigmzfrxiryzerlro.supabase.co'
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
-        ctx = await b.new_context(service_workers='block'); page = await ctx.new_page(); seen=[]
+        ctx = await b.new_context(service_workers='block'); await ctx.add_init_script(SEED); page = await ctx.new_page(); seen=[]
         async def h(route):
             req = route.request; seen.append(req.url.replace(U,'') + ' ' + (req.post_data or ''))
             if req.url.endswith('apex_my_workspaces'): return await route.fulfill(status=200, content_type='application/json', body='[]')

@@ -184,6 +184,7 @@
 
     // ---- نمایشِ برنامه (هم‌رفتارِ closeAuthAndStart، بدونِ دست‌زدن به auth-system) ----
     function _revealApp() {
+        if (window.APEX_GUEST && window.APEX_GUEST.holdAuth()) return;   // (APEX) ورود/ساختِ حساب از صفحهٔ اپیکس در جریان است
         var ov = document.getElementById('auth-screen-overlay');
         if (ov) { ov.style.transition = 'opacity 0.35s'; ov.style.opacity = '0'; setTimeout(function () { if (ov && ov.parentNode) ov.remove(); }, 380); }
         try { document.body.style.overflow = ''; } catch (e) {}
@@ -225,6 +226,8 @@
     // و صفحهٔ auth روی «ثبت‌نام» باز می‌شود؛ پس از ساختِ حساب، جریانِ واقعیِ auth-cloud (register
     // → workspace → sync) طبقِ معماریِ موجود فعال می‌گردد.
     function _exitDemoToRegister() {
+        // (APEX) صفحهٔ حسابِ اپیکس: ساختِ حساب با کدِ فعال‌سازی — اطلاعاتِ مهمان پاک نمی‌شود و در حسابِ تازه می‌ماند
+        if (window.APEX_GUEST && window.APEX_GUEST.activate('store')) return;
         try { localStorage.removeItem(K_STATE); } catch (e) {}
         try { localStorage.removeItem(K_EXPIRED_NOTICE); } catch (e) {}
         // پاک‌سازیِ دادهٔ کسب‌وکارِ «Demo» (دورریختنی) تا با Workspace/Sync واقعی مخلوط نشود.
@@ -244,6 +247,11 @@
 
     // ---- قفلِ کاملِ برنامه پس از پایانِ مهلت ----
     function _lock() {
+        // (APEX) حسابِ واقعی ساخته شده → حالتِ مهمان برداشته می‌شود (هیچ قفلی لازم نیست)
+        if (_hasRealAccount()) { try { localStorage.removeItem(K_STATE); } catch (e) {} return; }
+        // (APEX) پایانِ مهمانی: هیچ اطلاعاتی پاک نمی‌شود؛ هستهٔ اپیکس برنامه را «فقط مشاهده» می‌کند،
+        // برای هر عملیه پیامِ «مهمانی شما تمام شده است…» می‌دهد و دانلودِ JSON را فراهم می‌کند.
+        if (window.APEX_GUEST && window.APEX_GUEST.onExpired('store')) return;
         try { document.body.style.overflow = 'hidden'; } catch (e) {}
         if (document.getElementById('jouya-demo-lock')) return;
         // (APEX) پایانِ مهلت → پاک‌سازیِ کاملِ اطلاعاتِ دستگاه، سپس بارگذاریِ دوباره تا هیچ دادهٔ

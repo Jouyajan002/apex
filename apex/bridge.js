@@ -107,8 +107,8 @@
         '.apx-in{width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:10px;padding:9px 10px;font:inherit;margin-top:6px}' +
         '.apx-err{color:#dc2626;min-height:1.6em;font-size:13px}.apx-muted{color:#64748b;font-size:12.5px}' +
         '.apx-mem{display:flex;gap:6px;align-items:center;justify-content:space-between;border-bottom:1px solid #f1f5f9;padding:6px 0;flex-wrap:wrap}' +
-        '.apx-badge{position:fixed;top:8px;left:8px;z-index:2147483000;background:#f59e0b;color:#111;font:12px/1.6 Vazirmatn,Tahoma,sans-serif;' +
-        'padding:3px 10px;border-radius:999px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.2);direction:rtl}' +
+        '#nd-profile-btn{position:relative}.apx-role-chip{position:absolute;bottom:-6px;left:50%;transform:translateX(-50%);white-space:nowrap;' +
+        'background:#f59e0b;color:#111;font:700 9.5px/1.5 Vazirmatn,Tahoma,sans-serif;padding:0 6px;border-radius:999px;pointer-events:none}' +
         '.apx-denied{opacity:.45!important}' +
         'html.dark-mode .apx-dlg,body.dark-mode .apx-dlg{background:#1e293b;color:#f1f5f9}html.dark-mode .apx-dlg p,body.dark-mode .apx-dlg p{color:#cbd5e1}';
     function injectCss() {
@@ -151,8 +151,10 @@
             if (!r.ok) return r;
             return r.json().then(function (list) {
                 list = Array.isArray(list) ? list : [];
+                rset(P + 'acct_ws', JSON.stringify({ at: Date.now(), list: list }));
                 var mine = list.filter(function (w) { return w.business_type === MOD; });
                 var other = list.filter(function (w) { return w.business_type !== MOD; });
+                if (rget(P + 'add_business') === MOD) { rdel(P + 'add_business'); other = []; }
                 var go = function () {
                     return postRpc('apex_bootstrap_workspace', { p_type: MOD, p_name: name }, init).then(function (r2) {
                         if (!r2.ok) return r2;
@@ -178,9 +180,9 @@
                     d.el.addEventListener('click', function (ev) {
                         var b = ev.target.closest('button'); if (!b) return;
                         if (b.getAttribute('data-go')) {
-                            rset(P + 'active_module', b.getAttribute('data-go')); rset(P + 'entry_intent', 'login');
+                            var tgo = b.getAttribute('data-go');
                             d.close(); resolve(jsonResp({ message: 'switch_module', code: 'APEX' }, 409));
-                            setTimeout(function () { location.reload(); }, 50);
+                            setTimeout(function () { if (A.openAuth) A.openAuth({ tab: 'login', module: tgo }); }, 50);
                         } else if (b.getAttribute('data-new')) { d.close(); resolve(go()); }
                     });
                 });
@@ -198,7 +200,7 @@
                 if (j && j.error === 'wrong_type' && j.business_type) {
                     var t = j.business_type;
                     toast('این کدِ فعال‌سازی برای «' + esc(modTitle(t)) + '» است.', { label: 'رفتن به ' + modTitle(t), fn: function () {
-                        rset(P + 'active_module', t); rset(P + 'entry_intent', 'register'); location.reload();
+                        if (A.openAuth) A.openAuth({ tab: 'register', module: t });
                     } }, 15000);
                 }
                 return r;
@@ -207,9 +209,10 @@
     }
 
     function filterReleaseJson(data) {
-        var tok = 'apex-' + String(CFG.FLAVOR || '').toLowerCase();
+        var pat = (CFG.RELEASE_ASSETS || {})[CFG.FLAVOR];
+        var re = pat ? new RegExp(pat, 'i') : /^$/;
         var fix = function (rel) {
-            if (rel && Array.isArray(rel.assets)) rel.assets = rel.assets.filter(function (a) { return String(a && a.name || '').toLowerCase().indexOf(tok) === 0; });
+            if (rel && Array.isArray(rel.assets)) rel.assets = rel.assets.filter(function (a) { return re.test(String(a && a.name || '')); });
             return rel;
         };
         return Array.isArray(data) ? data.map(fix) : fix(data);
@@ -396,11 +399,12 @@
                 var p = m && SSB_PERMS[m[1]];
                 el.classList.toggle('apx-denied', !!(p && !canAny(p)));
             });
-            var r = effRole(), b = document.getElementById('apx-role-badge');
-            if (r !== 'owner') {
-                if (!b) { injectCss(); b = document.createElement('div'); b.id = 'apx-role-badge'; b.className = 'apx-badge'; b.onclick = openRolesPanel; document.body.appendChild(b); }
-                b.textContent = 'نقش: ' + roleFa(r);
-            } else if (b) b.remove();
+            // نقشِ غیرِ مالک کنارِ دکمهٔ پروفایلِ هدر دیده می‌شود (تغییرِ نقش از همان پروفایل)
+            var r = effRole(), pb = document.getElementById('nd-profile-btn'), chip = document.getElementById('apx-role-chip');
+            if (pb && r !== 'owner') {
+                if (!chip) { injectCss(); chip = document.createElement('span'); chip.id = 'apx-role-chip'; chip.className = 'apx-role-chip'; pb.appendChild(chip); }
+                chip.textContent = roleFa(r);
+            } else if (chip) chip.remove();
         } catch (e) {}
     }
 
@@ -430,172 +434,133 @@
         _fetch.call(window, rpcUrl('apex_log'), { method: 'POST', headers: h, body: JSON.stringify({ p_ws: ws, p_action: action, p_detail: detail || {} }) }).catch(function () {});
     }
 
-    function askAdmin(title, then) {
-        if (!hasAdminPass()) {
-            var d0 = dialog('<h3>' + esc(title) + '</h3><p>برای تغییرِ نقش، اول باید «رمزِ مدیر» ساخته شود. رمزِ مدیر همان رمزِ قفلِ برنامه است ' +
-                '(تنظیمات › تنظیمات › امنیت). پس از ساختن، همین رمز برنامه را هم باز می‌کند.</p>' +
-                '<div class="apx-row">' + (can('roles.manage') ? '<button class="apx-btn pri" data-k="sec">ساختنِ رمزِ مدیر</button>' : '') +
-                '<button class="apx-btn" data-k="x">بستن</button></div>');
-            d0.el.addEventListener('click', function (ev) {
-                var k = ev.target.getAttribute && ev.target.getAttribute('data-k'); if (!k) return;
-                d0.close();
-                if (k === 'sec') { try { closeRolesPanel(); window.openSidebar && window.openSidebar(); window.ssbOpenSub && window.ssbOpenSub('security'); } catch (e) {} }
-            });
-            return;
-        }
-        var d = dialog('<h3>' + esc(title) + '</h3><p>رمزِ مدیر (همان رمزی که برنامه را باز می‌کند) را وارد کنید.</p>' +
-            '<input class="apx-in" type="password" autocomplete="off" id="apx-pw"><div class="apx-err" id="apx-pw-err"></div>' +
-            '<div class="apx-row"><button class="apx-btn pri" id="apx-pw-ok">تأیید</button><button class="apx-btn" id="apx-pw-x">انصراف</button></div>');
-        var inp = d.$('#apx-pw'), fails = 0;
-        setTimeout(function () { try { inp.focus(); } catch (e) {} }, 50);
-        var ok = function () {
-            if (verifyAdmin(inp.value)) { d.close(); then(); return; }
-            fails++; inp.value = ''; d.$('#apx-pw-err').textContent = 'رمز نادرست است' + (fails >= 3 ? ' (' + fails + ' بار)' : '');
-        };
-        d.$('#apx-pw-ok').onclick = ok;
-        inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') ok(); });
-        d.$('#apx-pw-x').onclick = d.close;
+    // ═════════════════════════ ۷) حسابِ مشترک: ورود و ساختِ حساب در صفحهٔ اپیکس ═════════════════════════
+    //  ورود/ثبت‌نام/فراموشیِ رمز/مهمان فقط در صفحهٔ اپیکس انجام می‌شود (نوعیتِ کسب‌وکار همان‌جا
+    //  انتخاب می‌شود). صفحهٔ اپیکس داده‌ها را «در حافظه» (window.__APEX.handoff) به ماژول می‌دهد و
+    //  این‌جا با همان فرم‌ها و منطقِ خودِ ماژول اجرا می‌شود (ساختِ حساب، فعال‌سازی، سینک…).
+    var handoffUsed = false;
+    function authOverlay() {
+        var o = document.getElementById('auth-screen-overlay');
+        if (!o) return null;
+        try { var cs = getComputedStyle(o); if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return null; } catch (e) {}
+        return o;
+    }
+    function guestActive() { try { return !!(window.JouyaDemo && window.JouyaDemo.status().active); } catch (e) { return false; } }
+    function setVal(id, v) {
+        var el = document.getElementById(id); if (!el) return;
+        el.value = v == null ? '' : v;
+        try { el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) {}
+    }
+    function prefillEmail() { try { var S = window.JouyaSync && window.JouyaSync.session && window.JouyaSync.session(); return (S && S.email) || ''; } catch (e) { return ''; } }
+    function backToApex(tab) {
+        if (A.openAuth) A.openAuth({ tab: tab || 'login', module: MOD, email: prefillEmail() });
     }
 
-    var _panel = null;
-    function closeRolesPanel() { if (_panel) { _panel.close(); _panel = null; } }
-    function openRolesPanel() {
-        closeRolesPanel();
-        var dr = deviceRole(), er = effRole(), cr = cloudRole();
-        var html = '<h3>نقش‌ها و اعضا</h3>' +
-            '<p>نقشِ فعلیِ این دستگاه: <b>' + esc(roleFa(er)) + '</b>' + (cr !== 'owner' ? ' <span class="apx-muted">(نقشِ حسابِ ابریِ شما: ' + esc(roleFa(cr)) + ')</span>' : '') + '</p>' +
-            '<h4>تغییرِ نقشِ این دستگاه</h4><div class="apx-roles">' +
-            ROLES.map(function (r) {
-                return '<label class="' + (r.id === dr ? 'cur' : '') + '"><input type="radio" name="apx-role" value="' + r.id + '"' + (r.id === dr ? ' checked' : '') + '>' +
-                    '<span><b>' + esc(r.fa) + '</b><small>' + esc(r.d) + '</small></span></label>';
-            }).join('') + '</div>' +
-            '<div class="apx-row"><button class="apx-btn pri" id="apx-role-save">ذخیرهٔ نقش (با رمزِ مدیر)</button></div>' +
-            '<p class="apx-muted">رمزِ مدیر همان رمزِ قفلِ برنامه است و از «تنظیمات › امنیت» قابلِ تغییر است (فقط برای مالک).</p>' +
-            '<div id="apx-members"></div><div id="apx-biz"></div>' +
-            '<div class="apx-row"><button class="apx-btn" id="apx-close">بستن</button></div>';
-        _panel = dialog(html);
-        var p = _panel;
-        p.$('#apx-close').onclick = closeRolesPanel;
-        p.$('#apx-role-save').onclick = function () {
-            var sel = p.el.querySelector('input[name="apx-role"]:checked'); if (!sel) return;
-            var to = sel.value, from = deviceRole();
-            if (to === from) { toast('نقش همان است.'); return; }
-            askAdmin('تغییرِ نقش به «' + roleFa(to) + '»', function () {
-                rset(P + 'role', JSON.stringify({ role: to, at: Date.now() }));
-                audit(wsId(), 'client.role_changed', { from: from, to: to, module: MOD });
-                closeRolesPanel(); applyRoleUI();
-                toast('نقشِ این دستگاه: ' + esc(roleFa(effRole())));
-                try { if (window.showSection && window.showSection.__apexOrig) window.showSection('dashboard'); } catch (e) {}
-            });
-        };
-        renderMembers(p.$('#apx-members'));
-        renderBusinesses(p.$('#apx-biz'));
-    }
-
-    function renderBusinesses(box) {
-        if (!box || MODS.length < 2) return;
-        box.innerHTML = '<h4>کسب‌وکارها</h4><p class="apx-muted">هر کسب‌وکار دادهٔ جدا دارد؛ رفتن به دیگری هیچ داده‌ای را پاک نمی‌کند.</p><div class="apx-row">' +
-            MODS.filter(function (m) { return m.id !== MOD; }).map(function (m) { return '<button class="apx-btn" data-biz="' + esc(m.id) + '">رفتن به ' + esc(m.title) + '</button>'; }).join('') + '</div>';
-        box.addEventListener('click', function (ev) {
-            var id = ev.target.getAttribute && ev.target.getAttribute('data-biz'); if (!id) return;
-            rset(P + 'active_module', id); rdel(P + 'entry_intent');
-            try { if (window.JouyaSync && window.JouyaSync.pushNow) window.JouyaSync.pushNow(); } catch (e) {}
-            setTimeout(function () { location.reload(); }, 600);
-        });
-    }
-
-    function renderMembers(box) {
-        if (!box) return;
-        var ws = wsId();
-        if (!ON_UNIFIED) { box.innerHTML = '<h4>اعضای حساب</h4><p class="apx-muted">پس از انتقالِ این کسب‌وکار به سرورِ مشترکِ اپیکس فعال می‌شود.</p>'; return; }
-        if (!session() || !ws) { box.innerHTML = '<h4>اعضای حساب</h4><p class="apx-muted">برای افزودنِ کارمند به حسابِ ابری، اول وارد حساب شوید.</p>'; return; }
-        if (!can('roles.manage')) { box.innerHTML = ''; return; }
-        box.innerHTML = '<h4>اعضای حسابِ ابری</h4><p class="apx-muted">هر کارمند با ایمیلِ خودش در اپیکس ثبت‌نام کند؛ سپس این‌جا اضافه شود. پس از ورود، داده‌های همین کسب‌وکار را با نقشِ تعیین‌شده می‌بیند.</p>' +
-            '<div id="apx-mem-list" class="apx-muted">در حال بارگذاری…</div>' +
-            '<input class="apx-in" id="apx-mem-email" type="email" placeholder="ایمیلِ کارمند">' +
-            '<select class="apx-in" id="apx-mem-role">' + ROLES.filter(function (r) { return r.id !== 'owner'; }).map(function (r) { return '<option value="' + r.id + '">' + esc(r.fa) + '</option>'; }).join('') + '</select>' +
-            '<div class="apx-err" id="apx-mem-err"></div><div class="apx-row"><button class="apx-btn pri" id="apx-mem-add">افزودنِ عضو</button></div>';
-        var list = box.querySelector('#apx-mem-list'), err = box.querySelector('#apx-mem-err');
-        var load = function () {
-            rpc('apex_list_members', { p_ws: ws }).then(function (rows) {
-                if (rows && rows.ok === false) { list.textContent = memberErr(rows.error); return; }
-                rows = Array.isArray(rows) ? rows : (rows && rows.members) || [];
-                if (!rows.length) { list.textContent = 'عضوی نیست.'; return; }
-                list.innerHTML = rows.map(function (m) {
-                    var uid = m.user_id, own = !!m.is_owner;
-                    return '<div class="apx-mem"><span>' + esc(m.email || uid) + ' — <b>' + esc(roleFa(m.role)) + '</b></span>' + (own ? '' :
-                        '<span><select data-u="' + esc(uid) + '" class="apx-mem-sel">' + ROLES.filter(function (r) { return r.id !== 'owner'; }).map(function (r) {
-                            return '<option value="' + r.id + '"' + (r.id === m.role ? ' selected' : '') + '>' + esc(r.fa) + '</option>'; }).join('') + '</select> ' +
-                        '<button class="apx-btn dan" data-rm="' + esc(uid) + '">حذف</button></span>') + '</div>';
-                }).join('');
-            }).catch(function (e) { list.textContent = 'بارگذاری نشد: ' + e.message; });
-        };
-        load();
-        box.querySelector('#apx-mem-add').onclick = function () {
-            var email = box.querySelector('#apx-mem-email').value.trim(), role = box.querySelector('#apx-mem-role').value;
-            if (!email) { err.textContent = 'ایمیل را بنویسید'; return; }
-            askAdmin('افزودنِ ' + email + ' به‌عنوانِ «' + roleFa(role) + '»', function () {
-                rpc('apex_add_member', { p_ws: ws, p_email: email, p_role: role }).then(function (j) {
-                    if (j && j.ok === false) { err.textContent = memberErr(j.error); return; }
-                    err.textContent = ''; box.querySelector('#apx-mem-email').value = ''; load(); toast('عضو اضافه شد');
-                }).catch(function (e) { err.textContent = e.message; });
-            });
-        };
-        list.addEventListener('change', function (ev) {
-            var s = ev.target; if (!s.classList || !s.classList.contains('apx-mem-sel')) return;
-            askAdmin('تغییرِ نقشِ عضو', function () {
-                rpc('apex_set_member_role', { p_ws: ws, p_user: s.getAttribute('data-u'), p_role: s.value })
-                    .then(function (j) { if (j && j.ok === false) err.textContent = memberErr(j.error); load(); })
-                    .catch(function (e) { err.textContent = e.message; load(); });
-            });
-        });
-        list.addEventListener('click', function (ev) {
-            var u = ev.target.getAttribute && ev.target.getAttribute('data-rm'); if (!u) return;
-            askAdmin('حذفِ عضو از حساب', function () {
-                rpc('apex_remove_member', { p_ws: ws, p_user: u })
-                    .then(function (j) { if (j && j.ok === false) err.textContent = memberErr(j.error); load(); })
-                    .catch(function (e) { err.textContent = e.message; });
+    // پیش از ورود به حسابِ موجود: اگر روی این دستگاه دادهٔ دورهٔ مهمانی هست، اول فایلِ JSON
+    // گرفته و داده کنار گذاشته می‌شود تا با اطلاعاتِ آن حساب قاطی نشود.
+    function guardGuestBeforeLogin(next) {
+        var G = window.APEX_GUEST;
+        if (!G || !G.hasGuestData()) return next();
+        var d = dialog('<h3>اطلاعاتِ دورهٔ مهمانی</h3><p>روی این دستگاه اطلاعاتِ دورهٔ مهمانی ذخیره است. برای این‌که با اطلاعاتِ حسابِ شما ' +
+            'قاطی نشود، اول یک فایلِ JSON از آن ذخیره و سپس از این دستگاه کنار گذاشته می‌شود.</p>' +
+            '<p class="apx-muted">اگر می‌خواهید همین اطلاعات در حسابِ تازه بماند، به‌جای ورود «ساختِ حساب» را انتخاب کنید.</p>' +
+            '<div class="apx-row"><button class="apx-btn pri" data-k="go">ذخیرهٔ فایل و ورود</button><button class="apx-btn" data-k="new">ساختِ حساب</button>' +
+            '<button class="apx-btn" data-k="x">انصراف</button></div>');
+        d.el.addEventListener('click', function (ev) {
+            var k = ev.target.getAttribute && ev.target.getAttribute('data-k'); if (!k) return;
+            d.close();
+            if (k === 'new') { G.activate(MOD); return; }
+            if (k !== 'go') { backToApex('login'); return; }
+            G.exportJson().then(function (res) {
+                if (!res || !res.ok) { toast('ذخیرهٔ فایل انجام نشد؛ ورود متوقف شد تا اطلاعات از بین نرود.', null, 7000); backToApex('login'); return; }
+                G.clearGuestData();
+                next();
             });
         });
     }
-    function memberErr(code) {
-        return ({ user_not_found: 'کاربری با این ایمیل در اپیکس ثبت‌نام نکرده است', forbidden: 'اجازه ندارید', bad_role: 'نقش نامعتبر است',
-            owner_fixed: 'نقشِ مالکِ کسب‌وکار قابلِ تغییر یا حذف نیست', already_member: 'این کاربر از قبل عضو است',
-            not_member: 'این کاربر عضو نیست' })[code] || (code || 'ناموفق');
+
+    function runHandoff(h) {
+        handoffUsed = true;
+        if (h.mode === 'register' || h.mode === 'login') A.handoffActive = true;   // تا پایانِ کار، صفحهٔ ورود بماند
+        if (h.mode === 'register') rset(P + 'add_business', MOD);   // ساختِ همین نوع، حتی اگر ایمیل کسب‌وکارِ دیگری هم دارد
+        showAuthUI();
+        var UI = window.AuthUI;
+        try {
+            if (h.mode === 'register') {
+                UI.switchTab('register');
+                var f = h.f || {};
+                setVal('auth-reg-fullname', f.fullName); setVal('auth-reg-store', f.bizName);
+                setVal('auth-reg-phone', f.phone); setVal('auth-reg-address', f.address);
+                setVal('auth-reg-email', f.email); setVal('auth-reg-password', f.password);
+                setVal('auth-reg-password2', f.password); setVal('auth-reg-license', f.code);
+                if (f.logo) {
+                    UI._logoData = f.logo;
+                    var pv = document.getElementById('auth-logo-preview');
+                    if (pv) pv.innerHTML = '<img src="' + f.logo + '" style="max-width:100%;max-height:100%;border-radius:8px">';
+                }
+                UI.handleRegister();
+            } else if (h.mode === 'login') {
+                UI.switchTab('login');
+                setVal('auth-login-email', h.email); setVal('auth-login-password', h.password);
+                guardGuestBeforeLogin(function () { UI.handleLogin(); });
+            } else if (h.mode === 'forgot') {
+                UI.openForgotPassword();
+                setTimeout(function () { setVal('auth-forgot-email', h.email); }, 50);
+            } else if (h.mode === 'guest') {
+                if (window.JouyaDemo) window.JouyaDemo.start();
+            }
+        } catch (e) { try { console.warn('[apex] handoff', e); } catch (_) {} }
     }
 
-    // افزودنِ گزینهٔ «نقش‌ها و اعضا» به فهرستِ تنظیماتِ ماژول
-    function addSettingsItem() {
-        var ul = document.getElementById('ssb-main-list');
-        if (!ul || document.getElementById('apx-ssb-roles')) return !!ul;
-        var li = document.createElement('li'); li.id = 'apx-ssb-roles';
-        li.innerHTML = '<span class="ssb-item-icon"><i class="fas fa-user-shield"></i></span><span class="ssb-item-label">نقش‌ها و اعضا</span><i class="fas fa-chevron-left ssb-arrow"></i>';
-        li.addEventListener('click', function () { try { window.closeSidebar && window.closeSidebar(); } catch (e) {} openRolesPanel(); });
-        var tools = ul.querySelector('[onclick*="ssbOpenSub(\'tools\')"]');
-        if (tools && tools.nextSibling) ul.insertBefore(li, tools.nextSibling); else ul.appendChild(li);
-        return true;
+    // دکمهٔ «صفحهٔ حسابِ اپیکس» روی فرمِ ماژول (وقتی کاربر به هر دلیل این‌جا مانده است)
+    function addBackLink(ov) {
+        if (!ov || document.getElementById('apx-auth-back')) return;
+        var box = ov.querySelector('.auth-tabs') || ov.firstElementChild || ov;
+        var b = document.createElement('button');
+        b.id = 'apx-auth-back'; b.type = 'button'; b.textContent = '← صفحهٔ حسابِ APEX';
+        b.style.cssText = 'display:block;margin:0 auto 10px;background:none;border:0;color:#2563eb;font:inherit;font-weight:700;cursor:pointer';
+        b.onclick = function () { backToApex('login'); };
+        try { box.parentNode.insertBefore(b, box); } catch (e) {}
     }
 
-    // ═════════════════════════ ۷) راه‌اندازی پس از بالا آمدنِ ماژول ═════════════════════════
+    // صفحهٔ ورودِ ماژول تا تصمیم پنهان می‌ماند (تا پیش از رفتن به صفحهٔ اپیکس دیده نشود)
+    function showAuthUI() { try { document.documentElement.classList.remove('apx-hide-auth'); } catch (e) {} }
+    try {
+        document.documentElement.classList.add('apx-hide-auth');
+        var hs = document.createElement('style');
+        hs.textContent = 'html.apx-hide-auth #auth-screen-overlay{opacity:0!important;pointer-events:none!important}';
+        (document.head || document.documentElement).appendChild(hs);
+        setTimeout(showAuthUI, 8000);   // گاردِ زمان
+    } catch (e) {}
+
+    function watchAuth() {
+        var stable = 0, waited = 0;
+        var t = setInterval(function () {
+            var ov = authOverlay();
+            if (A.handoffActive && !ov && !A.handoff) A.handoffActive = false;   // ورود/ساختِ حساب کامل شد
+            // ۱) کاری که صفحهٔ اپیکس فرستاده
+            if (A.handoff) {
+                waited++;
+                if (ov && window.AuthUI) { var h = A.handoff; A.handoff = null; runHandoff(h); return; }
+                if (waited > 60) { A.handoff = null; handoffUsed = true; }   // ماژول از قبل وارد بود
+                return;
+            }
+            if (!ov) { stable = 0; return; }
+            if (handoffUsed || guestActive()) { showAuthUI(); addBackLink(ov); stable = 0; return; }
+            // ۲) صفحهٔ ورودِ خودِ ماژول (مثلاً پس از خروج) → صفحهٔ حسابِ اپیکس
+            if (++stable >= 3) { clearInterval(t); backToApex('login'); }
+        }, 350);
+    }
+
+    // ═════════════════════════ ۸) راه‌اندازی پس از بالا آمدنِ ماژول ═════════════════════════
     function onReady() {
         var tries = 0;
         var t = setInterval(function () {
             tries++;
             var ok = installGuards();
-            addSettingsItem();
             applyRoleUI();
             if ((ok && tries > 4) || tries > 40) clearInterval(t);
         }, 500);
-        // ورود/ثبت‌نامِ انتخاب‌شده در صفحهٔ اپیکس
-        var intent = rget(P + 'entry_intent');
-        if (intent) {
-            var n = 0, ti = setInterval(function () {
-                n++;
-                var tab = document.querySelector('.auth-tab[data-tab="' + (intent === 'register' ? 'register' : 'login') + '"]');
-                if (tab && tab.offsetParent !== null) { try { tab.click(); } catch (e) {} rdel(P + 'entry_intent'); clearInterval(ti); }
-                else if (n > 40 || session()) { rdel(P + 'entry_intent'); clearInterval(ti); }
-            }, 400);
-        }
         // بروزرسانیِ مستقیم: نسخهٔ فعلی سالم بالا آمد → تأیید؛ سپس بستهٔ تازه در پس‌زمینه
         setTimeout(function () {
             try { if (A.OTA) A.OTA.confirm(); } catch (e) {}
@@ -613,6 +578,16 @@
     }
     if (document.readyState === 'complete') onReady();
     else window.addEventListener('load', onReady);
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchAuth); else watchAuth();
 
-    window.APEX_BRIDGE = { module: MOD, role: effRole, deviceRole: deviceRole, can: can, openRoles: openRolesPanel, onUnified: ON_UNIFIED };
+    // ═════════════════════════ API برای پرونده‌های دیگرِ هسته ═════════════════════════
+    window.APEX_BRIDGE = {
+        module: MOD, me: ME, modules: MODS, onUnified: ON_UNIFIED, native: NATIVE, P: P,
+        role: effRole, deviceRole: deviceRole, cloudRole: cloudRole, can: can, roleFa: roleFa, ROLES: ROLES,
+        setDeviceRole: function (to) { rset(P + 'role', JSON.stringify({ role: to, at: Date.now() })); applyRoleUI(); },
+        applyRoleUI: applyRoleUI, hasAdminPass: hasAdminPass, verifyAdmin: verifyAdmin,
+        session: session, rpc: rpc, wsId: wsId, audit: audit, modTitle: modTitle,
+        rget: rget, rset: rset, rdel: rdel, rjson: rjson, esc: esc, toast: toast, dialog: dialog, injectCss: injectCss,
+        backToApex: backToApex
+    };
 })();

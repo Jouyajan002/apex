@@ -38,6 +38,11 @@ jobs:
         with:
           node-version: '20'
 
+      - name: ساختِ آیکن‌ها از لوگوی APEX
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 tools/make-icons.py
+
       - name: ساختِ خروجیِ وب
         env:
           APEX_OTA_PUBLIC_JWK: ${{ vars.APEX_OTA_PUBLIC_JWK }}

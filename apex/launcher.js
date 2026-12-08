@@ -34,6 +34,8 @@
     var K_BAD = P + 'ota_bad';
     var K_LASTCHECK = P + 'ota_lastcheck';
     var K_DEVICE = P + 'device_id';
+    var K_AUTH = P + 'auth';          // درخواستِ نمایشِ صفحهٔ حسابِ اپیکس (ورود/ساخت) — یک‌بارمصرف
+    var K_HANDOFF = P + 'handoff';    // (sessionStorage) دادهٔ یک‌بارمصرفِ ورود هنگامِ جابه‌جاییِ کسب‌وکار
 
     function isNative() {
         try { if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) return 'android'; } catch (e) {}
@@ -244,19 +246,26 @@
     }
 
     // ───────────────────────── بارگذاریِ هسته (پوسته و پل) ─────────────────────────
+    //  هر پروندهٔ apex/* که در بستهٔ «core» آمده باشد از بسته خوانده می‌شود؛ بقیه از خودِ برنامه.
     var _core = null;
+    var CORE_BASE = new URL('apex/', location.href).href;
     function core() {
         if (_core) return _core;
         _core = OTA.active('core').then(function (b) {
             var urls = {};
-            ['config.js', 'bridge.js', 'shell.js', 'shell.css'].forEach(function (f) {
-                urls[f] = (b && b.files && b.files['apex/' + f] != null)
-                    ? blobUrl(b.files['apex/' + f], f, new URL('apex/', location.href).href)
-                    : new URL('apex/' + f, location.href).href;
+            if (b && b.files) Object.keys(b.files).forEach(function (p) {
+                if (p.indexOf('apex/') === 0 && /\.(js|css)$/i.test(p)) urls[p.slice(5)] = blobUrl(b.files[p], p, CORE_BASE);
             });
-            return { bundle: b, urls: urls };
+            var url = function (f) { return urls[f] || (CORE_BASE + f); };
+            return { bundle: b, urls: urls, url: url };
         });
         return _core;
+    }
+    // دادهٔ دستگاه برای یک ماژول نشستِ ابریِ فعال دارد؟ (برای جابه‌جاییِ فوریِ کسب‌وکار)
+    function hasSession(moduleId) {
+        var m = moduleById(moduleId); if (!m) return false;
+        var v = rawGet((m.storagePrefix || '') + 'jouya_sync_session');
+        try { var o = JSON.parse(v); return !!(o && (o.refresh_token || o.access_token)); } catch (e) { return false; }
     }
 
     // ───────────────────────── باز کردنِ ماژول ─────────────────────────
@@ -282,13 +291,18 @@
                 // «نصبِ برنامه» (PWA) همیشه کلِ اپیکس را نصب کند، نه پوشهٔ یک ماژول
                 html = html.replace(/(<link\b[^>]*\brel\s*=\s*["']manifest["'][^>]*\bhref\s*=\s*["'])[^"']*(["'])/i,
                     function (_, a, z) { return a + new URL('manifest.webmanifest', location.href).href + z; });
+                // آیکنِ زبانه/صفحه همیشه آیکنِ APEX
+                html = html.replace(/(<link\b[^>]*\brel\s*=\s*["'](?:shortcut icon|icon|apple-touch-icon)["'][^>]*\bhref\s*=\s*["'])[^"']*(["'])/gi,
+                    function (all, a, z) { return a + CORE_BASE + (/apple-touch/i.test(all) ? 'icons/apple-touch-icon.png' : 'icons/favicon.ico') + z; });
+                // config.js ← مقدارهای همین نصب ← پرونده‌های هسته به ترتیبِ coreScripts (از configِ همان بسته)
                 var head = '<base href="' + absBase + '">' +
-                    '<script src="' + c.urls['config.js'] + '"><\/script>' +
+                    '<script src="' + c.url('config.js') + '"><\/script>' +
                     '<script>window.APEX_CONFIG&&(window.APEX_CONFIG.FLAVOR=' + JSON.stringify(CFG.FLAVOR) +
                     ',window.APEX_CONFIG.BUILD_CODE=' + (CFG.BUILD_CODE || 0) +
                     ',window.APEX_CONFIG.SHELL_VERSION=' + JSON.stringify(CFG.SHELL_VERSION) +
-                    ',window.APEX_CONFIG.OTA_PUBLIC_KEY_JWK=' + JSON.stringify(CFG.OTA_PUBLIC_KEY_JWK || null) + ');<\/script>' +
-                    '<script src="' + c.urls['bridge.js'] + '"><\/script>';
+                    ',window.APEX_CONFIG.OTA_PUBLIC_KEY_JWK=' + JSON.stringify(CFG.OTA_PUBLIC_KEY_JWK || null) + ');' +
+                    '(function(){var C=window.APEX_CONFIG||{},U=' + JSON.stringify(c.urls) + ',B=' + JSON.stringify(CORE_BASE) + ';' +
+                    '(C.coreScripts||["bridge.js"]).forEach(function(f){document.write(\'<script src="\'+(U[f]||B+f)+\'"><\\/script>\')})})();<\/script>';
                 if (/<head[^>]*>/i.test(html)) html = html.replace(/<head[^>]*>/i, function (h) { return h + head; });
                 else html = head + html;
                 window.__APEX.current = { module: moduleId, bundle: b ? { version: b.version, version_code: b.version_code } : null,
@@ -308,9 +322,9 @@
 
     function showShell(opts) {
         return core().then(function (c) {
-            var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = c.urls['shell.css']; document.head.appendChild(l);
+            var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = c.url('shell.css'); document.head.appendChild(l);
             return new Promise(function (res, rej) {
-                var s = document.createElement('script'); s.src = c.urls['shell.js'];
+                var s = document.createElement('script'); s.src = c.url('shell.js');
                 s.onload = function () { res(); }; s.onerror = function () { rej(new Error('shell.js')); };
                 document.head.appendChild(s);
             });
@@ -337,13 +351,29 @@
     window.__APEX = {
         launcher: true, OTA: OTA, launch: launch, showShell: showShell, isNative: isNative,
         rawGet: rawGet, rawSet: rawSet, rawDel: rawDel, detectExisting: detectExisting, moduleById: moduleById,
-        // بازگشت به صفحهٔ انتخابِ کسب‌وکار (بدونِ پاک کردنِ هیچ داده‌ای)
+        hasSession: hasSession,
+        // دادهٔ یک‌بارمصرف از صفحهٔ اپیکس به ماژول (فقط در حافظه؛ هرگز در localStorage نوشته نمی‌شود)
+        handoff: null,
+        // همان، از داخلِ یک ماژول به ماژولِ دیگر (با بارگذاریِ دوباره): فقط در sessionStorageِ همین
+        // پنجره، حداکثر ۲ دقیقه، و بلافاصله پس از خواندن پاک می‌شود.
+        handoffReload: function (h, moduleId) {
+            try { _s.call(window.sessionStorage, K_HANDOFF, JSON.stringify({ h: h, at: Date.now() })); } catch (e) {}
+            if (moduleId && moduleById(moduleId)) rawSet(K_MODULE, moduleId);
+            location.reload();
+        },
+        // صفحهٔ حسابِ اپیکس (ورود/ساختِ حساب) — هیچ داده‌ای پاک نمی‌شود
+        openAuth: function (o) { rawSet(K_AUTH, JSON.stringify(o || {})); location.reload(); },
+        // بازگشت به صفحهٔ آغاز (بدونِ پاک کردنِ هیچ داده‌ای)
         switchBusiness: function () { rawDel(K_MODULE); rawDel(K_INTENT); location.reload(); }
     };
 
     // ───────────────────────── شروع ─────────────────────────
     function start() {
         registerSW();
+        try {
+            var SS = window.sessionStorage, hv = _g.call(SS, K_HANDOFF);
+            if (hv) { _r.call(SS, K_HANDOFF); var ho = JSON.parse(hv); if (ho && ho.h && Date.now() - ho.at < 120000) window.__APEX.handoff = ho.h; }
+        } catch (e) {}
         OTA.checkTrial().then(function () {
             var q = new URLSearchParams(location.search);
             var forced = q.get('apex_module');
@@ -353,6 +383,9 @@
                 try { history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q.toString() : '') + location.hash); } catch (e) {}
                 if (moduleById(forced)) rawSet(K_MODULE, forced);
             }
+            // درخواستِ صفحهٔ حسابِ اپیکس (از داخلِ ماژول: خروج، تعویضِ حساب، فعال‌سازیِ مهمان)
+            var auth = rawJ(K_AUTH, null);
+            if (auth) { rawDel(K_AUTH); return showShell({ auth: auth }); }
             var mod = forced || rawGet(K_MODULE);
             if (mod && moduleById(mod)) return launch(mod);
             return detectExisting().then(function (ex) {

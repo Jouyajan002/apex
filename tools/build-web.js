@@ -33,8 +33,10 @@ fs.mkdirSync(out, { recursive: true });
 // ── ریشه ──
 var rootFiles = ['index.html', 'manifest.webmanifest'].concat(target === 'web' ? ['service-worker.js'] : []);
 rootFiles.forEach(function (f) { C.copyFile(path.join(C.ROOT, f), path.join(out, f)); });
-['apex/config.js', 'apex/launcher.js', 'apex/bridge.js', 'apex/shell.js', 'apex/shell.css'].forEach(function (f) {
-    C.copyFile(path.join(C.ROOT, f), path.join(out, f));
+// هسته: همهٔ پرونده‌های apex/ (اسکریپت‌ها، شِل، آیکن‌های APEX) — به‌جز کلیدِ عمومیِ OTA که در config تزریق می‌شود
+C.walk(path.join(C.ROOT, 'apex')).forEach(function (f) {
+    if (f === 'ota-public.jwk.json') return;
+    C.copyFile(path.join(C.ROOT, 'apex', f), path.join(out, 'apex', f));
 });
 
 // ── ماژول‌ها ──

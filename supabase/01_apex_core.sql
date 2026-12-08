@@ -38,6 +38,13 @@ alter table public.workspaces add column if not exists business_type text not nu
 alter table public.licenses   add column if not exists business_type text not null default 'store';
 alter table public.licenses   add column if not exists legacy_source text;   -- مثلاً pump_project برای کدهای منتقل‌شده
 
+-- «کدِ فعال‌سازیِ مشترک»: business_type خالی (NULL) = کد برای هر نوعِ کسب‌وکار معتبر است و هنگامِ
+-- فعال‌سازی به نوعِ همان فضای کاری بسته می‌شود. کدهای تازه به‌طورِ پیش‌فرض مشترک‌اند.
+-- ردیف‌های موجود تغییر نمی‌کنند (کدهای مصرف‌شده همان نوعِ خودشان را دارند). برای مشترک کردنِ
+-- کدهای «مصرف‌نشدهٔ» فعلی، فایلِ اختیاریِ 04_apex_shared_codes.sql را ببینید.
+alter table public.licenses alter column business_type drop not null;
+alter table public.licenses alter column business_type set default null;
+
 do $$ begin
     if not exists (select 1 from pg_constraint where conname = 'workspaces_business_type_fkey') then
         alter table public.workspaces add constraint workspaces_business_type_fkey
@@ -307,7 +314,7 @@ begin
     if lic.id is null then
         return jsonb_build_object('valid', false, 'error', 'not_found');
     end if;
-    if lic.business_type <> 'store' then
+    if lic.business_type is not null and lic.business_type <> 'store' then
         return jsonb_build_object('valid', false, 'error', 'wrong_type', 'business_type', lic.business_type);
     end if;
     if not lic.active then
@@ -341,7 +348,8 @@ begin
     if lic.id is null then
         return jsonb_build_object('ok', false, 'error', 'not_found');
     end if;
-    if lic.business_type is distinct from public.apex_ws_type(p_workspace) then
+    -- کدِ مشترک (نوع خالی) برای هر نوع معتبر است؛ کدِ نوع‌دار فقط برای همان نوع.
+    if lic.business_type is not null and lic.business_type is distinct from public.apex_ws_type(p_workspace) then
         return jsonb_build_object('ok', false, 'error', 'wrong_type', 'business_type', lic.business_type);
     end if;
     if not lic.active then
@@ -356,9 +364,10 @@ begin
     end if;
 
     update public.licenses
-        set workspace_id = p_workspace,
-            claimed_by   = auth.uid(),
-            claimed_at   = coalesce(claimed_at, now())
+        set workspace_id  = p_workspace,
+            claimed_by    = auth.uid(),
+            claimed_at    = coalesce(claimed_at, now()),
+            business_type = coalesce(business_type, public.apex_ws_type(p_workspace))   -- کدِ مشترک به همین نوع بسته می‌شود
         where id = lic.id;
 
     return jsonb_build_object('ok', true, 'expires_at', lic.expires_at,
@@ -373,7 +382,7 @@ declare lic public.licenses;
 begin
     select * into lic from public.licenses where code = upper(trim(coalesce(p_code, '')));
     if lic.id is null then return jsonb_build_object('valid', false, 'error', 'not_found'); end if;
-    if p_type is not null and lic.business_type <> p_type then
+    if p_type is not null and lic.business_type is not null and lic.business_type <> p_type then
         return jsonb_build_object('valid', false, 'error', 'wrong_type', 'business_type', lic.business_type);
     end if;
     if not lic.active then return jsonb_build_object('valid', false, 'error', 'inactive', 'business_type', lic.business_type); end if;
@@ -383,7 +392,8 @@ begin
     if lic.workspace_id is not null then
         return jsonb_build_object('valid', false, 'error', 'already_used', 'business_type', lic.business_type);
     end if;
-    return jsonb_build_object('valid', true, 'expires_at', lic.expires_at, 'business_type', lic.business_type,
+    return jsonb_build_object('valid', true, 'expires_at', lic.expires_at,
+                              'business_type', coalesce(lic.business_type, p_type), 'shared', lic.business_type is null,
                               'plan', lic.plan, 'mode', lic.mode, 'max_devices', lic.max_devices);
 end $$;
 
