@@ -1,7 +1,7 @@
 {
   "_readme": "رنگ‌های برند APEX. background = پس‌زمینهٔ آیکنِ اندروید و آیکن‌های maskable؛ splash/splash_dark = صفحهٔ آغازِ اندروید.",
   "name": "APEX",
-  "background": "#0f2a4a",
-  "splash": "#ffffff",
-  "splash_dark": "#0b1220"
+  "background": "#000f28",
+  "splash": "#000f28",
+  "splash_dark": "#000f28"
 }

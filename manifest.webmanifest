@@ -9,7 +9,7 @@
   "display": "standalone",
   "orientation": "any",
   "background_color": "#ffffff",
-  "theme_color": "#0f2a4a",
+  "theme_color": "#000f28",
   "icons": [
     {
       "src": "apex/icons/icon-192.png",
