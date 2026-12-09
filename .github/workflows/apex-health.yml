@@ -29,6 +29,7 @@ jobs:
             const t = await r.text(); return { s: r.status, t: t.slice(0, 160) };
           };
           // 404 / PGRST202 = تابع در سرور نیست. هر پاسخِ دیگر (حتی «نیاز به ورود») یعنی تابع هست.
+          (async () => {
           const checks = [
             ['apex_check_license', { p_code: 'APEX-HEALTH-CHECK-0000', p_type: 'store' }, 'کدِ فعال‌سازی (صفحهٔ ساختِ حساب)'],
             ['apex_my_workspaces', {}, 'کسب‌وکارهای حساب (ورود)'],
@@ -50,4 +51,5 @@ jobs:
           const js = await st.json().catch(() => ({}));
           console.log('auth settings [' + st.status + ']: signup ' + (js.disable_signup ? 'DISABLED' : 'enabled') + ', email autoconfirm ' + (js.mailer_autoconfirm ? 'on' : 'off'));
           console.log(missing ? ('\n' + missing + ' تابع در سرور نیست.') : '\nهمهٔ توابع در سرور هستند.');
+          })().catch(e => { console.log(String(e)); process.exit(1); });
           EOF
