@@ -570,6 +570,61 @@
         });
     }
 
+    // (APEX 2.1.3) «ساخت اکانت جدید»ِ قدیمیِ ماژول دیگر به کاربر نشان داده نمی‌شود؛ ساختِ حساب فقط از
+    //  صفحهٔ عمومیِ APEX است. فرمِ قدیمی فقط پنهانی، برای انجامِ همان کارِ قبلی (ساختِ حساب، فعال‌سازی،
+    //  سینک) به‌کار می‌رود. اگر خطایی پیش آمد، کاربر با همان پیام و اطلاعاتِ پرشده (بی‌رمز) به صفحهٔ APEX برمی‌گردد.
+    var REG_BUSY_TXT = 'در حالِ ساختِ حساب و فعال‌سازی…';
+    function regBusy(on) {
+        try {
+            document.documentElement.classList.toggle('apx-reg-busy', !!on);
+            var ov = document.getElementById('auth-screen-overlay'), card = ov && ov.querySelector('.auth-card');
+            var el = document.getElementById('apx-reg-busy-msg');
+            if (on && card && !el) {
+                el = document.createElement('div'); el.id = 'apx-reg-busy-msg'; el.textContent = REG_BUSY_TXT;
+                card.insertBefore(el, card.firstChild);
+            }
+        } catch (e) {}
+    }
+    function regBackToApex(h, msg, toLogin) {
+        var f = h.f || {};
+        regBusy(false);
+        var o = { tab: toLogin ? 'login' : 'register', module: MOD, email: f.email || '', error: String(msg || '').replace(/<[^>]*>/g, '') };
+        if (!toLogin) o.f = { fullName: f.fullName || '', bizName: f.bizName || '', phone: f.phone || '', address: f.address || '', email: f.email || '', code: f.code || '' };
+        try { if (A.openAuth) A.openAuth(o); } catch (e) {}
+    }
+    // هر جا ماژول خودش به «ساخت اکانت جدید» برود (مثلاً «اکانتی روی این دستگاه نیست») → صفحهٔ APEX
+    var _regHandoff = false;
+    function noOldRegister() {
+        var UI = window.AuthUI;
+        if (!UI || UI.__apxNoReg || typeof UI.switchTab !== 'function') return;
+        var o = UI.switchTab;
+        UI.switchTab = function (tab) {
+            if (tab === 'register' && !_regHandoff) { backToApex('register'); return; }
+            return o.apply(this, arguments);
+        };
+        UI.__apxNoReg = true;
+    }
+    function watchRegister(h, UI) {
+        var active = true, registered = false, orig = UI.showAlert;
+        var stop = function () { if (!active) return; active = false; if (UI.showAlert !== orig) UI.showAlert = orig; };
+        UI.showAlert = function (type, msg) {
+            if (active && type === 'success') registered = true;
+            if (active && type === 'error') {
+                var m = String(msg || '');
+                var toLogin = registered || (/ایمیل/.test(m) && /قبلاً/.test(m));
+                stop();
+                setTimeout(function () { regBackToApex(h, m, toLogin); }, 60);
+                return;
+            }
+            return orig.apply(this, arguments);
+        };
+        // پایان: صفحهٔ ورودِ ماژول بسته شد (حساب ساخته و وارد شد) یا گاردِ زمان
+        var n = 0, t = setInterval(function () {
+            n++;
+            if (!authOverlay() || n > 240) { clearInterval(t); stop(); regBusy(false); }
+        }, 500);
+    }
+
     function runHandoff(h) {
         handoffUsed = true;
         if (h.mode === 'register' || h.mode === 'login') A.handoffActive = true;   // تا پایانِ کار، صفحهٔ ورود بماند
@@ -578,7 +633,11 @@
         var UI = window.AuthUI;
         try {
             if (h.mode === 'register') {
-                UI.switchTab('register');
+                regBusy(true);
+                watchRegister(h, UI);
+                noOldRegister();
+                _regHandoff = true;
+                try { UI.switchTab('register'); } finally { _regHandoff = false; }
                 var f = h.f || {};
                 setVal('auth-reg-fullname', f.fullName); setVal('auth-reg-store', f.bizName);
                 setVal('auth-reg-phone', f.phone); setVal('auth-reg-address', f.address);
@@ -619,7 +678,11 @@
     try {
         document.documentElement.classList.add('apx-hide-auth');
         var hs = document.createElement('style');
-        hs.textContent = 'html.apx-hide-auth #auth-screen-overlay{opacity:0!important;pointer-events:none!important}';
+        hs.textContent = 'html.apx-hide-auth #auth-screen-overlay{opacity:0!important;pointer-events:none!important}' +
+            // (APEX 2.1.3) تبِ «ساخت اکانت جدید»ِ قدیمی برداشته شد؛ هنگامِ ساختِ حساب فقط پیامِ «در حال…»
+            '#auth-screen-overlay .auth-tab[data-tab="register"]{display:none!important}' +
+            'html.apx-reg-busy #auth-screen-overlay .auth-card>*:not(#apx-reg-busy-msg){visibility:hidden!important}' +
+            '#apx-reg-busy-msg{display:none}html.apx-reg-busy #apx-reg-busy-msg{display:block;text-align:center;padding:40px 10px;font-weight:700;color:#1e3a5f}';
         (document.head || document.documentElement).appendChild(hs);
         setTimeout(showAuthUI, 8000);   // گاردِ زمان
     } catch (e) {}
@@ -628,6 +691,7 @@
         var stable = 0, waited = 0;
         var t = setInterval(function () {
             var ov = authOverlay();
+            noOldRegister();
             if (A.handoffActive && !ov && !A.handoff) A.handoffActive = false;   // ورود/ساختِ حساب کامل شد
             // ۱) کاری که صفحهٔ اپیکس فرستاده
             if (A.handoff) {
@@ -654,12 +718,15 @@
         }, 500);
         // (APEX 2.1.3) نقش و صلاحیت‌های کاربرِ واردشده از سرور تازه شود (تغییراتِ مالک فوراً اعمال شود)
         setTimeout(function () { try { refreshMe(); } catch (e) {} }, 3000);
+        // (APEX 2.1.3) پشتیبانِ خودکارِ روزانه (پس از بالا آمدنِ کاملِ برنامه)
+        setTimeout(function () { try { safeDaily(); } catch (e) {} }, 20000);
         // بروزرسانیِ مستقیم: نسخهٔ فعلی سالم بالا آمد → تأیید؛ سپس بستهٔ تازه در پس‌زمینه
         setTimeout(function () {
             try { if (A.OTA) A.OTA.confirm(); } catch (e) {}
             try {
                 if (A.OTA && NATIVE) A.OTA.check([MOD, 'core']).then(function (res) {
                     if (Array.isArray(res) && res.some(function (x) { return x.charAt(0) !== '✗'; })) {
+                        try { safeSave('preupdate'); } catch (e) {}   // (APEX 2.1.3) پیش از اجرای نسخهٔ تازه
                         toast('نسخهٔ تازه دریافت شد و آماده است.', { label: 'باز کردنِ دوباره', fn: function () {
                             try { if (window.JouyaSync && window.JouyaSync.pushNow) window.JouyaSync.pushNow(); } catch (e) {}
                             setTimeout(function () { location.reload(); }, 600);
@@ -672,6 +739,110 @@
     if (document.readyState === 'complete') onReady();
     else window.addEventListener('load', onReady);
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchAuth); else watchAuth();
+
+    // ═════════════════════════ (APEX 2.1.3) پشتیبانِ خودکارِ محلی ═════════════════════════
+    //  لایهٔ ایمنیِ داده برای هر تغییرِ بعدی: کلِ اطلاعاتِ همین کسب‌وکار (همان قالبِ «دانلود JSON» که
+    //  با «ورود JSON» برمی‌گردد) روی خودِ دستگاه نگه داشته می‌شود:
+    //   • روزانه یک نسخه (۳ روزِ آخر)
+    //   • «پیش از بروزرسانی»: همین که نسخهٔ تازه دریافت شد و پیش از اجرای آن (۲ نسخهٔ آخر)
+    //  فقط خواندن است؛ هیچ داده‌ای تغییر نمی‌کند و چیزی به سرور فرستاده نمی‌شود.
+    var SAFE_DB = 'apex_safety_' + MOD, SAFE_ST = 'snaps', SAFE_KEEP = { daily: 3, preupdate: 2 };
+    function safeOpen() {
+        return new Promise(function (res, rej) {
+            try {
+                var r = indexedDB.open(SAFE_DB, 1);
+                r.onupgradeneeded = function () { r.result.createObjectStore(SAFE_ST, { keyPath: 'id' }); };
+                r.onsuccess = function () { res(r.result); };
+                r.onerror = function () { rej(r.error); };
+            } catch (e) { rej(e); }
+        });
+    }
+    function safeTx(mode, fn) {
+        return safeOpen().then(function (db) {
+            return new Promise(function (res, rej) {
+                var t = db.transaction(SAFE_ST, mode), st = t.objectStore(SAFE_ST), out;
+                try { out = fn(st); } catch (e) { rej(e); return; }
+                t.oncomplete = function () { db.close(); res(out && out.result !== undefined ? out.result : out); };
+                t.onerror = function () { db.close(); rej(t.error); };
+            });
+        });
+    }
+    function safeList() {
+        return safeTx('readonly', function (st) { return st.getAll(); }).then(function (all) {
+            return (all || []).map(function (x) { return { id: x.id, kind: x.kind, at: x.at, size: x.size, ver: x.ver }; })
+                .sort(function (a, b) { return b.at - a.at; });
+        });
+    }
+    function safeExport() {
+        var D = window.db;
+        if (!D || typeof D.exportData !== 'function') return null;
+        var r = D.exportData();
+        if (!r || !r.success || !r.data) return null;
+        return JSON.stringify(r.data);
+    }
+    function curVer() {
+        var c = (window.__APEX && window.__APEX.current) || {};
+        return ((c.bundle && c.bundle.version) || CFG.SHELL_VERSION || '') + '/' + ((c.core && c.core.version) || '');
+    }
+    function safeSave(kind) {
+        var json = null;
+        try { json = safeExport(); } catch (e) { json = null; }
+        if (!json || json.length < 20) return Promise.resolve(false);
+        var now = Date.now(), rec = { id: kind + ':' + now, kind: kind, at: now, size: json.length, ver: curVer(), data: json };
+        return safeTx('readwrite', function (st) { st.put(rec); }).then(function () {
+            return safeTx('readonly', function (st) { return st.getAllKeys(); });
+        }).then(function (keys) {
+            var mine = (keys || []).filter(function (k) { return String(k).indexOf(kind + ':') === 0; })
+                .sort(function (a, b) { return Number(String(b).split(':')[1]) - Number(String(a).split(':')[1]); });
+            var drop = mine.slice(SAFE_KEEP[kind] || 2);
+            if (!drop.length) return true;
+            return safeTx('readwrite', function (st) { drop.forEach(function (k) { st.delete(k); }); }).then(function () { return true; });
+        }).catch(function () { return false; });
+    }
+    function safeDaily() {
+        var day = new Date().toISOString().slice(0, 10);
+        if (rget(P + 'safety_day:' + MOD) === day) return;
+        safeSave('daily').then(function (ok) { if (ok) rset(P + 'safety_day:' + MOD, day); });
+    }
+    function safeDownload(id) {
+        return safeTx('readonly', function (st) { return st.get(id); }).then(function (rec) {
+            if (!rec || !rec.data) throw new Error('not_found');
+            var d = new Date(rec.at), p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+            var name = 'APEX-' + MOD + '-' + (rec.kind === 'preupdate' ? 'pre-update' : 'auto') + '-' + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + '-' + p2(d.getHours()) + p2(d.getMinutes()) + '.json';
+            var pretty = rec.data; try { pretty = JSON.stringify(JSON.parse(rec.data), null, 2); } catch (e) {}
+            if (typeof window.__hbSaveJsonFilePick === 'function') return window.__hbSaveJsonFilePick(pretty, name);
+            var a = document.createElement('a');
+            a.href = URL.createObjectURL(new Blob([pretty], { type: 'application/json' }));
+            a.download = name; document.body.appendChild(a); a.click();
+            setTimeout(function () { try { URL.revokeObjectURL(a.href); a.remove(); } catch (e) {} }, 1500);
+            return { ok: true };
+        });
+    }
+    // کارتِ «پشتیبان‌های خودکار» در تنظیمات › اطلاعات (#apx-safety-list)
+    function safeRender() {
+        var box = document.getElementById('apx-safety-list');
+        if (!box || box.__busy) return;
+        box.__busy = true;
+        safeList().then(function (list) {
+            box.__busy = false;
+            if (!list.length) { box.innerHTML = '<div style="font-size:.8rem;color:#94a3b8;">هنوز پشتیبانِ خودکاری ساخته نشده است.</div>'; return; }
+            box.innerHTML = list.map(function (x) {
+                var d = new Date(x.at), when = '';
+                try { when = d.toLocaleString('fa-AF', { dateStyle: 'medium', timeStyle: 'short' }); } catch (e) { when = d.toISOString().slice(0, 16).replace('T', ' '); }
+                return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px dashed #e2e8f0;">' +
+                    '<span style="font-size:.82rem;"><b>' + (x.kind === 'preupdate' ? 'پیش از بروزرسانی' : 'روزانه') + '</b> · ' + esc(when) +
+                    ' <span style="color:#94a3b8;">(' + Math.max(1, Math.round(x.size / 1024)) + ' KB)</span></span>' +
+                    '<button type="button" class="ssb-btn ssb-btn-primary" data-safe="' + esc(x.id) + '" style="padding:4px 10px;font-size:.78rem;"><i class="fas fa-download"></i> دانلود JSON</button></div>';
+            }).join('');
+            Array.prototype.forEach.call(box.querySelectorAll('[data-safe]'), function (b) {
+                b.onclick = function () { safeDownload(b.getAttribute('data-safe')).catch(function () { toast('فایلِ پشتیبان پیدا نشد.'); }); };
+            });
+        }, function () { box.__busy = false; box.innerHTML = '<div style="font-size:.8rem;color:#94a3b8;">پشتیبانِ خودکار روی این دستگاه در دسترس نیست.</div>'; });
+    }
+    try {
+        new MutationObserver(function () { var b = document.getElementById('apx-safety-list'); if (b && !b.__done) { b.__done = true; safeRender(); } })
+            .observe(document.documentElement, { childList: true, subtree: true });
+    } catch (e) {}
 
     // ═════════════════════════ API برای پرونده‌های دیگرِ هسته ═════════════════════════
     // (APEX 2.1.3) محیطِ تست: نشانِ همیشگیِ «نسخهٔ تست» روی صفحهٔ ماژول هم (فقط در ساختِ --env test)
@@ -695,6 +866,7 @@
         applyRoleUI: applyRoleUI, hasAdminPass: hasAdminPass, verifyAdmin: verifyAdmin,
         session: session, rpc: rpc, wsId: wsId, audit: audit, modTitle: modTitle,
         rget: rget, rset: rset, rdel: rdel, rjson: rjson, esc: esc, toast: toast, dialog: dialog, injectCss: injectCss,
-        backToApex: backToApex
+        backToApex: backToApex,
+        safety: { list: safeList, save: safeSave, download: safeDownload }
     };
 })();

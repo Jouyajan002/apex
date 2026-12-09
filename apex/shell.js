@@ -71,7 +71,7 @@
             }).join('') + '</div>' : '') +
             '<div class="apex-foot">APEX ' + esc(CFG.SHELL_VERSION || '') + '</div></div>';
         root.querySelectorAll('.apex-tabs button').forEach(function (b) {
-            b.onclick = function () { state.tab = b.getAttribute('data-tab'); view(); };
+            b.onclick = function () { state.tab = b.getAttribute('data-tab'); state.auth.error = null; view(); };
         });
         root.querySelectorAll('[data-open]').forEach(function (b) {
             b.onclick = function () { window.__APEX.launch(b.getAttribute('data-open')); };
@@ -136,6 +136,13 @@
                 '<button type="button" id="apex-guest" class="apex-btn sec wide">امتحان به‌عنوانِ مهمان (۷ روز، بدونِ حساب)</button>';
             bindTypes(function () { var mm = mod(state.type); var l = root.querySelector('label.apex-f input#r-biz'); if (l && mm) l.closest('label').querySelector('span').innerHTML = esc(mm.bizLabel) + ' <i>*</i>'; err('apex-type', ''); });
             if (state.auth.email) document.getElementById('r-email').value = state.auth.email;
+            // (APEX 2.1.3) برگشت از ساختِ ناموفق: همان اطلاعات (بی‌رمز) و پیامِ خطا
+            if (state.auth.f) {
+                var pf = state.auth.f, setv = function (id, v) { var e = document.getElementById(id); if (e && v) e.value = v; };
+                setv('r-name', pf.fullName); setv('r-biz', pf.bizName); setv('r-phone', pf.phone);
+                setv('r-addr', pf.address); setv('r-email', pf.email); setv('r-code', pf.code);
+            }
+            if (state.auth.error) note(state.auth.error, 'bad');
             document.getElementById('r-logo').onchange = function (e) {
                 var f = e.target.files && e.target.files[0]; state.logo = null;
                 document.getElementById('r-logo-name').textContent = f ? f.name : 'انتخاب نشده';
@@ -153,6 +160,7 @@
                 '<button type="button" id="apex-forgot" class="apex-link">رمز را فراموش کرده‌اید؟</button>' +
                 '<div id="apex-choose"></div>';
             if (state.auth.email) document.getElementById('l-email').value = state.auth.email;
+            if (state.auth.error) note(state.auth.error, 'bad');
             document.getElementById('apex-submit').onclick = login;
             document.getElementById('l-pw').addEventListener('keydown', function (e) { if (e.key === 'Enter') login(); });
             document.getElementById('apex-forgot').onclick = forgot;

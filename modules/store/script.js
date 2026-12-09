@@ -28958,6 +28958,11 @@ function ssbLoadSubContent(key) {
                     <i class="fas fa-download"></i> دانلود JSON
                 </button>
             </div>
+            <div class="ssb-card" style="border-right:4px solid #0ea5e9;">
+                <h4><i class="fas fa-shield-halved" style="color:#0ea5e9;"></i> پشتیبان‌های خودکار</h4>
+                <p style="font-size:0.8rem;color:#94a3b8;margin-bottom:8px;line-height:1.7;">کلِ اطلاعات هر روز و پیش از هر بروزرسانی خودکار روی همین دستگاه نگه داشته می‌شود. برای برگرداندن، فایل را دانلود و با «وارد کردن» (بالا) وارد کنید.</p>
+                <div id="apx-safety-list" style="font-size:.82rem;">در حالِ خواندن…</div>
+            </div>
             <div class="ssb-card" style="border-right:4px solid #f59e0b;">
                 <h4><i class="fas fa-screwdriver-wrench" style="color:#f59e0b;"></i> ترمیمِ اجناس از فایلِ پشتیبان</h4>
                 <p style="font-size:0.8rem;color:#94a3b8;margin-bottom:8px;line-height:1.7;">اجناسی که موجودیِ اولیه یا قیمت‌هایشان به نسخهٔ قدیمی برگشته، از روی یک فایلِ JSONِ سالم ترمیم می‌شوند. پیش از هر تغییری فهرستِ کامل نشان داده می‌شود؛ فروش، خرید و بقیهٔ اطلاعات دست نمی‌خورند.</p>

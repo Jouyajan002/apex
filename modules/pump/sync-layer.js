@@ -151,6 +151,10 @@
     //  سازگاری با نصبِ قبلی: بارِ اول همهٔ cursorها از cursorِ مشترکِ موجود مقداردهی
     //  می‌شوند، پس نه چیزی دوباره دانلود می‌شود و نه چیزی جا می‌ماند.
     var TCUR_KEY = 'jouya_sync_cursors';
+    // (APEX 2.1.3) شناسهٔ آخرین رکوردِ دریافتی روی cursorِ هر جدول: { table: { t: cursor, r: record_id } }
+    var TRID_KEY = 'jouya_sync_cursor_rids';
+    var _keysetOff = false, _slimOff = false;
+    function tridRead() { var m; try { m = JSON.parse(LS_get(TRID_KEY) || '{}'); } catch (e) { m = {}; } return (m && typeof m === 'object' && !Array.isArray(m)) ? m : {}; }
     var EPOCH    = '1970-01-01T00:00:00Z';
     function allSyncTables() { return COLLECTIONS.map(function (c) { return c.table; }).concat([STORE_SETTINGS_TABLE]); }
     function tcurRead() {
@@ -170,7 +174,7 @@
             if (min) LS_set(CURSOR_KEY, min);
         } catch (e) {}
     }
-    function tcurReset() { try { localStorage.removeItem(TCUR_KEY); } catch (e) {} LS_set(CURSOR_KEY, EPOCH); }
+    function tcurReset() { try { localStorage.removeItem(TCUR_KEY); localStorage.removeItem(TRID_KEY); } catch (e) {} LS_set(CURSOR_KEY, EPOCH); }
 
     // ===========================================================================
     //  پاک‌سازیِ تنظیمات پیش از سینک:
@@ -462,18 +466,36 @@
         },
         upsert: function (table, rows) {
             if (!rows.length) return Promise.resolve([]);
-            return this.req('/rest/v1/' + table + '?on_conflict=workspace_id,record_id',
-                { method: 'POST', headers: { 'Prefer': 'resolution=merge-duplicates,return=representation' }, body: rows });
+            var self = this, opts = { method: 'POST', headers: { 'Prefer': 'resolution=merge-duplicates,return=representation' }, body: rows };
+            var base = '/rest/v1/' + table + '?on_conflict=workspace_id,record_id';
+            // (APEX 2.1.3) فقط همان ستون‌هایی که پس از ارسال لازم است برگردد (نه کلِ data) → نصفِ ترافیک.
+            if (_slimOff) return self.req(base, opts);
+            return self.req(base + '&select=record_id,revision,updated_at', opts).catch(function (e) {
+                if (e && e.status === 400) { _slimOff = true; return self.req(base, opts); }   // سرورِ ناسازگار → روشِ قبلی
+                throw e;
+            });
         },
         // واکشیِ رکوردهای تغییرکرده بعد از cursor (برای pull)
-        pullSince: function (table, ws, sinceIso, limit) {
+        pullSince: function (table, ws, sinceIso, limit, afterRid) {
             // gte (نه gt): رکوردهای دقیقاً روی مرزِ cursor هم گرفته می‌شوند تا رکوردهای هم‌میلی‌ثانیه
             // با cursor از دست نروند؛ رکوردهای قبلاً‌اعمال‌شده با گاردِ تعارض (updated_at<=known.u) رد می‌شوند.
-            var q = '/rest/v1/' + table + '?workspace_id=eq.' + encodeURIComponent(ws) +
-                    '&updated_at=gte.' + encodeURIComponent(sinceIso) +
-                    '&order=updated_at.asc&limit=' + (limit || 1000) +
-                    '&select=record_id,data,revision,updated_at,deleted_at,device_key';
-            return this.req(q);
+            // (APEX 2.1.3) cursorِ دوبخشی (updated_at, record_id): اگر شناسهٔ آخرین رکوردِ گرفته‌شده روی
+            // همان مرز معلوم است، فقط «بعد از آن» خواسته می‌شود. قبلاً همهٔ رکوردهای هم‌زمانِ مرز (تا ۵۰۰
+            // رکوردِ یک ارسالِ گروهی) در «هر» دریافت دوباره دانلود می‌شد، و اگر بیش از ۱۰۰۰ رکورد یک زمان
+            // داشتند، بقیه هرگز نمی‌رسید.
+            var self = this;
+            var head = '/rest/v1/' + table + '?workspace_id=eq.' + encodeURIComponent(ws);
+            var tail = '&order=updated_at.asc,record_id.asc&limit=' + (limit || 1000) +
+                       '&select=record_id,data,revision,updated_at,deleted_at,device_key';
+            var gte = head + '&updated_at=gte.' + encodeURIComponent(sinceIso) + tail;
+            if (!afterRid || _keysetOff || /["\\]/.test(afterRid + sinceIso)) return self.req(gte);
+            var q = function (v) { return encodeURIComponent('"' + v + '"'); };
+            var ks = head + '&or=(updated_at.gt.' + q(sinceIso) + ',and(updated_at.eq.' + q(sinceIso) +
+                     ',record_id.gt.' + q(afterRid) + '))' + tail;
+            return self.req(ks).catch(function (e) {
+                if (e && e.status === 400) { _keysetOff = true; return self.req(gte); }   // سرورِ ناسازگار → روشِ قبلی
+                throw e;
+            });
         },
         count: function (table, ws) {
             return fetch(this.url + '/rest/v1/' + table + '?workspace_id=eq.' + encodeURIComponent(ws) +
@@ -551,6 +573,11 @@
     //  PUSH — تشخیصِ تغییر با diff نسبت به snapshot، سپس آپلود
     // ===========================================================================
     var _applyingRemote = false;   // هنگام اعمالِ دادهٔ دریافتی true است تا حلقه نشود
+    // (APEX 2.1.3) «اول دریافت، بعد ارسال»: دستگاهی که مدتی آفلاین/بسته بوده، تا وقتی یک‌بار
+    // تغییراتِ ابر را نگرفته، چیزی نمی‌فرستد. بدونِ این، نسخه‌های قدیمیِ اجناسِ آن دستگاه (که
+    // هنگامِ باز شدنِ برنامه بازنویسی می‌شوند) جای نسخه‌های تازهٔ دستگاه‌های دیگر را می‌گرفتند.
+    // هیچ داده‌ای از دست نمی‌رود: تغییراتِ محلی بلافاصله پس از نخستین دریافت فرستاده می‌شوند.
+    var _pulledOnce = false;
     // snapshot به‌ازای هر جدول با «idِ محلیِ رکورد» کلید می‌خورد و record_idِ پایدارِ ابری را
     // نگه می‌دارد؛ پس رکوردی که دستگاهِ دیگر ساخته، هنگامِ ویرایش روی این دستگاه به همان
     // record_idِ اصلی push می‌شود (نه پیشوندِ این دستگاه) → نه حلقه، نه تکرار.
@@ -853,6 +880,7 @@
         if (isLocalOnly()) return Promise.resolve();     // حالتِ «فقط محلی»: هیچ چیز به ابر نمی‌رود
         if (_wipeInProgress) return Promise.resolve();   // در حینِ Local-Only Wipe هیچ push/tombstone نساز
         if (!online || !workspaceId || _applyingRemote) return Promise.resolve();
+        if (!_pulledOnce) return Promise.resolve();      // (APEX 2.1.3) اول دریافت، بعد ارسال
         // بدونِ نشستِ معتبر push نکن: در گذارِ احراز هویت (قبل از ورود/بعد از انقضا) push با anon
         // به RLS می‌خورد (401/42501). داده محلی می‌ماند و پس از ورود/‌bootstrap push می‌شود.
         if (!Sb.hasLiveAuth()) return Promise.resolve();
@@ -965,26 +993,33 @@
             var incoming = {};   // table -> [records]
             var maxU = {};       // table -> بیشینهٔ updated_atِ همین جدول
             // جدول‌ها را «موازی» واکشی کن (نه پشتِ‌سرهم) — تأخیرِ pull ~۱×RTT می‌ماند.
+            var rids = tridRead(), ridsMoved = false;
             return Promise.all(tables.map(function (table) {
                 var since = cursors[table] || EPOCH;
-                return Sb.pullSince(table, workspaceId, since, 1000).then(function (recs) {
+                var after = (rids[table] && rids[table].t === since) ? rids[table].r : null;
+                return Sb.pullSince(table, workspaceId, since, 1000, after).then(function (recs) {
                     if (recs && recs.length) {
                         incoming[table] = recs;
                         var mx = since;
                         recs.forEach(function (r) { if (r.updated_at > mx) mx = r.updated_at; });
                         maxU[table] = mx;
+                        var last = recs[recs.length - 1];   // ترتیب: updated_at، سپس record_id
+                        if (last && last.updated_at === mx && last.record_id != null) { rids[table] = { t: mx, r: String(last.record_id) }; ridsMoved = true; }
                     } else {
                         maxU[table] = since;   // بدونِ تغییر — cursor همان‌جا می‌ماند
                     }
                 }).catch(function () { /* یک جدول خطا داد؛ cursorِ آن جلو نمی‌رود */ });
             })).then(function () {
                 var applied = applyIncoming(incoming);
+                // (APEX 2.1.3) نخستین دریافتِ این نشست انجام شد → ارسالِ تغییراتِ محلی آزاد است
+                if (!_pulledOnce) { _pulledOnce = true; setTimeout(function () { try { pushNow(); } catch (e) {} }, 0); }
                 // cursor فقط برای جدول‌هایی جلو می‌رود که واقعاً و بدونِ خطا واکشی شدند.
                 var moved = false;
                 Object.keys(maxU).forEach(function (t) {
                     if (maxU[t] && maxU[t] > (cursors[t] || EPOCH)) { cursors[t] = maxU[t]; moved = true; }
                 });
                 if (moved || LS_get(TCUR_KEY) == null) tcurWrite(cursors);
+                if (ridsMoved) { try { LS_set(TRID_KEY, JSON.stringify(rids)); } catch (e) {} }
                 if (applied > 0) { refreshApp(); log('pull:', applied, 'رکورد اعمال شد'); }
                 // تعارض‌ها را جدا و «بدونِ نگه‌داشتنِ pull» همگام کن: ابتدا محلی‌های همگام‌نشده را
                 // push، سپس ابری‌ها را pull/merge (idempotent با conflict_key، بدونِ loop).
@@ -1230,7 +1265,7 @@
 
     if (typeof window !== 'undefined' && window.addEventListener) {
         window.addEventListener('online',  function () { online = true;  log('آنلاین شد — سینک از سر گرفته می‌شود'); if (!rtHealthy()) connectRealtime(); pushNow(); pullNow(); scheduleNextPoll(); });
-        window.addEventListener('offline', function () { online = false; log('آفلاین شد — تغییرات محلی صف می‌شوند'); });
+        window.addEventListener('offline', function () { online = false; _pulledOnce = false; log('آفلاین شد — تغییرات محلی صف می‌شوند'); });
     }
 
     // شنوندهٔ رویدادِ موجودِ برنامه: هر تغییرِ محلی → push (مگر در حالِ اعمالِ دادهٔ دریافتی)

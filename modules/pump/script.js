@@ -3911,6 +3911,8 @@ function saveProduct() {
     productData.secondaryPurchasePrices[_pBaseCode] = productData.secondaryPurchasePriceAFN;
     productData.secondarySalePrices = Object.assign({}, (_extraPrices.secSale || {}));
     productData.secondarySalePrices[_pBaseCode] = productData.secondarySalePriceAFN;
+    // (APEX 2.1.3) «قیمت فروش دوم» به هر ارز (مثلِ استور منیجر)
+    try { productData.salePrices2 = _apexCollectP2(); } catch (e) {}
 
     if (editId) {
         productData.id = parseInt(editId);
@@ -6798,6 +6800,39 @@ function _buildCurrencyPriceRow(code, label, kind) {
     return wrap;
 }
 
+// (APEX 2.1.3) «قیمت فروش دوم» برای یک ارزِ غیرپایه (تمام‌عرض، فقط واحدِ اصلی) — مثلِ استور منیجر
+function _apexBuildP2Row(code, label) {
+    var wrap = document.createElement('div');
+    wrap.className = 'mc-price-row bill-field bill-field-icononly apx-p2-cell';
+    wrap.dataset.curCode = code;
+    wrap.dataset.kind = 'sale2';
+    wrap.innerHTML =
+        '<i class="fas fa-tags bill-field-icon"></i>' +
+        '<input type="number" id="product-sale-price2-x-' + code + '" class="apx-p2-input" data-cur="' + code + '" step="0.01" placeholder="قیمت فروش دوم(' + label + ')">';
+    return wrap;
+}
+// (APEX 2.1.3) جمع‌آوریِ «قیمت فروش دوم» همهٔ ارزها: { [کدِ ارز]: مبلغ }
+function _apexCollectP2() {
+    var out = {};
+    var base = _baseCur();
+    document.querySelectorAll('#productForm .apx-p2-input').forEach(function (el) {
+        var code = el.dataset.base === '1' ? base : el.dataset.cur;
+        if (!code) return;
+        out[code] = el.value === '' ? 0 : (parseFloat(el.value) || 0);
+    });
+    return out;
+}
+// (APEX 2.1.3) پرکردنِ «قیمت فروش دوم» از جنس (ارزِ پایه + ردیف‌های ارزهای دیگر)
+function _apexFillP2(product) {
+    var m = (product && product.salePrices2 && typeof product.salePrices2 === 'object') ? product.salePrices2 : {};
+    var base = _baseCur();
+    document.querySelectorAll('#productForm .apx-p2-input').forEach(function (el) {
+        var code = el.dataset.base === '1' ? base : el.dataset.cur;
+        var v = (code && m[code] != null) ? parseFloat(m[code]) : NaN;
+        el.value = (isNaN(v) || v === 0) ? '' : v;
+    });
+}
+
 // رندرِ همهٔ ردیف‌های ارزهای اضافی داخل فرم ذخیره
 function _renderExtraCurrencyPriceRows(activeCodes) {
     var anchorSale = document.getElementById('product-sale-price-usd');
@@ -6817,6 +6852,7 @@ function _renderExtraCurrencyPriceRows(activeCodes) {
         var lbl = c.symbol || c.nameLocal || c.code;
         grid.appendChild(_buildCurrencyPriceRow(c.code, lbl, 'purchase'));
         grid.appendChild(_buildCurrencyPriceRow(c.code, lbl, 'sale'));
+        grid.appendChild(_apexBuildP2Row(c.code, lbl));   // (APEX 2.1.3) قیمت فروش دوم همین ارز
     });
     _renderAddCurrencyButton(grid);
 }
@@ -6881,7 +6917,7 @@ function _fillExtraCurrencyPrices(product) {
     if (product) {
         _extraCurrencyList().forEach(function (c) {
             var has = false;
-            ['purchasePrices', 'salePrices', 'secondaryPurchasePrices', 'secondarySalePrices'].forEach(function (k) {
+            ['purchasePrices', 'salePrices', 'secondaryPurchasePrices', 'secondarySalePrices', 'salePrices2'].forEach(function (k) {
                 var m = product[k];
                 if (m && typeof m === 'object' && m[c.code] != null && parseFloat(m[c.code])) has = true;
             });
@@ -6907,6 +6943,7 @@ function _fillExtraCurrencyPrices(product) {
             if (el) { var v = parseFloat(map[code]); el.value = (isNaN(v) || v === 0) ? '' : v; }
         });
     });
+    try { _apexFillP2(product); } catch (e) {}   // (APEX 2.1.3) قیمت فروش دوم
 }
 window._fillExtraCurrencyPrices = _fillExtraCurrencyPrices;
 
@@ -8427,7 +8464,8 @@ function _syncProductPriceLabels() {
             'product-purchase-price-afn': 'قیمت خرید (' + lbl + ')',
             'product-secondary-purchase-price-afn': 'قیمت خرید (' + lbl + ')',
             'product-sale-price-afn': 'قیمت فروش (' + lbl + ')',
-            'product-secondary-sale-price-afn': 'قیمت فروش (' + lbl + ')'
+            'product-secondary-sale-price-afn': 'قیمت فروش (' + lbl + ')',
+            'product-sale-price2-base': 'قیمت فروش دوم (' + lbl + ')'
         };
         Object.keys(map).forEach(function (id) {
             var el = document.getElementById(id);
@@ -28402,6 +28440,11 @@ function ssbLoadSubContent(key) {
                 <button class="ssb-btn ssb-btn-primary" onclick="ssbExportData()">
                     <i class="fas fa-download"></i> دانلود JSON
                 </button>
+            </div>
+            <div class="ssb-card" style="border-right:4px solid #0ea5e9;">
+                <h4><i class="fas fa-shield-halved" style="color:#0ea5e9;"></i> پشتیبان‌های خودکار</h4>
+                <p style="font-size:0.8rem;color:#94a3b8;margin-bottom:8px;line-height:1.7;">کلِ اطلاعات هر روز و پیش از هر بروزرسانی خودکار روی همین دستگاه نگه داشته می‌شود. برای برگرداندن، فایل را دانلود و با «وارد کردن» (بالا) وارد کنید.</p>
+                <div id="apx-safety-list" style="font-size:.82rem;">در حالِ خواندن…</div>
             </div>`;
 
         case 'importpersons':

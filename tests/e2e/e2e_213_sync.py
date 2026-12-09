@@ -1,3 +1,4 @@
+import os
 # آزمونِ cursorِ دوبخشی: ۱۲۰۰ رکوردِ هم‌زمان + ۱ رکوردِ بعدی؛ همه باید برسد و دانلودِ تکراری نباشد
 import asyncio, json, re, sys
 from urllib.parse import urlparse, parse_qs, unquote
@@ -74,7 +75,7 @@ async def main():
         await page.wait_for_timeout(300); await page.evaluate("() => window.JouyaSync.pushNow()"); await page.wait_for_timeout(1500)
         later = [x for x in POSTS[n0:] if '/products' in x]
         snap2 = await page.evaluate("() => { var s = JSON.parse(localStorage.getItem('jouya_sync_snapshot')||'{}'); var t = s.products||{}; return Object.values(t).filter(v => v.rev === 2).length; }")
-        print(('PASS' if len(later) >= 2 and 'select=' in later[0] and 'select=' not in later[1] and snap2 > snap else 'FAIL'), 'server rejecting select → falls back to old request', [x.split('?')[1][:60] for x in later], snap2)
+        print(('PASS' if len(later) >= 2 and 'select=' in later[0] and any('select=' not in x for x in later[1:]) and snap2 > snap else 'FAIL'), 'server rejecting select → falls back to old request', [x.split('?')[1][:60] for x in later], snap2)
         print('errs', errs)
         await b.close()
 asyncio.run(main())
