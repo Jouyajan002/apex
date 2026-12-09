@@ -1,0 +1,53 @@
+# بررسیِ اتصالِ سرور (فقط خواندنی): آیا توابعِ ثبت‌نام/ورود/کارمندان در Supabase موجود و قابلِ‌دسترس‌اند؟
+# هیچ حساب، کد یا داده‌ای ساخته یا تغییر داده نمی‌شود؛ فقط با کلیدِ عمومیِ anon (همان که در برنامه است).
+name: اپیکس — بررسیِ اتصالِ سرور (فقط خواندنی)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ staging, main ]
+
+permissions:
+  contents: read
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: بررسیِ توابع و تنظیماتِ ورود
+        run: |
+          node - <<'EOF'
+          const fs = require('fs');
+          const cfg = fs.readFileSync('apex/config.js', 'utf8');
+          const url = (cfg.match(/supabaseUrl:\s*'([^']+)'/) || [])[1];
+          const key = (cfg.match(/supabaseAnonKey:\s*'([^']+)'/) || [])[1];
+          if (!url || !key) { console.log('config not found'); process.exit(1); }
+          const H = { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
+          const rpc = async (fn, body) => {
+            const r = await fetch(url + '/rest/v1/rpc/' + fn, { method: 'POST', headers: H, body: JSON.stringify(body || {}) });
+            const t = await r.text(); return { s: r.status, t: t.slice(0, 160) };
+          };
+          // 404 / PGRST202 = تابع در سرور نیست. هر پاسخِ دیگر (حتی «نیاز به ورود») یعنی تابع هست.
+          const checks = [
+            ['apex_check_license', { p_code: 'APEX-HEALTH-CHECK-0000', p_type: 'store' }, 'کدِ فعال‌سازی (صفحهٔ ساختِ حساب)'],
+            ['apex_my_workspaces', {}, 'کسب‌وکارهای حساب (ورود)'],
+            ['apex_bootstrap_workspace', { p_type: 'store', p_name: null }, 'ساختِ فضای کاری'],
+            ['apex_claim_license', { p_code: 'X', p_workspace: '00000000-0000-0000-0000-000000000000' }, 'فعال‌سازیِ کد'],
+            ['claim_license', { p_code: 'X', p_workspace: '00000000-0000-0000-0000-000000000000' }, 'فعال‌سازیِ کد (ماژول)'],
+            ['apex_staff_save', { p_ws: '00000000-0000-0000-0000-000000000000', p_username: 'x', p_password: null, p_role: 'viewer', p_perms: null, p_person_id: null, p_name: null }, 'کارمندان (05_apex_staff.sql)'],
+            ['apex_staff_list', { p_ws: '00000000-0000-0000-0000-000000000000' }, 'فهرستِ کاربران (05_apex_staff.sql)'],
+            ['apex_staff_disable', { p_ws: '00000000-0000-0000-0000-000000000000', p_user: '00000000-0000-0000-0000-000000000000' }, 'غیرفعال‌سازیِ کارمند (05_apex_staff.sql)'],
+          ];
+          let missing = 0;
+          for (const [fn, body, label] of checks) {
+            let r; try { r = await rpc(fn, body); } catch (e) { r = { s: 0, t: String(e) }; }
+            const absent = r.s === 404 || /PGRST202/.test(r.t);
+            if (absent) missing++;
+            console.log((absent ? '✗ MISSING ' : (r.s === 402 ? '! 402 ' : '✓ ')) + fn + ' — ' + label + '  [' + r.s + '] ' + r.t.replace(/\s+/g, ' '));
+          }
+          const st = await fetch(url + '/auth/v1/settings', { headers: { apikey: key } });
+          const js = await st.json().catch(() => ({}));
+          console.log('auth settings [' + st.status + ']: signup ' + (js.disable_signup ? 'DISABLED' : 'enabled') + ', email autoconfirm ' + (js.mailer_autoconfirm ? 'on' : 'off'));
+          console.log(missing ? ('\n' + missing + ' تابع در سرور نیست.') : '\nهمهٔ توابع در سرور هستند.');
+          EOF
