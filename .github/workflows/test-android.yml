@@ -1,15 +1,16 @@
 name: اپیکس تست — نسخهٔ اندرویدِ آزمایشی (APEX Test)
 
-# با ساختِ تگِ نسخه (مثلاً v2.1.0) — یا دستی. نامِ برنامه «APEX» و آیکن از لوگوی APEX.
-#   store → APEX-<نسخه>.apk       appId «com.hesabdar.app» — APKِ اصلی (کاربرانِ تازه + کاربرانِ قبلیِ استور)
-#   pump  → APEX-pump-<نسخه>.apk  appId «com.apexpump.station» — فقط کاربرانِ قبلیِ پمپ (همان کلیدِ امضا)
-# هر دو APK «APEXِ کامل» هستند. versionCode = 100000 + شمارهٔ اجرا تا همیشه از نسخه‌های قبلی
-# (که شمارهٔ اجرای مخزن‌های قدیمی بود) بزرگ‌تر باشد و اندروید آن را «بروزرسانی» بداند.
-# فقط دستی و فقط از شاخهٔ staging. خروجی «APEX Test» است: شناسهٔ جدا (com.hesabdar.app.test)،
+# با هر push به شاخهٔ staging (یا دستی) و فقط از همان شاخه. خروجی «APEX Test» است: شناسهٔ جدا (com.hesabdar.app.test)،
 # کنارِ APEXِ اصلی نصب می‌شود، دادهٔ جدا دارد و بروزرسانی‌اش را از نشانیِ تست (/test/) می‌گیرد.
 # هیچ کاربرِ اصلی آن را نمی‌بیند (نامِ فایل با الگوی نسخهٔ اصلی جور نیست و انتشارش «پیش‌انتشار» است).
 on:
   workflow_dispatch:
+  push:
+    branches: [ staging ]
+
+concurrency:
+  group: apex-test-android
+  cancel-in-progress: true
 
 permissions:
   contents: write

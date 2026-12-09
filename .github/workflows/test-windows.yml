@@ -1,15 +1,15 @@
 name: اپیکس تست — نسخهٔ آزمایشیِ ویندوز ۱۰/۱۱ (APEX Test)
 
-# با ساختِ تگِ نسخه (مثلاً v2.1.0) اجرا می‌شود. نامِ برنامه در هر دو «APEX» و با لوگوی APEX است.
-#   store → APEX_<نسخه>_x64-setup.exe  — نصب‌کنندهٔ اصلی (کاربرانِ تازه + کاربرانِ قبلیِ استور)
-#           شناسهٔ پوشهٔ داده: com.hesabdar.desktop (همان قبلی)
-#   pump  → APEX-pump_<نسخه>_…        — فقط برای کاربرانِ قبلیِ پمپ استیشن (com.apexpump.station.desktop)
-# هر دو «APEXِ کامل» (همهٔ ماژول‌ها)اند؛ فقط شناسهٔ پوشهٔ داده فرق دارد تا اطلاعاتِ قبلیِ هر کاربر
-# همان‌جا بماند. بروزرسانیِ داخلِ برنامه هر کاربر را فقط به نصب‌کنندهٔ هویتِ خودش می‌برد.
-# فقط دستی و فقط از شاخهٔ staging. خروجی «APEX Test» است: شناسهٔ جدا (com.hesabdar.desktop.test)،
+# با هر push به شاخهٔ staging (یا دستی) و فقط از همان شاخه. خروجی «APEX Test» است: شناسهٔ جدا (com.hesabdar.desktop.test)،
 # کنارِ APEXِ اصلی نصب می‌شود، پوشهٔ دادهٔ جدا دارد و به برنامهٔ اصلی و رجیستریِ آن دست نمی‌زند.
 on:
   workflow_dispatch:
+  push:
+    branches: [ staging ]
+
+concurrency:
+  group: apex-test-windows
+  cancel-in-progress: true
 
 permissions:
   contents: write
