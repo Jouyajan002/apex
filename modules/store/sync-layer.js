@@ -148,6 +148,10 @@
     //  سازگاری با نصبِ قبلی: بارِ اول همهٔ cursorها از cursorِ مشترکِ موجود مقداردهی
     //  می‌شوند، پس نه چیزی دوباره دانلود می‌شود و نه چیزی جا می‌ماند.
     var TCUR_KEY = 'jouya_sync_cursors';
+    // (APEX 2.1.3) شناسهٔ آخرین رکوردِ دریافتی روی cursorِ هر جدول: { table: { t: cursor, r: record_id } }
+    var TRID_KEY = 'jouya_sync_cursor_rids';
+    var _keysetOff = false, _slimOff = false;
+    function tridRead() { var m; try { m = JSON.parse(LS_get(TRID_KEY) || '{}'); } catch (e) { m = {}; } return (m && typeof m === 'object' && !Array.isArray(m)) ? m : {}; }
     var EPOCH    = '1970-01-01T00:00:00Z';
     function allSyncTables() { return COLLECTIONS.map(function (c) { return c.table; }).concat([STORE_SETTINGS_TABLE]); }
     function tcurRead() {
@@ -167,7 +171,7 @@
             if (min) LS_set(CURSOR_KEY, min);
         } catch (e) {}
     }
-    function tcurReset() { try { localStorage.removeItem(TCUR_KEY); } catch (e) {} LS_set(CURSOR_KEY, EPOCH); }
+    function tcurReset() { try { localStorage.removeItem(TCUR_KEY); localStorage.removeItem(TRID_KEY); } catch (e) {} LS_set(CURSOR_KEY, EPOCH); }
 
     // ===========================================================================
     //  پاک‌سازیِ تنظیمات پیش از سینک:
@@ -555,18 +559,36 @@
         },
         upsert: function (table, rows) {
             if (!rows.length) return Promise.resolve([]);
-            return this.req('/rest/v1/' + table + '?on_conflict=workspace_id,record_id',
-                { method: 'POST', headers: { 'Prefer': 'resolution=merge-duplicates,return=representation' }, body: rows });
+            var self = this, opts = { method: 'POST', headers: { 'Prefer': 'resolution=merge-duplicates,return=representation' }, body: rows };
+            var base = '/rest/v1/' + table + '?on_conflict=workspace_id,record_id';
+            // (APEX 2.1.3) فقط همان ستون‌هایی که پس از ارسال لازم است برگردد (نه کلِ data) → نصفِ ترافیک.
+            if (_slimOff) return self.req(base, opts);
+            return self.req(base + '&select=record_id,revision,updated_at', opts).catch(function (e) {
+                if (e && e.status === 400) { _slimOff = true; return self.req(base, opts); }   // سرورِ ناسازگار → روشِ قبلی
+                throw e;
+            });
         },
         // واکشیِ رکوردهای تغییرکرده بعد از cursor (برای pull)
-        pullSince: function (table, ws, sinceIso, limit) {
+        pullSince: function (table, ws, sinceIso, limit, afterRid) {
             // gte (نه gt): رکوردهای دقیقاً روی مرزِ cursor هم گرفته می‌شوند تا رکوردهای هم‌میلی‌ثانیه
             // با cursor از دست نروند؛ رکوردهای قبلاً‌اعمال‌شده با گاردِ تعارض (updated_at<=known.u) رد می‌شوند.
-            var q = '/rest/v1/' + table + '?workspace_id=eq.' + encodeURIComponent(ws) +
-                    '&updated_at=gte.' + encodeURIComponent(sinceIso) +
-                    '&order=updated_at.asc&limit=' + (limit || 1000) +
-                    '&select=record_id,data,revision,updated_at,deleted_at,device_key';
-            return this.req(q);
+            // (APEX 2.1.3) cursorِ دوبخشی (updated_at, record_id): اگر شناسهٔ آخرین رکوردِ گرفته‌شده روی
+            // همان مرز معلوم است، فقط «بعد از آن» خواسته می‌شود. قبلاً همهٔ رکوردهای هم‌زمانِ مرز (تا ۵۰۰
+            // رکوردِ یک ارسالِ گروهی) در «هر» دریافت دوباره دانلود می‌شد، و اگر بیش از ۱۰۰۰ رکورد یک زمان
+            // داشتند، بقیه هرگز نمی‌رسید.
+            var self = this;
+            var head = '/rest/v1/' + table + '?workspace_id=eq.' + encodeURIComponent(ws);
+            var tail = '&order=updated_at.asc,record_id.asc&limit=' + (limit || 1000) +
+                       '&select=record_id,data,revision,updated_at,deleted_at,device_key';
+            var gte = head + '&updated_at=gte.' + encodeURIComponent(sinceIso) + tail;
+            if (!afterRid || _keysetOff || /["\\]/.test(afterRid + sinceIso)) return self.req(gte);
+            var q = function (v) { return encodeURIComponent('"' + v + '"'); };
+            var ks = head + '&or=(updated_at.gt.' + q(sinceIso) + ',and(updated_at.eq.' + q(sinceIso) +
+                     ',record_id.gt.' + q(afterRid) + '))' + tail;
+            return self.req(ks).catch(function (e) {
+                if (e && e.status === 400) { _keysetOff = true; return self.req(gte); }   // سرورِ ناسازگار → روشِ قبلی
+                throw e;
+            });
         },
         count: function (table, ws) {
             return fetch(this.url + '/rest/v1/' + table + '?workspace_id=eq.' + encodeURIComponent(ws) +
@@ -1071,14 +1093,18 @@
             var incoming = {};   // table -> [records]
             var maxU = {};       // table -> بیشینهٔ updated_atِ همین جدول
             // جدول‌ها را «موازی» واکشی کن (نه پشتِ‌سرهم) — تأخیرِ pull ~۱×RTT می‌ماند.
+            var rids = tridRead(), ridsMoved = false;
             return Promise.all(tables.map(function (table) {
                 var since = cursors[table] || EPOCH;
-                return Sb.pullSince(table, workspaceId, since, 1000).then(function (recs) {
+                var after = (rids[table] && rids[table].t === since) ? rids[table].r : null;
+                return Sb.pullSince(table, workspaceId, since, 1000, after).then(function (recs) {
                     if (recs && recs.length) {
                         incoming[table] = recs;
                         var mx = since;
                         recs.forEach(function (r) { if (r.updated_at > mx) mx = r.updated_at; });
                         maxU[table] = mx;
+                        var last = recs[recs.length - 1];   // ترتیب: updated_at، سپس record_id
+                        if (last && last.updated_at === mx && last.record_id != null) { rids[table] = { t: mx, r: String(last.record_id) }; ridsMoved = true; }
                     } else {
                         maxU[table] = since;   // بدونِ تغییر — cursor همان‌جا می‌ماند
                     }
@@ -1093,6 +1119,7 @@
                     if (maxU[t] && maxU[t] > (cursors[t] || EPOCH)) { cursors[t] = maxU[t]; moved = true; }
                 });
                 if (moved || LS_get(TCUR_KEY) == null) tcurWrite(cursors);
+                if (ridsMoved) { try { LS_set(TRID_KEY, JSON.stringify(rids)); } catch (e) {} }
                 if (applied > 0) { refreshApp(); log('pull:', applied, 'رکورد اعمال شد'); }
                 // تعارض‌ها را جدا و «بدونِ نگه‌داشتنِ pull» همگام کن: ابتدا محلی‌های همگام‌نشده را
                 // push، سپس ابری‌ها را pull/merge (idempotent با conflict_key، بدونِ loop).

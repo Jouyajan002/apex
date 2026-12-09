@@ -31,7 +31,7 @@ async def boot(b, W, path='/apex/index.html?apex_module=store', seed=True):
 
 STUB = """() => {
   var B = window.APEX_BRIDGE; window.__rpc = []; window.__rpcRes = null;
-  B.wsId = function(){ return 'ws-1'; };
+  B.wsId = function(){ return 'ws-1'; }; B.session = function(){ return {access_token:'x', workspaceId:'ws-1'}; };
   B.rpc = function(fn, body){ window.__rpc.push([fn, JSON.parse(JSON.stringify(body))]);
     var r = window.__rpcRes || (fn === 'apex_staff_save' ? {ok:true, user_id:'u-1', username: body.p_username} : {ok:true});
     return Promise.resolve(r); };
@@ -187,6 +187,25 @@ async def staff(b):
     check('STAFF no page errors', not errs, errs)
     await ctx.close()
 
+async def staff_offline(b):
+    ctx, page, errs = await boot(b, 1300)
+    await page.evaluate("() => { window.__rpc = []; window.APEX_BRIDGE.rpc = function(fn, body){ window.__rpc.push(fn); return Promise.resolve({ok:true}); }; showEmployeeForm(); }")
+    await page.wait_for_timeout(500)
+    st = await page.evaluate("() => [document.getElementById('apx-staff-box').style.display, document.getElementById('apx-staff-offline').style.display, getComputedStyle(document.getElementById('person-username')).display]")
+    check('STAFF offline: fields still visible for owner, with online note', st[0] == '' and st[1] == '' and st[2] != 'none', st)
+    await page.screenshot(path='/tmp/apx/t213_staff_offline.png')
+    await page.fill('#person-name', 'کارمند آفلاین'); await page.fill('#person-username', 'off1'); await page.fill('#person-password', '123456')
+    await page.select_option('#person-role', 'cashier')
+    await page.evaluate("() => savePerson()"); await page.wait_for_timeout(500)
+    r = await page.evaluate("() => [window.__rpc.length, db.getPersons().filter(p=>p.name==='کارمند آفلاین').length, document.body.innerText.indexOf('حسابِ آنلاینِ APEX') >= 0]")
+    check('STAFF offline: username save explains + not saved', r == [0, 0, True], r)
+    await page.evaluate("() => { var m=document.getElementById('messageModal'); if (m) m.style.display='none'; }")
+    await page.fill('#person-username', '')
+    await page.evaluate("() => savePerson()"); await page.wait_for_timeout(500)
+    r = await page.evaluate("() => [window.__rpc.length, db.getPersons().filter(p=>p.name==='کارمند آفلاین').length]")
+    check('STAFF offline: employee without username saves normally', r == [0, 1], r)
+    await ctx.close()
+
 async def stamps(b):
     ctx, page, errs = await boot(b, 1300)
     r = await page.evaluate("""() => {
@@ -300,7 +319,7 @@ async def profile(b):
     await ctx.close()
 
 async def main():
-    which = sys.argv[1:] or ['isolation', 'mobile', 'desktop_icons', 'staff', 'stamps', 'repair', 'profile']
+    which = sys.argv[1:] or ['isolation', 'mobile', 'desktop_icons', 'staff', 'staff_offline', 'stamps', 'repair', 'profile']
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
         for w in which:

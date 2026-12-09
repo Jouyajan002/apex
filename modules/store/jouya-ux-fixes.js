@@ -977,8 +977,11 @@
     function msg(t) { try { showMessage('خطا', t); } catch (e) { alert(t); } }
     function allowed() {
         var b = B();
-        try { return !!(b && b.can && b.can('roles.manage') && b.wsId && b.wsId()); } catch (e) { return false; }
+        // فیلدها برای مالک همیشه دیده می‌شوند؛ اگر حسابِ آنلاین وصل نیست، هنگامِ ذخیره پیامِ روشن داده می‌شود
+        try { return !!(b && b.can && b.can('roles.manage')); } catch (e) { return false; }
     }
+    function online() { var b = B(); try { return !!(b && b.session && b.session() && b.wsId && b.wsId()); } catch (e) { return false; } }
+    var NEED_ONLINE = 'برای ساختنِ نام کاربری باید با حسابِ آنلاینِ APEX (ایمیل و رمز) وارد شده باشید و انترنت وصل باشد.';
     function isEmp() { var c = $('person-category'); return !!(c && c.value === 'کارمند'); }
 
     var css = document.createElement('style');
@@ -1009,6 +1012,7 @@
         box.className = 'apx-staff-box';
         box.style.display = 'none';
         box.innerHTML =
+            '<div class="apx-perm-note" id="apx-staff-offline" style="display:none;margin:0;">' + NEED_ONLINE + '</div>' +
             '<div class="bill-field bill-field-icononly"><i class="fas fa-circle-user bill-field-icon"></i>' +
             '<input type="text" id="person-username" placeholder="نام کاربری" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" style="text-align:left;direction:ltr;"></div>' +
             '<div class="bill-field bill-field-icononly"><i class="fas fa-key bill-field-icon"></i>' +
@@ -1041,6 +1045,7 @@
     function sync() {
         var box = build(); if (!box) return;
         box.style.display = (isEmp() && allowed()) ? '' : 'none';
+        var off = $('apx-staff-offline'); if (off) off.style.display = online() ? 'none' : '';
     }
     function curUser(editId) {
         if (!editId) return null;
@@ -1112,6 +1117,7 @@
         // نام کاربری خالی شد → ورودِ این کارمند غیرفعال شود (داده‌هایش می‌ماند)
         if (!un) {
             if (!(cur && cur.userId)) return r;
+            if (!online()) { msg(NEED_ONLINE); return false; }
             if (navigator.onLine === false) { msg('برای غیرفعال‌کردنِ ورودِ کارمند، اتصالِ انترنت لازم است.'); return false; }
             setBusy(true);
             b.rpc('apex_staff_disable', { p_ws: b.wsId(), p_user: cur.userId }).then(function (res) {
@@ -1128,6 +1134,7 @@
         if (!RX.test(un)) { msg(ERR.bad_username); return false; }
         if (!role) { msg(ERR.bad_role); return false; }
         if ((!(cur && cur.userId) || pw) && pw.length < 6) { msg(ERR.weak_password); return false; }
+        if (!online()) { msg(NEED_ONLINE); return false; }
         if (navigator.onLine === false) { msg('برای ساختن یا تغییرِ کاربر، اتصالِ انترنت لازم است.'); return false; }
 
         setBusy(true);
