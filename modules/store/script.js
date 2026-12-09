@@ -28957,6 +28957,14 @@ function ssbLoadSubContent(key) {
                 <button class="ssb-btn ssb-btn-primary" onclick="ssbExportData()">
                     <i class="fas fa-download"></i> دانلود JSON
                 </button>
+            </div>
+            <div class="ssb-card" style="border-right:4px solid #f59e0b;">
+                <h4><i class="fas fa-screwdriver-wrench" style="color:#f59e0b;"></i> ترمیمِ اجناس از فایلِ پشتیبان</h4>
+                <p style="font-size:0.8rem;color:#94a3b8;margin-bottom:8px;line-height:1.7;">اجناسی که موجودیِ اولیه یا قیمت‌هایشان به نسخهٔ قدیمی برگشته، از روی یک فایلِ JSONِ سالم ترمیم می‌شوند. پیش از هر تغییری فهرستِ کامل نشان داده می‌شود؛ فروش، خرید و بقیهٔ اطلاعات دست نمی‌خورند.</p>
+                <input type="file" id="apx-repair-file" accept=".json" style="margin-bottom:10px;">
+                <button class="ssb-btn ssb-btn-primary" onclick="apexProductRepairPreview()">
+                    <i class="fas fa-magnifying-glass"></i> بررسی
+                </button>
             </div>`;
 
         case 'importpersons':

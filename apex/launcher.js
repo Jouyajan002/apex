@@ -12,6 +12,36 @@
     if (window.__APEX && window.__APEX.launcher) return;
 
     var CFG = window.APEX_CONFIG || {};
+
+    // ── محیطِ تست: همهٔ داده‌های این نشانی/اپ با پیشوندِ جدا نوشته و خوانده می‌شوند ──
+    //  (نسخهٔ تست و نسخهٔ اصلی روی یک دامنه‌اند؛ این لایه نمی‌گذارد هیچ داده‌ای میانشان قاطی شود.
+    //   در نسخهٔ اصلی STORAGE_NS خالی است و این بخش هیچ کاری نمی‌کند.)
+    (function () {
+        var N = CFG.STORAGE_NS;
+        if (!N || !window.Storage || Storage.prototype.__apxNs) return;
+        var SP = Storage.prototype, g = SP.getItem, s = SP.setItem, r = SP.removeItem, k = SP.key;
+        var ld = Object.getOwnPropertyDescriptor(SP, 'length');
+        function own(st) { var a = [], n = ld.get.call(st), i, x; for (i = 0; i < n; i++) { x = k.call(st, i); if (x != null && x.indexOf(N) === 0) a.push(x); } return a; }
+        SP.getItem = function (x) { return g.call(this, N + x); };
+        SP.setItem = function (x, v) { return s.call(this, N + x, v); };
+        SP.removeItem = function (x) { return r.call(this, N + x); };
+        SP.key = function (i) { var a = own(this); return (i >= 0 && i < a.length) ? a[i].slice(N.length) : null; };
+        SP.clear = function () { var st = this; own(st).forEach(function (x) { r.call(st, x); }); };
+        Object.defineProperty(SP, 'length', { configurable: true, enumerable: true, get: function () { return own(this).length; } });
+        SP.__apxNs = N;
+        if (window.IDBFactory && IDBFactory.prototype) {
+            var IP = IDBFactory.prototype, o = IP.open, d = IP.deleteDatabase, dbs = IP.databases;
+            IP.open = function (name) { var a = [].slice.call(arguments); a[0] = N + name; return o.apply(this, a); };
+            IP.deleteDatabase = function (name) { return d.call(this, N + name); };
+            if (dbs) IP.databases = function () {
+                return dbs.call(this).then(function (l) {
+                    return (l || []).filter(function (x) { return x && x.name && x.name.indexOf(N) === 0; })
+                        .map(function (x) { return { name: x.name.slice(N.length), version: x.version }; });
+                });
+            };
+        }
+    })();
+
     var LS = window.localStorage;
     // دسترسیِ خام به حافظه: متدهای اصلیِ Storage همین‌جا گرفته می‌شوند، چون بعداً ماژول‌ها
     // (apex-ns.js پیشوند می‌زند، jouya-store.js جای مقدارها را عوض می‌کند) آن‌ها را می‌پوشانند

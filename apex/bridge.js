@@ -162,6 +162,7 @@
                             if (!j || !j.ok) return jsonResp({ message: (j && j.error) || 'bootstrap_failed', code: 'APEX' }, 400);
                             var w = null; list.forEach(function (x) { if (x.workspace_id === j.workspace_id) w = x; });
                             rset(P + 'cloud_role:' + MOD, (w && w.role) || j.role || 'owner');
+                            saveMe(w, null);
                             rset(P + 'ws:' + MOD, j.workspace_id);
                             if (j.created) { try { audit(j.workspace_id, 'client.workspace_created', { module: MOD }, init); } catch (e) {} }
                             return jsonResp(j.workspace_id, 200);
@@ -298,6 +299,12 @@
     // همان جدولِ apex_role_permissions در سرور (01_apex_core.sql)
     var ALL = ['sales.create', 'purchases.create', 'records.edit_delete', 'finance.manage', 'inventory.manage', 'inventory.view',
         'costs.view', 'persons.manage', 'persons.create_customer', 'persons.view', 'settings.manage', 'data.wipe', 'license.manage', 'roles.manage'];
+    // نامِ فارسیِ صلاحیت‌ها (همان apex_permissions.name_fa در سرور)
+    var PERM_FA = { 'sales.create': 'ثبت فروش و دریافت', 'purchases.create': 'ثبت خرید و پرداخت', 'records.edit_delete': 'ویرایش و حذف بل‌های قبلی',
+        'finance.manage': 'صندوق، مصارف و تبادلهٔ ارز', 'inventory.manage': 'اجناس، گدام و موجودی', 'inventory.view': 'مشاهدهٔ اجناس و گدام',
+        'costs.view': 'قیمت خرید و گزارش مفاد', 'persons.manage': 'مدیریت اشخاص و کارمندان', 'persons.create_customer': 'ثبت مشتری',
+        'persons.view': 'مشاهدهٔ اشخاص', 'settings.manage': 'تنظیمات، پشتیبان و بازیابی', 'data.wipe': 'حذف کامل دیتابیس',
+        'license.manage': 'لایسنس', 'roles.manage': 'کاربران، نقش‌ها و صلاحیت‌ها' };
     var PERMS = {
         owner: ALL,
         manager: ['sales.create', 'purchases.create', 'records.edit_delete', 'finance.manage', 'inventory.manage', 'inventory.view', 'costs.view',
@@ -312,16 +319,32 @@
     function roleFa(id) { for (var i = 0; i < ROLES.length; i++) if (ROLES[i].id === id) return ROLES[i].fa; return id; }
     function deviceRole() { var r = rjson(P + 'role', null); return (r && PERMS[r.role]) ? r.role : 'owner'; }
     function cloudRole() { var r = rget(P + 'cloud_role:' + MOD); return PERMS[r] ? r : 'owner'; }
-    // نقشِ مؤثر: نقشِ دستگاه، اما هرگز بالاتر از نقشِ حسابِ ابری در این کسب‌وکار
-    function effRole() {
-        var d = deviceRole(), c = cloudRole();
-        if (c === 'owner') return d;
-        if (d === 'owner' || RANK[d] < RANK[c]) return c;
-        if (c === 'storekeeper' && d === 'cashier') return 'viewer';
-        if (c === 'cashier' && d === 'storekeeper') return 'viewer';
-        return d;
+    // (APEX 2.1.3) نقشِ مؤثر = نقشِ «کاربرِ واردشده» در این کسب‌وکار (مالک یا کارمند با نام کاربری).
+    //  «نقشِ دستگاه» دیگر اثری ندارد؛ هر کارمند با نام کاربری و رمزِ خودش و با نقشِ خودش وارد می‌شود.
+    function effRole() { return cloudRole(); }
+    // صلاحیت‌های دستیِ کارمند (اگر مالک تعیین کرده باشد) جای صلاحیت‌های پیش‌فرضِ نقش را می‌گیرد
+    function permsList() {
+        var c = rjson(P + 'perms:' + MOD, null);
+        if (c && Array.isArray(c.list) && c.custom) return c.list;
+        return PERMS[effRole()] || [];
     }
-    function can(p) { return (PERMS[effRole()] || []).indexOf(p) !== -1; }
+    function can(p) { return permsList().indexOf(p) !== -1; }
+    // کاربرِ واردشده (برای «ثبت توسط» و پروفایل)
+    function me() {
+        var u = rjson(P + 'user:' + MOD, null) || {};
+        var r = effRole();
+        return { userId: u.userId || null, login: u.login || '', name: u.name || '', role: r, roleFa: roleFa(r), isOwner: r === 'owner' };
+    }
+    function saveMe(w, login) {
+        if (!w) return;
+        var S = session();
+        rset(P + 'cloud_role:' + MOD, w.role || 'owner');
+        rset(P + 'perms:' + MOD, JSON.stringify({ custom: !!w.custom_perms, list: Array.isArray(w.permissions) ? w.permissions : [] }));
+        var prev = rjson(P + 'user:' + MOD, null) || {};
+        var nm = w.display_name || (w.role === 'owner' ? '' : (w.username || '')) || '';
+        rset(P + 'user:' + MOD, JSON.stringify({ userId: w.user_id || prev.userId || null,
+            login: login || w.username || (S && S.email) || prev.login || '', name: nm, role: w.role || 'owner', at: Date.now() }));
+    }
     function canAny(list) { for (var i = 0; i < list.length; i++) if (can(list[i])) return true; return false; }
     function denied(what) { toast('اجازهٔ «' + esc(what || 'این بخش') + '» برای نقشِ «' + esc(roleFa(effRole())) + '» نیست.', null, 4500); }
 
@@ -427,6 +450,74 @@
             .then(function (r) { return r.text().then(function (t) { var j = null; try { j = t ? JSON.parse(t) : null; } catch (e) {} if (!r.ok) { var er = new Error((j && j.message) || ('HTTP ' + r.status)); er.status = r.status; throw er; } return j; }); });
     }
     function wsId() { var S = session(); return (S && S.workspaceId) || rget(P + 'ws:' + MOD) || null; }
+
+    // ═════════════════════════ (APEX 2.1.3) کاربرانِ کسب‌وکار: ورود با نام کاربری ═════════════════════════
+    //  مالک با ایمیلِ خودش و هر کارمند با «نام کاربری» (که مالک در فورمِ کارمند ساخته) وارد می‌شود.
+    //  جابه‌جاییِ کاربر روی همین دستگاه «هیچ داده‌ای پاک نمی‌کند»: هر دو عضوِ همین کسب‌وکارند و دادهٔ
+    //  دستگاه همان دادهٔ همین کسب‌وکار است. پیش از جابه‌جایی همهٔ تغییراتِ محلی به سرور فرستاده می‌شود.
+    var STAFF_DOMAIN = '@apex-staff.example.com';
+    function loginEmail(x) { x = String(x || '').trim().toLowerCase(); return x.indexOf('@') >= 0 ? x : (x ? x + STAFF_DOMAIN : ''); }
+    function loginLabel(email) { email = String(email || ''); return email.slice(-STAFF_DOMAIN.length) === STAFF_DOMAIN ? email.slice(0, -STAFF_DOMAIN.length) : email; }
+    function refreshMe() {
+        var S = session(), ws = wsId();
+        if (!S || !ws || !ON_UNIFIED) return Promise.resolve(null);
+        return rpc('apex_my_workspaces', {}).then(function (list) {
+            if (!Array.isArray(list)) return null;
+            rset(P + 'acct_ws', JSON.stringify({ at: Date.now(), list: list }));
+            var w = null; list.forEach(function (x) { if (x.workspace_id === ws) w = x; });
+            if (w) { saveMe(w, loginLabel(S.email)); try { applyRoleUI(); } catch (e) {} }
+            return w;
+        }).catch(function () { return null; });
+    }
+    function staffList() {
+        var ws = wsId();
+        if (!ws || !session()) return Promise.resolve(rjson(P + 'staff:' + MOD, []) || []);
+        return rpc('apex_staff_list', { p_ws: ws }).then(function (j) {
+            var l = (j && j.ok && Array.isArray(j.users)) ? j.users : null;
+            if (l) { rset(P + 'staff:' + MOD, JSON.stringify(l)); return l; }
+            return rjson(P + 'staff:' + MOD, []) || [];
+        }).catch(function () { return rjson(P + 'staff:' + MOD, []) || []; });
+    }
+    function userLogin(login, password) {
+        var email = loginEmail(login), ws = wsId();
+        if (!email || !password) return Promise.reject(new Error('نام کاربری و رمز را بنویسید'));
+        if (!ws) return Promise.reject(new Error('این دستگاه هنوز به حسابِ کسب‌وکار وصل نیست'));
+        if (!ON_UNIFIED) return Promise.reject(new Error('این بخش فقط روی سرورِ مشترکِ APEX کار می‌کند'));
+        var tok = null;
+        return _fetch.call(window, UNIFIED + '/auth/v1/token?grant_type=password', { method: 'POST',
+            headers: { apikey: CFG.supabaseAnonKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email, password: password }) })
+            .then(function (r) {
+                return r.json().catch(function () { return {}; }).then(function (j) {
+                    if (!r.ok || !j.access_token) throw new Error(r.status >= 500 ? 'سرور در دسترس نیست' : 'نام کاربری یا رمز نادرست است (یا حساب غیرفعال است)');
+                    tok = j; return j;
+                });
+            }, function () { throw new Error('برای ورودِ کاربر اینترنت لازم است'); })
+            .then(function () {
+                return _fetch.call(window, rpcUrl('apex_my_workspaces'), { method: 'POST', headers: authHeaders(tok), body: '{}' })
+                    .then(function (r) { return r.json(); });
+            })
+            .then(function (list) {
+                var w = null; (Array.isArray(list) ? list : []).forEach(function (x) { if (x.workspace_id === ws) w = x; });
+                if (!w) throw new Error('این کاربر عضوِ همین کسب‌وکار نیست');
+                // ۱) همهٔ تغییراتِ محلیِ کاربرِ فعلی اول به سرور برود
+                var J = window.JouyaSync;
+                var flush = Promise.resolve();
+                try { if (J && J.pushNow) flush = Promise.race([Promise.resolve(J.pushNow()), new Promise(function (res) { setTimeout(res, 8000); })]); } catch (e) {}
+                return flush.then(function () {
+                    try { if (J && J.stop) J.stop(); } catch (e) {}
+                    // ۲) نشستِ همین کسب‌وکار به کاربرِ تازه سپرده می‌شود (داده دست نمی‌خورد)
+                    var cur = {}; try { cur = JSON.parse(localStorage.getItem('jouya_sync_session') || '{}') || {}; } catch (e) {}
+                    cur.access_token = tok.access_token; cur.refresh_token = tok.refresh_token;
+                    cur.expires_at = Date.now() + ((tok.expires_in || 3600) * 1000);
+                    cur.email = (tok.user && tok.user.email) || email; cur.workspaceId = ws;
+                    localStorage.setItem('jouya_sync_session', JSON.stringify(cur));
+                    w.user_id = (tok.user && tok.user.id) || null;
+                    saveMe(w, loginLabel(cur.email));
+                    try { audit(ws, 'client.user_login', { login: loginLabel(cur.email), role: w.role, module: MOD }, { headers: authHeaders(tok) }); } catch (e) {}
+                    return w;
+                });
+            });
+    }
     function audit(ws, action, detail, init) {
         if (!ws || !ON_UNIFIED) return;
         var h = init && init.headers ? init.headers : (session() ? authHeaders(session()) : null);
@@ -561,6 +652,8 @@
             applyRoleUI();
             if ((ok && tries > 4) || tries > 40) clearInterval(t);
         }, 500);
+        // (APEX 2.1.3) نقش و صلاحیت‌های کاربرِ واردشده از سرور تازه شود (تغییراتِ مالک فوراً اعمال شود)
+        setTimeout(function () { try { refreshMe(); } catch (e) {} }, 3000);
         // بروزرسانیِ مستقیم: نسخهٔ فعلی سالم بالا آمد → تأیید؛ سپس بستهٔ تازه در پس‌زمینه
         setTimeout(function () {
             try { if (A.OTA) A.OTA.confirm(); } catch (e) {}
@@ -581,9 +674,23 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchAuth); else watchAuth();
 
     // ═════════════════════════ API برای پرونده‌های دیگرِ هسته ═════════════════════════
+    // (APEX 2.1.3) محیطِ تست: نشانِ همیشگیِ «نسخهٔ تست» روی صفحهٔ ماژول هم (فقط در ساختِ --env test)
+    if (CFG && CFG.ENV === 'test') {
+        var _tb = function () {
+            if (!document.body || document.getElementById('apex-test-badge')) return;
+            var d = document.createElement('div');
+            d.id = 'apex-test-badge';
+            d.textContent = 'نسخهٔ تست';
+            d.style.cssText = 'position:fixed;z-index:2147483647;top:0;left:50%;transform:translateX(-50%);background:#dc2626;color:#fff;font:bold 11px/1.6 Tahoma,sans-serif;padding:1px 12px;border-radius:0 0 8px 8px;pointer-events:none;';
+            document.body.appendChild(d);
+        };
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _tb); else _tb();
+    }
     window.APEX_BRIDGE = {
         module: MOD, me: ME, modules: MODS, onUnified: ON_UNIFIED, native: NATIVE, P: P,
         role: effRole, deviceRole: deviceRole, cloudRole: cloudRole, can: can, roleFa: roleFa, ROLES: ROLES,
+        ALL_PERMS: ALL, ROLE_PERMS: PERMS, PERM_FA: PERM_FA, permsList: permsList, user: me, refreshMe: refreshMe, staffList: staffList,
+        userLogin: userLogin, loginEmail: loginEmail, loginLabel: loginLabel,
         setDeviceRole: function (to) { rset(P + 'role', JSON.stringify({ role: to, at: Date.now() })); applyRoleUI(); },
         applyRoleUI: applyRoleUI, hasAdminPass: hasAdminPass, verifyAdmin: verifyAdmin,
         session: session, rpc: rpc, wsId: wsId, audit: audit, modTitle: modTitle,

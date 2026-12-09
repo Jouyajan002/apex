@@ -1,0 +1,309 @@
+name: اپیکس تست — نسخهٔ اندرویدِ آزمایشی (APEX Test)
+
+# با ساختِ تگِ نسخه (مثلاً v2.1.0) — یا دستی. نامِ برنامه «APEX» و آیکن از لوگوی APEX.
+#   store → APEX-<نسخه>.apk       appId «com.hesabdar.app» — APKِ اصلی (کاربرانِ تازه + کاربرانِ قبلیِ استور)
+#   pump  → APEX-pump-<نسخه>.apk  appId «com.apexpump.station» — فقط کاربرانِ قبلیِ پمپ (همان کلیدِ امضا)
+# هر دو APK «APEXِ کامل» هستند. versionCode = 100000 + شمارهٔ اجرا تا همیشه از نسخه‌های قبلی
+# (که شمارهٔ اجرای مخزن‌های قدیمی بود) بزرگ‌تر باشد و اندروید آن را «بروزرسانی» بداند.
+# فقط دستی و فقط از شاخهٔ staging. خروجی «APEX Test» است: شناسهٔ جدا (com.hesabdar.app.test)،
+# کنارِ APEXِ اصلی نصب می‌شود، دادهٔ جدا دارد و بروزرسانی‌اش را از نشانیِ تست (/test/) می‌گیرد.
+# هیچ کاربرِ اصلی آن را نمی‌بیند (نامِ فایل با الگوی نسخهٔ اصلی جور نیست و انتشارش «پیش‌انتشار» است).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  VC_BASE: "100000"
+
+jobs:
+  android:
+    name: اندروید (APK) — ${{ matrix.flavor }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - flavor: store
+            app_id: com.hesabdar.app.test
+
+    steps:
+      - name: دریافت کد (staging)
+        uses: actions/checkout@v4
+        with:
+          ref: staging
+
+      - name: نصب Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: نصب Java (برای Gradle)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: آماده‌سازی Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+
+      - name: تعیینِ نسخه
+        id: ver
+        run: |
+          SHELL_V=$(node -e "process.stdout.write(require('./ota-versions.json').shell)")
+          REF="${GITHUB_REF##*/}"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VNAME="${REF#v}"
+            if [ "$VNAME" != "$SHELL_V" ]; then echo "::error::نسخهٔ تگ ($VNAME) با shell در ota-versions.json ($SHELL_V) یکی نیست."; exit 1; fi
+          else
+            VNAME="$SHELL_V"
+          fi
+          VCODE=$(( VC_BASE + GITHUB_RUN_NUMBER ))
+          echo "vname=$VNAME" >> "$GITHUB_OUTPUT"
+          echo "vcode=$VCODE" >> "$GITHUB_OUTPUT"
+          echo "نسخه: $VNAME (code $VCODE) | ${{ matrix.flavor }} | ${{ matrix.app_id }}"
+
+      - name: ساختِ www (اپیکس)
+        env:
+          APEX_OTA_PUBLIC_JWK: ${{ vars.APEX_OTA_PUBLIC_JWK }}
+        run: node tools/build-web.js --target native --flavor ${{ matrix.flavor }} --shell-version ${{ steps.ver.outputs.vname }} --env test --out www
+
+      - name: تنظیمِ ورودِ گوگلِ پمپ استیشن (کلاینتِ وب)
+        shell: bash
+        env:
+          WEB_ID: ${{ secrets.APEXPS_GOOGLE_WEB_CLIENT_ID }}
+          REDIRECT: ${{ secrets.APEXPS_OAUTH_REDIRECT_URL }}
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.event.repository.name }}
+        run: |
+          F="www/modules/pump/jouya-google-config.js"
+          if [ ! -f "$F" ]; then echo "::warning::$F پیدا نشد"; exit 0; fi
+          if [ -z "$REDIRECT" ]; then REDIRECT="https://$(echo "$OWNER" | tr '[:upper:]' '[:lower:]').github.io/$REPO/modules/pump/oauth-callback.html"; fi
+          node -e '
+            const fs=require("fs"), f=process.argv[1], id=process.env.WEB_ID||"", rd=process.env.REDIRECT||"";
+            let s=fs.readFileSync(f,"utf8");
+            if (id) s=s.replace(/var WEB_CLIENT_ID = \x27[^\x27]*\x27;/, "var WEB_CLIENT_ID = " + JSON.stringify(id).replace(/"/g,"\x27") + ";");
+            if (rd) s=s.replace(/var OAUTH_REDIRECT_URL = \x27[^\x27]*\x27;/, "var OAUTH_REDIRECT_URL = " + JSON.stringify(rd).replace(/"/g,"\x27") + ";");
+            fs.writeFileSync(f,s);
+          ' "$F"
+
+      - name: نصب Capacitor و افزونه‌ها
+        run: |
+          set -e
+          cat > package.json <<'JSON'
+          { "name": "apex-mobile", "version": "1.0.0", "private": true, "description": "APEX — بستهٔ موبایل (Capacitor)" }
+          JSON
+          npm install --no-audit --no-fund \
+            @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/browser@6 @capacitor/app@6 \
+            @capacitor/share@6 @capacitor/filesystem@6 @capacitor-community/file-opener@6 \
+            javascript-obfuscator@4
+
+      - name: پیکربندیِ Capacitor
+        run: |
+          set -e
+          cat > capacitor.config.json <<JSON
+          {
+            "appId": "${{ matrix.app_id }}",
+            "appName": "APEX Test",
+            "webDir": "www",
+            "android": { "allowMixedContent": true }
+          }
+          JSON
+          cat capacitor.config.json
+
+      - name: افزودنِ پلتفرمِ اندروید
+        run: npx cap add android
+
+      # افزونهٔ «نصبِ بروزرسانی» (از پمپ استیشن) — برای هر دو هویت؛ فقط package عوض می‌شود
+      - name: افزودنِ افزونهٔ نصبِ بروزرسانی
+        run: |
+          set -e
+          SRC="native/pump/android-native"
+          if [ ! -f "$SRC/ApexApkInstallerPlugin.java" ]; then echo "::warning::$SRC پیدا نشد؛ رد شد."; exit 0; fi
+          MA=$(find android/app/src/main/java -name MainActivity.java | head -1)
+          if [ -z "$MA" ]; then echo "::error::MainActivity.java پیدا نشد"; exit 1; fi
+          DIR=$(dirname "$MA")
+          for f in ApexApkInstallerPlugin.java MainActivity.java; do
+            sed "1s/^package .*;/package ${{ matrix.app_id }};/" "$SRC/$f" > "$DIR/$f"
+          done
+          head -1 "$DIR/MainActivity.java"; grep -n "registerPlugin" "$DIR/MainActivity.java"
+
+      - name: ثبتِ لینکِ بازگشتِ ورودِ گوگل (apexps://oauth)
+        run: |
+          set -e
+          MF="android/app/src/main/AndroidManifest.xml"
+          if ! grep -q 'android:scheme="apexps"' "$MF"; then
+            node -e '
+              const fs=require("fs"), f=process.argv[1]; let s=fs.readFileSync(f,"utf8");
+              const filt="\n            <intent-filter>\n                <action android:name=\"android.intent.action.VIEW\" />\n                <category android:name=\"android.intent.category.DEFAULT\" />\n                <category android:name=\"android.intent.category.BROWSABLE\" />\n                <data android:scheme=\"apexps\" android:host=\"oauth\" />\n            </intent-filter>\n";
+              const i=s.indexOf("</activity>"); if(i<0){console.error("activity پیدا نشد");process.exit(1);}
+              s=s.slice(0,i)+filt+"        "+s.slice(i); fs.writeFileSync(f,s);
+            ' "$MF"
+          fi
+          grep -n 'apexps' "$MF"
+
+      - name: فعال‌سازیِ ماندگاریِ داده (Auto Backup) و اجازهٔ نصب
+        run: |
+          set -e
+          MF="android/app/src/main/AndroidManifest.xml"
+          XMLDIR="android/app/src/main/res/xml"
+          mkdir -p "$XMLDIR"
+          printf '%s\n' '<?xml version="1.0" encoding="utf-8"?>' '<full-backup-content>' \
+            '    <include domain="sharedpref" path="." />' '    <include domain="database" path="." />' '    <include domain="file" path="." />' \
+            '</full-backup-content>' > "$XMLDIR/jouya_backup_rules.xml"
+          printf '%s\n' '<?xml version="1.0" encoding="utf-8"?>' '<data-extraction-rules>' \
+            '    <cloud-backup>' '        <include domain="sharedpref" path="." />' '        <include domain="database" path="." />' '        <include domain="file" path="." />' '    </cloud-backup>' \
+            '    <device-transfer>' '        <include domain="sharedpref" path="." />' '        <include domain="database" path="." />' '        <include domain="file" path="." />' '    </device-transfer>' \
+            '</data-extraction-rules>' > "$XMLDIR/jouya_data_extraction_rules.xml"
+          if grep -q 'android:allowBackup' "$MF"; then
+            sed -i 's/android:allowBackup="[^"]*"/android:allowBackup="true"/' "$MF"
+          else
+            sed -i 's/<application /<application android:allowBackup="true" /' "$MF"
+          fi
+          grep -q 'android:fullBackupContent' "$MF" || sed -i 's/<application /<application android:fullBackupContent="@xml\/jouya_backup_rules" /' "$MF"
+          grep -q 'android:dataExtractionRules' "$MF" || sed -i 's/<application /<application android:dataExtractionRules="@xml\/jouya_data_extraction_rules" /' "$MF"
+          if ! grep -q 'REQUEST_INSTALL_PACKAGES' "$MF"; then
+            sed -i 's|<application |<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\n    <application |' "$MF"
+          fi
+          grep -n '<application\|uses-permission' "$MF" || true
+
+      # آیکن و صفحهٔ آغاز از لوگوی APEX (branding/apex-logo.png) — برای هر دو هویت یکی
+      - name: تولیدِ آیکن‌های اندروید از لوگوی APEX
+        run: |
+          set -e
+          python3 -m pip install --quiet pillow
+          python3 tools/make-icons.py
+          SRC="branding/generated/android"
+          mkdir -p assets
+          cp "$SRC/icon-only.png"       assets/icon-only.png
+          cp "$SRC/icon-only.png"       assets/icon.png
+          cp "$SRC/icon-only.png"       assets/logo.png
+          cp "$SRC/icon-foreground.png" assets/icon-foreground.png
+          cp "$SRC/icon-background.png" assets/icon-background.png
+          cp "$SRC/splash.png"          assets/splash.png
+          cp "$SRC/splash-dark.png"     assets/splash-dark.png
+          npx @capacitor/assets@3 generate --android || { echo "::error::تولیدِ آیکنِ APEX ناموفق بود"; exit 1; }
+
+      - name: محافظت از سورسِ ماژول‌ها (obfuscate + رمزنگاری)
+        run: |
+          set -e
+          for d in www/modules/*/; do echo "— $d —"; node tools/obfuscate.js "$d"; node tools/pack-encrypt.js "$d"; done
+
+      - name: همگام‌سازیِ فایل‌های وب
+        run: npx cap sync android
+
+      - name: تنظیمِ مسیرهای FileProvider
+        run: |
+          set -e
+          FP="android/app/src/main/res/xml/file_paths.xml"
+          mkdir -p "$(dirname "$FP")"
+          printf '%s\n' '<?xml version="1.0" encoding="utf-8"?>' '<paths xmlns:android="http://schemas.android.com/apk/res/android">' \
+            '    <files-path          name="files"           path="." />' '    <cache-path          name="cache"           path="." />' \
+            '    <external-path       name="external"        path="." />' '    <external-files-path name="external_files"  path="." />' \
+            '    <external-cache-path name="external_cache"  path="." />' '</paths>' > "$FP"
+          cat "$FP"
+
+      - name: بررسیِ افزونه‌های Capacitor
+        run: |
+          set -e
+          SETTINGS="android/capacitor.settings.gradle"
+          [ -f "$SETTINGS" ] || { echo "::error::$SETTINGS پیدا نشد"; exit 1; }
+          MISSING=""
+          grep -q "capacitor-share" "$SETTINGS"      || MISSING="$MISSING @capacitor/share"
+          grep -q "capacitor-filesystem" "$SETTINGS" || MISSING="$MISSING @capacitor/filesystem"
+          grep -q "capacitor-app" "$SETTINGS"        || MISSING="$MISSING @capacitor/app"
+          grep -q "file-opener" "$SETTINGS"          || MISSING="$MISSING @capacitor-community/file-opener"
+          if [ -n "$MISSING" ]; then echo "::error::افزونه‌های ثبت‌نشده:$MISSING"; exit 1; fi
+          echo "✓ افزونه‌ها درست ثبت شده‌اند."
+
+      - name: تزریقِ شمارهٔ نسخه
+        run: |
+          set -e
+          GRADLE="android/app/build.gradle"
+          sed -i "s/versionCode .*/versionCode ${{ steps.ver.outputs.vcode }}/" "$GRADLE"
+          sed -i "s/versionName .*/versionName \"${{ steps.ver.outputs.vname }}\"/" "$GRADLE"
+          grep -E "versionCode|versionName" "$GRADLE"
+
+      # امضای ثابت. پمپ استیشن «باید» همان کلیدِ قبلی (سیکرت‌های APEXPS_*) را داشته باشد تا روی
+      # نسخهٔ قبلی نصب شود. برای استور، اگر APEX_ANDROID_* تعریف نشده باشد همان کلید به‌کار می‌رود.
+      - name: امضای ثابتِ APK
+        shell: bash
+        env:
+          A_B64: ${{ secrets.APEX_ANDROID_KEYSTORE_B64 }}
+          A_PASS: ${{ secrets.APEX_ANDROID_KEYSTORE_PASSWORD }}
+          A_ALIAS: ${{ secrets.APEX_ANDROID_KEY_ALIAS }}
+          A_KPASS: ${{ secrets.APEX_ANDROID_KEY_PASSWORD }}
+          P_B64: ${{ secrets.APEXPS_ANDROID_KEYSTORE_B64 }}
+          P_PASS: ${{ secrets.APEXPS_ANDROID_KEYSTORE_PASSWORD }}
+          P_ALIAS: ${{ secrets.APEXPS_ANDROID_KEY_ALIAS }}
+          P_KPASS: ${{ secrets.APEXPS_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -e
+          if [ "${{ matrix.flavor }}" = "store" ] && [ -n "$A_B64" ]; then
+            KS_B64="$A_B64"; KS_PASS="$A_PASS"; KS_ALIAS="$A_ALIAS"; KEY_PASS="$A_KPASS"
+          else
+            KS_B64="$P_B64"; KS_PASS="$P_PASS"; KS_ALIAS="$P_ALIAS"; KEY_PASS="$P_KPASS"
+          fi
+          if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ] || [ -z "$KS_ALIAS" ]; then
+            echo "::error::سیکرت‌های امضای ثابت تعریف نشده‌اند (APEXPS_ANDROID_KEYSTORE_B64/PASSWORD/KEY_ALIAS). بدونِ آن‌ها APK روی نسخهٔ قبلی نصب نمی‌شود."
+            exit 1
+          fi
+          echo "$KS_B64" | tr -d ' \r\n' | base64 -d > android/app/apex-signing.keystore
+          [ -n "$KEY_PASS" ] || KEY_PASS="$KS_PASS"
+          {
+            echo ""
+            echo "android {"
+            echo "    signingConfigs {"
+            echo "        debug {"
+            echo "            storeFile file('apex-signing.keystore')"
+            echo "            storePassword System.getenv('APEX_KS_PASS')"
+            echo "            keyAlias System.getenv('APEX_KS_ALIAS')"
+            echo "            keyPassword System.getenv('APEX_KEY_PASS')"
+            echo "        }"
+            echo "    }"
+            echo "}"
+          } >> android/app/build.gradle
+          { echo "APEX_KS_PASS=$KS_PASS"; echo "APEX_KS_ALIAS=$KS_ALIAS"; echo "APEX_KEY_PASS=$KEY_PASS"; } >> "$GITHUB_ENV"
+          echo "امضای ثابت تنظیم شد."
+
+      - name: ساختِ APK
+        run: |
+          set -e
+          cd android
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: بررسیِ امضای APK
+        run: |
+          AS=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | tail -1)
+          [ -n "$AS" ] && "$AS" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | grep -i "SHA-256" || true
+
+      - name: نام‌گذاریِ خروجی
+        id: out
+        run: |
+          set -e
+          DST="APEX-Test-${{ steps.ver.outputs.vname }}-t${{ github.run_number }}.apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$DST"
+          echo "apk=$DST" >> "$GITHUB_OUTPUT"
+          ls -la "$DST"
+
+      - name: بارگذاریِ APK (آرتیفکت)
+        uses: actions/upload-artifact@v4
+        with:
+          name: apex-test-android-apk
+          if-no-files-found: error
+          path: ${{ steps.out.outputs.apk }}
+
+      - name: انتشار در «پیش‌انتشارِ تست»
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apex-test-build
+          name: APEX Test (نسخهٔ آزمایشی — فقط برای تست)
+          prerelease: true
+          make_latest: false
+          target_commitish: staging
+          files: ${{ steps.out.outputs.apk }}
+          fail_on_unmatched_files: false

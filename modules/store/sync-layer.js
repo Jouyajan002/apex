@@ -644,6 +644,11 @@
     //  PUSH — تشخیصِ تغییر با diff نسبت به snapshot، سپس آپلود
     // ===========================================================================
     var _applyingRemote = false;   // هنگام اعمالِ دادهٔ دریافتی true است تا حلقه نشود
+    // (APEX 2.1.3) «اول دریافت، بعد ارسال»: دستگاهی که مدتی آفلاین/بسته بوده، تا وقتی یک‌بار
+    // تغییراتِ ابر را نگرفته، چیزی نمی‌فرستد. بدونِ این، نسخه‌های قدیمیِ اجناسِ آن دستگاه (که
+    // هنگامِ باز شدنِ برنامه بازنویسی می‌شوند) جای نسخه‌های تازهٔ دستگاه‌های دیگر را می‌گرفتند.
+    // هیچ داده‌ای از دست نمی‌رود: تغییراتِ محلی بلافاصله پس از نخستین دریافت فرستاده می‌شوند.
+    var _pulledOnce = false;
     // snapshot به‌ازای هر جدول با «idِ محلیِ رکورد» کلید می‌خورد و record_idِ پایدارِ ابری را
     // نگه می‌دارد؛ پس رکوردی که دستگاهِ دیگر ساخته، هنگامِ ویرایش روی این دستگاه به همان
     // record_idِ اصلی push می‌شود (نه پیشوندِ این دستگاه) → نه حلقه، نه تکرار.
@@ -951,6 +956,7 @@
         if (isLocalOnly()) return Promise.resolve();     // حالتِ «فقط محلی»: هیچ چیز به ابر نمی‌رود
         if (_wipeInProgress) return Promise.resolve();   // در حینِ Local-Only Wipe هیچ push/tombstone نساز
         if (!online || !workspaceId || _applyingRemote) return Promise.resolve();
+        if (!_pulledOnce) return Promise.resolve();      // (APEX 2.1.3) اول دریافت، بعد ارسال
         // بدونِ نشستِ معتبر push نکن: در گذارِ احراز هویت (قبل از ورود/بعد از انقضا) push با anon
         // به RLS می‌خورد (401/42501). داده محلی می‌ماند و پس از ورود/‌bootstrap push می‌شود.
         if (!Sb.hasLiveAuth()) return Promise.resolve();
@@ -1079,6 +1085,8 @@
                 }).catch(function () { /* یک جدول خطا داد؛ cursorِ آن جلو نمی‌رود */ });
             })).then(function () {
                 var applied = applyIncoming(incoming);
+                // (APEX 2.1.3) نخستین دریافتِ این نشست انجام شد → ارسالِ تغییراتِ محلی آزاد است
+                if (!_pulledOnce) { _pulledOnce = true; setTimeout(function () { try { pushNow(); } catch (e) {} }, 0); }
                 // cursor فقط برای جدول‌هایی جلو می‌رود که واقعاً و بدونِ خطا واکشی شدند.
                 var moved = false;
                 Object.keys(maxU).forEach(function (t) {
@@ -1346,7 +1354,7 @@
 
     if (typeof window !== 'undefined' && window.addEventListener) {
         window.addEventListener('online',  function () { online = true;  log('آنلاین شد — سینک از سر گرفته می‌شود'); if (!rtHealthy()) connectRealtime(); pushNow(); pullNow(); scheduleNextPoll(); });
-        window.addEventListener('offline', function () { online = false; log('آفلاین شد — تغییرات محلی صف می‌شوند'); });
+        window.addEventListener('offline', function () { online = false; _pulledOnce = false; log('آفلاین شد — تغییرات محلی صف می‌شوند'); });
     }
 
     // شنوندهٔ رویدادِ موجودِ برنامه: هر تغییرِ محلی → push (مگر در حالِ اعمالِ دادهٔ دریافتی)

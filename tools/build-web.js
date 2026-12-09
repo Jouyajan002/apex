@@ -68,10 +68,26 @@ setVal('FLAVOR', JSON.stringify(flavor).replace(/"/g, "'"));
 setVal('SHELL_VERSION', JSON.stringify(shell).replace(/"/g, "'"));
 setVal('BUILD_CODE', String(target === 'web' ? 0 : buildCode));
 setVal('OTA_PUBLIC_KEY_JWK', jwk ? JSON.stringify(jwk) : 'null');
+// ── محیطِ تست (--env test): نشانی، نام و دادهٔ جدا؛ نسخهٔ اصلی هیچ‌وقت از این مسیر ساخته نمی‌شود ──
+var envName = String(a.env || 'prod');
+if (envName === 'test') {
+    var testBase = String(a['test-base'] || 'https://jouyajan002.github.io/apex/test/');
+    setVal('ENV', "'test'");
+    setVal('STORAGE_NS', "'apxtest~'");
+    setVal('WEB_BASE', JSON.stringify(testBase).replace(/"/g, "'"));
+    setVal('APP_NAME', "'APEX Test'");
+    cfg = cfg.replace(/\n(\s*)RELEASE_ASSETS:[^\n]*/, "\n$1RELEASE_ASSETS: { store: '^apex-test[_-][0-9]', pump: '^apex-test[_-][0-9]' }");
+    // نشانهٔ دیداری روی همهٔ صفحه‌ها تا هیچ‌وقت با نسخهٔ اصلی اشتباه گرفته نشود
+    var ix = path.join(out, 'index.html'), ih = fs.readFileSync(ix, 'utf8');
+    ih = ih.replace('<title>APEX</title>', '<title>APEX Test</title>')
+           .replace('<body>', '<body>\n    <div id="apex-test-badge" style="position:fixed;z-index:2147483647;top:0;left:50%;transform:translateX(-50%);background:#dc2626;color:#fff;font:bold 11px/1.6 Tahoma,sans-serif;padding:1px 12px;border-radius:0 0 8px 8px;pointer-events:none;">نسخهٔ تست</div>');
+    fs.writeFileSync(ix, ih);
+}
 fs.writeFileSync(cfgPath, cfg);
 try { new Function(cfg); } catch (e) { console.error('::error::apex/config.js پس از تزریق نامعتبر شد: ' + e.message); process.exit(1); }
 
 console.log('[apex] ساخته شد → ' + out);
+console.log('       محیط: ' + envName);
 console.log('       هدف: ' + target + ' | هویتِ نصب: ' + flavor + ' | نسخه: ' + shell + ' (BUILD_CODE ' + (target === 'web' ? 0 : buildCode) + ')');
 console.log('       ماژول‌ها: ' + Object.keys(counts).map(function (k) { return k + '=' + counts[k] + ' فایل'; }).join('، '));
 console.log('       کلیدِ عمومیِ بروزرسانیِ مستقیم: ' + (jwk ? 'دارد' : '— ندارد (بروزرسانیِ مستقیم غیرفعال)'));

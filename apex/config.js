@@ -50,6 +50,8 @@ window.APEX_CONFIG = {
 
     // ══════════ ساخت و بروزرسانی (ابزارِ بیلد پر می‌کند) ══════════
     FLAVOR: 'web',            // web | store | pump   (store/pump = هویتِ نصبِ قبلیِ همان برنامه روی دستگاه)
+    ENV: 'prod',              // prod | test  (محیطِ تست: نشانی و اپِ جدا؛ tools/build-web.js --env test)
+    STORAGE_NS: '',           // فقط در محیطِ تست: پیشوندِ همهٔ داده‌های دستگاه تا هرگز با نسخهٔ اصلی قاطی نشود
     SHELL_VERSION: '2.1.0',
     BUILD_CODE: 0,            // شمارهٔ بیلدِ نصبی؛ بسته‌های OTA فقط اگر بزرگ‌تر باشند اجرا می‌شوند
     WEB_BASE: 'https://jouyajan002.github.io/apex/',

@@ -11104,6 +11104,15 @@ body.dark-mode .apex-fx-op { background: #334155; color: #e2e8f0; }
 .fx-cards-container .sales-card .apex-fx-amts { display: inline-flex; gap: 18px; direction: rtl; font-weight: 700; }
 .fx-cards-container .sales-card .apex-fx-amts > span { direction: ltr; unicode-bidi: isolate; }
 .fx-cards-container .sales-card-meta-item b { margin-left: 4px; }
+/* (APEX 2.1.3) موبایل/اندروید: لیستِ تبادلات مثلِ بقیهٔ لیست‌ها با اسکرولِ صفحه و فضای پایین —
+   نه جعبهٔ اسکرولِ داخلی با ارتفاعِ 100vh که آخرین کارت را زیرِ نوارِ پایین می‌برد */
+@media (max-width: 768px) {
+    #fx-list .table-container.fx-cards-container {
+        height: auto !important; max-height: none !important; min-height: 0 !important;
+        overflow: visible !important; overflow-x: visible !important; overflow-y: visible !important;
+        padding: 2px 2px 130px 2px !important;
+    }
+}
 .fx-pnl-gain { color: #059669 !important; }
 .fx-pnl-loss { color: #dc2626 !important; }
 body.dark-mode .apex-fx-sidelbl,

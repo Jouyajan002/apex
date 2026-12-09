@@ -2,10 +2,12 @@
  *  APEX — پروفایلِ هدرِ داشبورد (بخشِ مشترکِ همهٔ ماژول‌ها)
  * ---------------------------------------------------------------------------
  *  به پنجرهٔ «پروفایلِ کاربر» (دکمهٔ هدرِ داشبورد) این‌ها افزوده می‌شود:
- *    ‑ نقشِ فعلی + «تغییرِ نقش» (فقط با رمزِ مدیر = همان رمزی که برنامه را باز می‌کند)
+ *    ‑ کاربرِ واردشده (نام + نقش) و «ورودِ کاربر»: هر کاربرِ این کسب‌وکار (مالک یا کارمندی که
+ *      مالک در فورمِ کارمند برایش نام کاربری ساخته) با نام کاربری و رمزِ خودش و نقشِ خودش وارد
+ *      می‌شود. جابه‌جاییِ کاربر هیچ داده‌ای پاک نمی‌کند.
  *    ‑ «کسب‌وکارهای من»: جابه‌جایی میانِ کسب‌وکارهای همین حساب (هر کدام دادهٔ جدا دارد)
- *    ‑ افزودنِ کسب‌وکارِ دیگر با همین ایمیل (با کدِ فعال‌سازی)
- *    ‑ اعضا و دسترسی‌ها (فقط مالک) · تعویضِ حساب (ورود با ایمیلِ دیگر)
+ *  (APEX 2.1.3: «تعویضِ حساب»، «افزودنِ کسب‌وکار» و «اعضا و دسترسی‌ها» از این‌جا برداشته شد؛
+ *   کاربران و صلاحیت‌ها از فورمِ کارمند تعیین می‌شوند.)
  *  هیچ تابع یا دادهٔ ماژول تغییر نمی‌کند؛ پنجرهٔ خودِ ماژول ساخته می‌شود و این بخش زیرِ آن می‌آید.
  * ═══════════════════════════════════════════════════════════════════════════ */
 (function () {
@@ -213,6 +215,48 @@
         });
     }
 
+    // ─────────── ورودِ کاربر (مالک یا کارمند) ───────────
+    function openUserLogin() {
+        var cur = B.user ? B.user() : { role: B.role() };
+        var d = B.dialog('<h3>ورودِ کاربر</h3>' +
+            '<p class="apx-muted">هر کاربر با نام کاربری و رمزِ خودش و با صلاحیت‌هایی که مالک تعیین کرده وارد می‌شود. ' +
+            'داده‌های این دستگاه پاک نمی‌شود؛ برای ورود اینترنت لازم است.</p>' +
+            '<div id="apx-ul-list" class="apx-pp-biz" style="margin:6px 0 10px"><span class="apx-muted">در حال بارگذاری…</span></div>' +
+            '<input class="apx-in" id="apx-ul-login" type="text" dir="ltr" autocomplete="username" placeholder="نام کاربری (یا ایمیلِ مالک)">' +
+            '<input class="apx-in" id="apx-ul-pw" type="password" autocomplete="current-password" placeholder="رمز عبور">' +
+            '<div class="apx-err" id="apx-ul-err"></div>' +
+            '<div class="apx-row"><button class="apx-btn pri" id="apx-ul-ok">ورود</button><button class="apx-btn" id="apx-ul-x">انصراف</button></div>');
+        var inp = d.$('#apx-ul-login'), pw = d.$('#apx-ul-pw'), err = d.$('#apx-ul-err');
+        d.$('#apx-ul-x').onclick = d.close;
+        B.staffList().then(function (users) {
+            var el = d.$('#apx-ul-list'); if (!el) return;
+            users = (users || []).filter(function (u) { return u && u.active !== false; });
+            if (!users.length) { el.innerHTML = '<span class="apx-muted">هنوز کاربری ساخته نشده است. مالک در فورمِ کارمند (کتگوریِ کارمند) نام کاربری و رمز تعیین می‌کند.</span>'; return; }
+            el.innerHTML = users.map(function (u) {
+                var lg = u.is_owner ? (u.login || '') : (u.login || '');
+                var on = cur && cur.userId && u.user_id === cur.userId;
+                return '<button type="button" class="apx-pp-b' + (on ? ' cur' : '') + '" data-login="' + esc(lg) + '">' +
+                    '<i class="fas ' + (u.is_owner ? 'fa-crown' : 'fa-user') + '"></i><span>' + esc(u.name || lg) +
+                    ' <span style="opacity:.65" dir="ltr">' + esc(lg) + '</span></span><small>' + esc(B.roleFa(u.role)) + (on ? ' · فعلی' : '') + '</small></button>';
+            }).join('');
+        });
+        d.el.addEventListener('click', function (ev) {
+            var b = ev.target.closest && ev.target.closest('[data-login]'); if (!b) return;
+            inp.value = b.getAttribute('data-login') || ''; pw.value = ''; try { pw.focus(); } catch (e) {}
+        });
+        var ok = function () {
+            err.textContent = 'در حال بررسی…'; d.$('#apx-ul-ok').disabled = true;
+            B.userLogin(inp.value, pw.value).then(function (w) {
+                err.textContent = '';
+                B.toast('واردشده: ' + esc(w.display_name || inp.value) + ' — ' + esc(B.roleFa(w.role)));
+                setTimeout(function () { location.reload(); }, 400);
+            }).catch(function (e) { d.$('#apx-ul-ok').disabled = false; err.textContent = (e && e.message) || 'ناموفق'; });
+        };
+        d.$('#apx-ul-ok').onclick = ok;
+        pw.addEventListener('keydown', function (e) { if (e.key === 'Enter') ok(); });
+        setTimeout(function () { try { inp.focus(); } catch (e) {} }, 50);
+    }
+
     // ─────────── بخشِ اپیکس در پنجرهٔ پروفایل ───────────
     function bizHtml() {
         return cachedBiz().map(function (x) {
@@ -224,17 +268,14 @@
         }).join('');
     }
     function section() {
-        var r = B.role();
+        var u = B.user ? B.user() : { role: B.role(), name: '', login: '' };
+        var who = u.name || (u.role === 'owner' ? '' : u.login) || '';
         return '<div class="apx-pp" id="apx-pp">' +
-            '<div class="apx-pp-row"><span>نقش: <b>' + esc(B.roleFa(r)) + '</b></span>' +
-            '<button type="button" class="apx-pp-l" data-a="role"><i class="fas fa-user-shield"></i> تغییرِ نقش</button></div>' +
-            (email() ? '<div class="apx-pp-row" style="opacity:.8"><span dir="ltr" style="font-size:12px">' + esc(email()) + '</span></div>' : '') +
+            '<div class="apx-pp-row"><span>' + (who ? esc(who) + ' — ' : '') + 'نقش: <b>' + esc(B.roleFa(u.role)) + '</b></span>' +
+            '<button type="button" class="apx-pp-l pri" data-a="login"><i class="fas fa-right-to-bracket"></i> ورودِ کاربر</button></div>' +
+            ((u.login || email()) ? '<div class="apx-pp-row" style="opacity:.8"><span dir="ltr" style="font-size:12px">' + esc(B.loginLabel ? B.loginLabel(email()) : email()) + '</span></div>' : '') +
             '<div class="apx-pp-cap">کسب‌وکارهای من</div><div class="apx-pp-biz" id="apx-pp-biz">' + bizHtml() + '</div>' +
-            '<div class="apx-pp-act">' +
-            '<button type="button" class="apx-pp-l" data-a="add"><i class="fas fa-plus"></i> افزودنِ کسب‌وکار</button>' +
-            (B.can('roles.manage') ? '<button type="button" class="apx-pp-l" data-a="members"><i class="fas fa-users-gear"></i> اعضا و دسترسی‌ها</button>' : '') +
-            '<button type="button" class="apx-pp-l" data-a="account"><i class="fas fa-right-left"></i> تعویضِ حساب</button>' +
-            '</div></div>';
+            '</div>';
     }
     function decorate() {
         var pop = document.getElementById('nd-profile-pop');
@@ -247,7 +288,8 @@
             var a = b.getAttribute('data-a'), biz = b.getAttribute('data-biz');
             try { window.ndCloseProfile && window.ndCloseProfile(); } catch (e) {}
             if (biz) return switchTo(biz);
-            if (a === 'role') openRoles();
+            if (a === 'login') openUserLogin();
+            else if (a === 'role') openRoles();
             else if (a === 'members') openMembers();
             else if (a === 'add') addBusiness();
             else if (a === 'account') { try { window.AuthUI && window.AuthUI.handleLogout ? window.AuthUI.handleLogout() : B.backToApex('login'); } catch (e) {} }
@@ -265,5 +307,5 @@
     }
     var n = 0, t = setInterval(function () { if (hook() || ++n > 80) clearInterval(t); }, 400);
 
-    window.APEX_PROFILE = { openRoles: openRoles, openMembers: openMembers, switchTo: switchTo, addBusiness: addBusiness };
+    window.APEX_PROFILE = { openRoles: openRoles, openMembers: openMembers, switchTo: switchTo, addBusiness: addBusiness, openUserLogin: openUserLogin };
 })();

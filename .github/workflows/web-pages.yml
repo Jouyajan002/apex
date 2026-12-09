@@ -1,6 +1,11 @@
 name: اپیکس — انتشارِ وب و بروزرسانیِ مستقیم (GitHub Pages)
 
-# با هر push به main:
+# با هر push به main (نسخهٔ اصلی) یا staging (نسخهٔ تست):
+#   نسخهٔ اصلی همیشه و فقط از شاخهٔ main ساخته می‌شود (ریشهٔ سایت و بسته‌های بروزرسانیِ کاربران).
+#   نسخهٔ تست از شاخهٔ staging در /test/ ساخته می‌شود؛ دادهٔ جدا، نشانیِ جدا و بسته‌های بروزرسانیِ
+#   جدا دارد و به هیچ کاربرِ اصلی نمی‌رسد. تا تأییدِ صاحبِ برنامه، تغییرات فقط در staging می‌مانند.
+#
+# نسخهٔ اصلی:
 #   ۱) نسخهٔ وبِ اپیکس (لانچر + همهٔ ماژول‌ها) ساخته، محافظت و منتشر می‌شود (کاربرانِ وب فوراً تازه می‌شوند).
 #   ۲) بسته‌های امضاشدهٔ «بروزرسانیِ مستقیم» برای نسخه‌های نصبی (ویندوز/اندروید) ساخته می‌شود —
 #      فقط برای بخشی که نسخه‌اش در ota-versions.json از نسخهٔ نصبی (shell) بالاتر است.
@@ -8,7 +13,7 @@ name: اپیکس — انتشارِ وب و بروزرسانیِ مستقیم (G
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ main, staging ]
 
 permissions:
   contents: read
@@ -30,8 +35,18 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: دریافت کد
+      - name: دریافت کد (نسخهٔ اصلی = main)
         uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: دریافت کد (نسخهٔ تست = staging)
+        id: stg
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          ref: staging
+          path: stg
 
       - name: راه‌اندازیِ Node
         uses: actions/setup-node@v4
@@ -92,6 +107,26 @@ jobs:
         env:
           APEX_OTA_PRIVATE_JWK: ${{ secrets.APEX_OTA_PRIVATE_JWK }}
         run: node tools/make-bundles.js --built dist --out dist/bundles --prev prev-manifest.json
+
+      # ───────────── نسخهٔ تست (/test/) — فقط از شاخهٔ staging ─────────────
+      - name: ساختِ نسخهٔ تست
+        id: stgbuild
+        if: steps.stg.outcome == 'success'
+        continue-on-error: true
+        env:
+          APEX_OTA_PUBLIC_JWK: ${{ vars.APEX_OTA_PUBLIC_JWK }}
+        run: |
+          set -e
+          rm -rf dist/test
+          (cd stg && python3 tools/make-icons.py >/dev/null && node tools/build-web.js --target web --env test --out ../dist/test)
+          for d in dist/test/modules/*/; do echo "— $d —"; node stg/tools/obfuscate.js "$d"; node stg/tools/pack-encrypt.js "$d"; done
+
+      - name: بسته‌های بروزرسانیِ نسخهٔ تست
+        if: steps.stg.outcome == 'success' && steps.stgbuild.outcome == 'success'
+        continue-on-error: true
+        env:
+          APEX_OTA_PRIVATE_JWK: ${{ secrets.APEX_OTA_PRIVATE_JWK }}
+        run: (cd stg && node tools/make-bundles.js --built ../dist/test --out ../dist/test/bundles)
 
       - name: فایل‌های جانبی
         run: |

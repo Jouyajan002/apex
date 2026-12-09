@@ -116,7 +116,9 @@
 
         return S.signIn(email, password)
             .then(function (r) { return { ok: true, workspaceId: r.workspaceId, user: r.user }; })
-            .catch(function () {
+            .catch(function (e0) {
+                // کارمند (نام کاربری) را فقط مالک می‌سازد؛ ثبت‌نامِ خودکار ندارد.
+                if (/@apex-staff\.example\.com$/.test(email)) return { ok: false, reason: 'auth-failed', error: e0 };
                 // شاید کاربر هنوز در ابر نیست → ثبت‌نام، سپس ورود
                 return S.signUp(email, password)
                     .then(function () { return S.signIn(email, password); })
@@ -198,9 +200,12 @@
             // داده‌ی محلی را نمی‌بازد و push/تعویضِ workspace رخ نمی‌دهد.
             var prev = prevLocalEmail();
             var isSwitch = !!(prev && prev !== email);
+            var prevWs = (linked() || {}).workspaceId || null;   // APEX 2.1.3: کارمند و مالک در یک workspace
             return S.signIn(email, password).then(function (r) {
                 var ws = r && r.workspaceId;
                 if (!ws) return { ok: false, reason: 'invalid-credentials' };
+                // کاربرِ دیگرِ همان کسب‌وکار (کارمند/مالک) → داده یکی است؛ چیزی پاک نشود.
+                if (isSwitch && prevWs && prevWs === ws) isSwitch = false;
                 // ✅ ورود موفق شد و workspaceِ کاربرِ جدید مشخص است → حالا (و فقط حالا) اگر کاربرِ
                 //    متفاوتی است، داده‌ی محلیِ کاربرِ قبلی را پاک کن (نشستِ جدید حفظ می‌شود).
                 if (isSwitch) resetPrevUserKeepSession();

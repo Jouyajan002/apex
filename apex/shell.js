@@ -146,7 +146,7 @@
             document.getElementById('apex-guest').onclick = guest;
         } else {
             v.innerHTML =
-                field('l-email', 'ایمیل', 'email', 'example@gmail.com', true, ' dir="ltr" autocomplete="email"') +
+                field('l-email', 'ایمیل یا نام کاربری', 'text', 'example@gmail.com', true, ' dir="ltr" autocomplete="username" autocapitalize="off" spellcheck="false"') +
                 field('l-pw', 'رمز عبور', 'password', '', true, ' autocomplete="current-password"') +
                 '<div id="apex-note" class="apex-note2"></div>' +
                 '<button type="button" id="apex-submit" class="apex-btn pri wide">ورود</button>' +
@@ -205,7 +205,9 @@
     function login() {
         err('l-email', ''); err('l-pw', ''); note('');
         var email = val('l-email').toLowerCase(), pw = document.getElementById('l-pw').value || '';
-        if (!email) { err('l-email', 'ایمیل را بنویسید.'); return; }
+        if (!email) { err('l-email', 'ایمیل یا نام کاربری را بنویسید.'); return; }
+        // نامِ کاربریِ کارمند (بی‌@) → ایمیلِ داخلیِ همان کارمند
+        if (email.indexOf('@') === -1) email = email + '@apex-staff.example.com';
         if (!pw) { err('l-pw', 'رمز را بنویسید.'); return; }
         var h = { mode: 'login', email: email, password: pw };
         var local = function () {
