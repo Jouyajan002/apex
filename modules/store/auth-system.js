@@ -1128,10 +1128,13 @@
             try {
                 if (window.db && typeof window.db.getSettings === 'function') {
                     const s = window.db.getSettings() || {};
-                    s.storeName = account.storeName; s.storeOwner = account.fullName;
-                    s.storePhone = account.phone; s.storeAddress = account.address;
-                    s.storeEmail = account.email;
-                    if (account.logo) s.storeLogo = account.logo;
+                    // (APEX 2.1.3) اطلاعاتِ فروشگاه از ابر آمده است؛ فقط جاهای خالی پر شود —
+                    // هرگز با ایمیلِ ورود (مثلاً کارمند) یا مقدارِ خالی بازنویسی نشود.
+                    var _fill = function (k, v) { if (v && (s[k] == null || s[k] === '')) s[k] = v; };
+                    _fill('storeName', account.storeName); _fill('storeOwner', account.fullName);
+                    _fill('storePhone', account.phone); _fill('storeAddress', account.address);
+                    _fill('storeEmail', /@apex-staff\.example\.com$/i.test(account.email || '') ? '' : account.email);
+                    _fill('storeLogo', account.logo);
                     window.db.saveSettings(s);
                 }
             } catch (e) {}

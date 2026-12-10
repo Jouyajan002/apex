@@ -53,9 +53,68 @@
         'settings', 'jouya-reference-rates', 'jouya-asset-kinds',
         'customProductCategories', 'customProductSubCategories', 'customProductUnits',
         'customPersonCategories', 'customExpenseCategories',
-        'customExpenseCategoriesRemoved', 'customProductFields'
+        'customExpenseCategoriesRemoved', 'customProductFields',
+        'apex-store-logo'
     ];
     var STORE_SETTINGS_TABLE = 'store_settings';
+
+    // ── (APEX 2.1.3) لوگوی فروشگاه میانِ دستگاه‌ها ──────────────────────────────
+    //  لوگو داخلِ 'settings' است و عمداً از آن رکورد حذف می‌شود (حجیم). حالا یک نسخهٔ سبک
+    //  (حداکثر ~۲۵۰KB؛ اگر بزرگ‌تر بود کوچک می‌شود) در کلیدِ جدای apex-store-logo سینک
+    //  می‌شود تا روی دستگاهِ دیگر هم همان لوگو بیاید. کلیدِ «منبع» فقط محلی است.
+    var LOGO_KEY = 'apex-store-logo', LOGO_SRC_KEY = 'apex-store-logo-src', LOGO_MAX = 250000, _logoBusy = false;
+    function logoHash(v) { return v ? (hashStr(v) + ':' + v.length) : ''; }
+    function shrinkLogo(src, cb) {
+        try {
+            var img = new Image();
+            img.onload = function () {
+                try {
+                    var sizes = [512, 384, 256, 192], out = null;
+                    for (var i = 0; i < sizes.length && !out; i++) {
+                        var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height, r = Math.min(1, sizes[i] / Math.max(w, h));
+                        var c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * r)); c.height = Math.max(1, Math.round(h * r));
+                        var g = c.getContext('2d'); g.drawImage(img, 0, 0, c.width, c.height);
+                        var u = c.toDataURL('image/png');
+                        if (u.length > LOGO_MAX) {
+                            var alpha = false;
+                            try { var px = g.getImageData(0, 0, c.width, c.height).data; for (var j = 3; j < px.length; j += 4) { if (px[j] < 255) { alpha = true; break; } } } catch (e) { alpha = true; }
+                            if (!alpha) u = c.toDataURL('image/jpeg', 0.85);
+                        }
+                        if (u.length <= LOGO_MAX) out = u;
+                    }
+                    cb(out);
+                } catch (e) { cb(null); }
+            };
+            img.onerror = function () { cb(null); };
+            img.src = src;
+        } catch (e) { cb(null); }
+    }
+    function logoMirror() {
+        if (_logoBusy) return;
+        var st = null; try { st = JSON.parse(LS_get('settings') || 'null'); } catch (e) {}
+        var src = (st && typeof st.storeLogo === 'string' && st.storeLogo.indexOf('data:image/') === 0) ? st.storeLogo : '';
+        var h = logoHash(src);
+        if ((LS_get(LOGO_SRC_KEY) || '') === h) return;          // همان لوگو قبلاً آماده شده
+        if (!src) {                                                // لوگو در همین دستگاه برداشته شد
+            var cur = null; try { cur = JSON.parse(LS_get(LOGO_KEY) || 'null'); } catch (e) {}
+            if (cur && cur.v) LS_set(LOGO_KEY, JSON.stringify({ v: '' }));
+            LS_set(LOGO_SRC_KEY, '');
+            return;
+        }
+        if (src.length <= LOGO_MAX) { LS_set(LOGO_KEY, JSON.stringify({ v: src })); LS_set(LOGO_SRC_KEY, h); return; }
+        _logoBusy = true;
+        shrinkLogo(src, function (small) {
+            _logoBusy = false;
+            if (small) { LS_set(LOGO_KEY, JSON.stringify({ v: small })); LS_set(LOGO_SRC_KEY, h); }
+        });
+    }
+    function logoApply(val) {
+        var v = (val && typeof val.v === 'string') ? val.v : '';
+        var st = {}; try { st = JSON.parse(LS_get('settings') || '{}') || {}; } catch (e) { st = {}; }
+        if (v) st.storeLogo = v; else delete st.storeLogo;
+        LS_set('settings', JSON.stringify(st));
+        LS_set(LOGO_SRC_KEY, logoHash(v));
+    }
 
     // ── (رفعِ باگِ سینکِ کتگوریِ فرعی) ─────────────────────────────────────────────
     //  کتگوری‌های فرعیِ هر «کتگوریِ اصلی» زیرِ کلیدهای پویای localStorage ذخیره می‌شوند:
@@ -187,6 +246,7 @@
     var HEAVY_SETTING_FIELDS = ['storeLogo', 'billLogo', 'logo', 'logoData', 'storeLogoData'];
     function isDataUrl(v) { return typeof v === 'string' && v.slice(0, 5) === 'data:'; }
     function sanitizeSettingValue(key, val) {
+        if (key === LOGO_KEY) return (val && typeof val === 'object' && typeof val.v === 'string' && val.v.length <= LOGO_MAX) ? { v: val.v } : { v: '' };
         if (!val || typeof val !== 'object' || Array.isArray(val)) {
             // مقدارِ رشته‌ایِ حجیم/تصویری هم سینک نشود
             return (typeof val === 'string' && (isDataUrl(val) || val.length > MAX_SETTING_BYTES)) ? '' : val;
@@ -622,6 +682,7 @@
     // بعد از آن هرگز به دستگاهِ دیگر نمی‌رسید. از این پس مثلِ بقیهٔ مجموعه‌ها با diff
     // نسبت به snapshot زنده push/pull می‌شوند.
     function detectSettingsChanges() {
+        try { logoMirror(); } catch (e) {}
         var snap = snapRead();
         var prev = snap[STORE_SETTINGS_TABLE] || {};
         var rows = [], metaByRid = {};
@@ -1159,6 +1220,7 @@
                     }
                 }
                 LS_set(k, JSON.stringify(incomingVal));
+                if (k === LOGO_KEY) { try { logoApply(incomingVal); } catch (e) {} }
                 applied++;
             } else if (r.deleted_at && k) {
                 // tombstone: همان کتگوری/واحد روی دستگاهِ دیگر حذف شده → این‌جا هم برود

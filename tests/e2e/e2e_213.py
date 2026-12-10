@@ -319,7 +319,7 @@ async def profile(b):
     await ctx.close()
 
 async def main():
-    which = sys.argv[1:] or ['isolation', 'mobile', 'desktop_icons', 'staff', 'staff_offline', 'stamps', 'repair', 'profile']
+    which = sys.argv[1:] or ['isolation', 'mobile', 'desktop_icons', 'stamps', 'repair', 'profile']  # staff/staff_offline: فورمِ قدیمی؛ از 2.1.4 → e2e_214_role.py
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
         for w in which:

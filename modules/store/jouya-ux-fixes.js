@@ -962,10 +962,11 @@
 })();
 
 // ════════════════════════════════════════════════════════════════════════════════
-//  (APEX 2.1.3) کارمند: «نام کاربری»، «رمز»، «ساحه صلاحیت» و «صلاحیت‌ها»
-//  فقط برای کسی که صلاحیتِ «کاربران، نقش‌ها و صلاحیت‌ها» دارد (مالک) و فقط آنلاین.
-//  کاربر اول در سرور ساخته می‌شود؛ اگر ناموفق بود شخص ذخیره نمی‌شود و خطا نشان داده می‌شود.
-//  رمز هرگز در دستگاه یا رکوردِ شخص ذخیره نمی‌شود.
+//  (APEX 2.1.4) کارمند: «تعریف نقش و دسترسی» (نام نقش، نام کاربری، پسورد و ۶۶ صلاحیت)
+//  با انتخابِ کتگوری «کارمند» در فورمِ ثبت شخص، دکمهٔ «تعریف نقش و دسترسی» دیده می‌شود.
+//  صفحهٔ نقش داخلِ همین فورم باز می‌شود و عنوانِ پنجره «تعریف نقش» می‌شود. صلاحیت‌ها اول در
+//  فورمِ کارمند نگهداری می‌شوند؛ ثبتِ نهایی (ساختنِ کاربر در سرور + ذخیرهٔ شخص) با «ذخیره فرد» است.
+//  فقط برای مالک (صلاحیتِ «کاربران، نقش‌ها و صلاحیت‌ها») و فقط آنلاین. رمز هرگز ذخیره نمی‌شود.
 // ════════════════════════════════════════════════════════════════════════════════
 (function () {
     if (typeof document === 'undefined' || window.__apexStaffForm) return;
@@ -974,92 +975,290 @@
     function B() { return window.APEX_BRIDGE || null; }
     function $(id) { return document.getElementById(id); }
     function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function fa(n) { return String(n).replace(/\d/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'[d]; }); }
+    function clone(o) { return JSON.parse(JSON.stringify(o || {})); }
     function msg(t) { try { showMessage('خطا', t); } catch (e) { alert(t); } }
     function allowed() {
         var b = B();
-        // فیلدها برای مالک همیشه دیده می‌شوند؛ اگر حسابِ آنلاین وصل نیست، هنگامِ ذخیره پیامِ روشن داده می‌شود
         try { return !!(b && b.can && b.can('roles.manage')); } catch (e) { return false; }
     }
     function online() { var b = B(); try { return !!(b && b.session && b.session() && b.wsId && b.wsId()); } catch (e) { return false; } }
     var NEED_ONLINE = 'برای ساختنِ نام کاربری باید با حسابِ آنلاینِ APEX (ایمیل و رمز) وارد شده باشید و انترنت وصل باشد.';
+    var LINK_SUB = 'نام کاربری، پسورد و صلاحیت‌های کارمند';
     function isEmp() { var c = $('person-category'); return !!(c && c.value === 'کارمند'); }
+    function groups() { var b = B() || {}; return b.GRANT_GROUPS || []; }
+    function total() { return groups().reduce(function (n, g) { return n + g.items.length; }, 0); }
+    function activeCount(g) { var n = 0; Object.keys(g || {}).forEach(function (k) { if (g[k] > 0) n++; }); return n; }
+    function roleFa(r) { var b = B(); try { return (b && b.roleFa) ? b.roleFa(r) : r; } catch (e) { return r; } }
 
     var css = document.createElement('style');
-    css.id = 'apex-213-staff-css';
+    css.id = 'apex-214-role-css';
     css.textContent =
-        '.apx-staff-box{display:flex;flex-direction:column;gap:12px;}' +
-        '.apx-staff-box .apx-perm-toggle{margin:0;width:100%;}' +
-        '#person-form.apex-dlg .apx-perm-toggle{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;width:auto !important;background:transparent;border:none;padding:0 4px;margin-top:-4px;cursor:pointer;font-family:inherit;font-size:.85rem;font-weight:700;color:var(--bill-navy-2,#26436b);box-shadow:none;}' +
-        '#person-form.apex-dlg .apx-perm-toggle i{font-size:.7rem;}' +
-        'body.dark-mode #person-form.apex-dlg .apx-perm-toggle{color:#cbd5e1;}' +
-        '#apx-perm-panel{border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;background:#f8fafc;}' +
-        '.apx-perm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px 14px;}' +
-        '.apx-perm-grid label{display:flex;align-items:center;gap:8px;font-size:13px;color:#1e293b;cursor:pointer;}' +
-        '.apx-perm-grid input{width:16px;height:16px;flex:0 0 auto;}' +
-        '.apx-perm-note{font-size:12px;color:#64748b;margin-bottom:8px;}';
+        '.apr-link{width:100%;background:#fff;border:1px solid #d7dce3;border-radius:13px;min-height:66px;display:flex;align-items:center;gap:12px;padding:12px 14px;margin:0 0 12px;text-align:right;font:inherit;font-weight:700;color:#152333;cursor:pointer;box-sizing:border-box;}' +
+        '.apr-link .apr-ic{width:36px;height:36px;background:#e8eef5;border-radius:10px;display:grid;place-items:center;color:#1c385a;flex:none;}' +
+        '.apr-link .apr-tx{flex:1;min-width:0;}.apr-link small{display:block;color:#788493;font-weight:400;font-size:11px;margin-top:5px;}' +
+        '.apr-link .apr-chev{color:#1c385a;font-size:13px;}' +
+        '#apx-role-page{padding:16px 14px 0;color:#152333;}' +
+        '.apr-intro{display:flex;align-items:center;gap:12px;margin-bottom:15px;}.apr-intro .apr-ic{width:43px;height:43px;border-radius:12px;background:#e0e8f1;display:grid;place-items:center;color:#1c385a;flex:none;}' +
+        '.apr-intro h2{font-size:17px;margin:0 0 4px;}.apr-intro p{font-size:11px;color:#788493;margin:0;}' +
+        '.apr-cap{font-size:12px;font-weight:700;color:#1c385a;margin:17px 2px 8px;}' +
+        '.apr-cred{background:#fff;border:1px solid #d7dce3;border-radius:14px;padding:12px;margin-bottom:14px;}.apr-cred .apr-cap{margin:0 1px 11px;}' +
+        '.apr-f{display:flex;align-items:center;gap:12px;background:#f8fafc;border:1px solid #d7dce3;border-radius:13px;min-height:49px;padding:0 13px;margin-bottom:9px;box-sizing:border-box;}' +
+        '.apr-f>i{color:#1c385a;width:18px;text-align:center;}' +
+        '.apr-f input{border:0!important;background:transparent!important;outline:0!important;flex:1;min-width:0;width:100%;padding:12px 0!important;box-shadow:none!important;font:inherit;color:inherit;margin:0!important;height:auto!important;}' +
+        '.apr-f:focus-within{border-color:#83a8d9;box-shadow:0 0 0 2px #b4cbed65;}' +
+        '.apr-eye{background:transparent!important;border:0!important;padding:6px!important;color:#1c385a!important;cursor:pointer;width:auto!important;box-shadow:none!important;}' +
+        '.apr-note{font-size:11px;color:#788493;line-height:1.7;margin:6px 2px;}' +
+        '.apr-sum{display:grid;grid-template-columns:repeat(3,1fr);background:#fff;border:1px solid #d7dce3;border-radius:13px;padding:12px 0;margin-bottom:12px;}' +
+        '.apr-stat{text-align:center;}.apr-stat+.apr-stat{border-right:1px solid #d7dce3;}.apr-stat b{display:block;font-size:21px;color:#1c385a;margin-bottom:5px;}' +
+        '.apr-stat:nth-child(2) b{color:#008a75;}.apr-stat span{font-size:11px;color:#788493;}' +
+        '.apr-search{background:#fff;min-height:52px;margin-bottom:12px;}' +
+        '.apr-sec{background:#fff;border:1px solid #d7dce3;border-radius:13px;margin-bottom:11px;overflow:hidden;}' +
+        '.apr-head{width:100%;display:flex;align-items:center;gap:10px;padding:14px 12px;background:#1c385a!important;color:#fff!important;text-align:right;border:0;font:inherit;cursor:pointer;border-radius:0!important;}' +
+        '.apr-head strong{flex:1;font-size:14px;}.apr-head .apr-count{background:#ffffff19;color:#dce9f2;padding:4px 7px;border-radius:6px;font-size:11px;}' +
+        '.apr-head .apr-chv{font-size:12px;transition:transform .15s;}.apr-sec.open .apr-chv{transform:rotate(180deg);}' +
+        '.apr-body{display:none;}.apr-sec.open .apr-body{display:block;}' +
+        '.apr-tools{display:flex;flex-wrap:wrap;gap:6px;padding:9px;border-bottom:1px solid #d7dce3;align-items:center;background:#f8fafc;}' +
+        '.apr-tools span{font-size:10px;color:#788493;margin-left:auto;}' +
+        '.apr-tools button{background:#fff;border:1px solid #d7dce3;border-radius:7px;padding:5px 7px;font:inherit;font-size:11px;cursor:pointer;color:#152333;width:auto;}' +
+        '.apr-perm{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.55fr);align-items:center;gap:8px;padding:9px 10px;min-height:56px;border-bottom:1px solid #e3e8ee;}' +
+        '.apr-perm:nth-child(even){background:#f4f7fa;}.apr-perm:last-child{border-bottom:0;}.apr-pn{font-size:13px;line-height:1.5;}' +
+        '.apr-seg{display:flex;gap:2px;background:#e5ebf1;padding:3px;border-radius:9px;min-width:0;}' +
+        '.apr-seg button{flex:1;min-width:0;background:transparent;border:0;border-radius:7px;font:inherit;font-size:10px;padding:8px 2px;white-space:nowrap;color:#536174;min-height:34px;cursor:pointer;}' +
+        '.apr-seg.three button:nth-child(2){flex:1.5;}.apr-seg button.active{background:#1c385a;color:#fff;font-weight:700;}' +
+        '.apr-seg button.active[data-value="0"]{background:#fff;color:#526174;box-shadow:0 1px 3px #23344a15;}' +
+        '.apr-empty{text-align:center;background:#fff;padding:16px;border-radius:12px;color:#788493;}' +
+        '.apr-hide{display:none!important;}' +
+        '.apr-toast{position:fixed;z-index:100000;bottom:88px;left:50%;transform:translateX(-50%);background:#152c47;color:#fff;border-radius:10px;padding:12px 15px;font-size:12px;width:max-content;max-width:90%;line-height:1.6;box-shadow:0 3px 10px #0002;pointer-events:none;}' +
+        '.apr-foot{position:sticky;bottom:0;background:#fff;display:flex;gap:8px;padding:12px 14px calc(12px + env(safe-area-inset-bottom));border-top:1px solid #d7dce3;margin:14px -14px 0;z-index:6;}' +
+        '.apr-foot button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px;border-radius:10px;padding:10px 15px;font:inherit;font-weight:700;white-space:nowrap;border:0;cursor:pointer;}' +
+        '.apr-foot .apr-ok{flex:1;background:#1c385a;color:#fff;}.apr-foot .apr-no{background:#dfe5ed;color:#152333;}' +
+        'html.apx-role-open .bottom-nav,html.apx-role-open .quick-actions{display:none!important;}' +
+        '@media(min-width:560px){.apr-perm{grid-template-columns:1fr 1.2fr;padding:12px 18px;}.apr-seg button{font-size:12px;}}' +
+        '@media(max-width:350px){.apr-perm{padding-inline:7px;gap:4px;}.apr-seg button{font-size:9px;}}' +
+        'body.dark-mode .apr-link,body.dark-mode .apr-cred,body.dark-mode .apr-sum,body.dark-mode .apr-sec,body.dark-mode .apr-empty,body.dark-mode .apr-foot,body.dark-mode .apr-search{background:#1e293b;color:#f1f5f9;border-color:#334155;}' +
+        'body.dark-mode #apx-role-page{color:#f1f5f9;}body.dark-mode .apr-f{background:#0f172a;border-color:#334155;}body.dark-mode .apr-f>i,body.dark-mode .apr-eye,body.dark-mode .apr-cap{color:#93c5fd!important;}' +
+        'body.dark-mode .apr-perm{border-color:#334155;}body.dark-mode .apr-perm:nth-child(even){background:#172033;}body.dark-mode .apr-tools{background:#172033;border-color:#334155;}' +
+        'body.dark-mode .apr-tools button{background:#0f172a;color:#e2e8f0;border-color:#334155;}body.dark-mode .apr-seg{background:#0f172a;}body.dark-mode .apr-seg button{color:#cbd5e1;}' +
+        'body.dark-mode .apr-seg button.active[data-value="0"]{background:#334155;color:#e2e8f0;}body.dark-mode .apr-stat b,body.dark-mode .apr-link .apr-ic,body.dark-mode .apr-intro .apr-ic{color:#93c5fd;}' +
+        'body.dark-mode .apr-link .apr-ic,body.dark-mode .apr-intro .apr-ic{background:#0f172a;}body.dark-mode .apr-foot .apr-no{background:#334155;color:#f1f5f9;}';
     (document.head || document.documentElement).appendChild(css);
 
-    function build() {
-        if ($('apx-staff-box')) return $('apx-staff-box');
-        var sal = $('person-salary');
-        var anchor = sal ? sal.closest('.bill-field') : null;
-        if (!anchor || !anchor.parentNode) return null;
+    // ── وضعیت ──
+    var cur = null;        // کاربرِ فعلیِ همین شخص (person.apexUser)
+    var assigned = null;   // نقشی که در صفحهٔ نقش تأیید شده و هنوز با «ذخیره فرد» ثبت نشده
+    var draft = {};        // صلاحیت‌های در حالِ تنظیم
+    var isOpen = false, prevTitle = '';
+
+    function grantsOf(u) {
+        if (!u) return {};
+        if (u.grants && typeof u.grants === 'object') return clone(u.grants);
         var b = B() || {};
-        var roles = (b.ROLES || []).filter(function (r) { return r.id !== 'owner'; });
-        var perms = (b.ALL_PERMS || []), fa = b.PERM_FA || {};
-        var box = document.createElement('div');
-        box.id = 'apx-staff-box';
-        box.className = 'apx-staff-box';
-        box.style.display = 'none';
-        box.innerHTML =
-            '<div class="apx-perm-note" id="apx-staff-offline" style="display:none;margin:0;">' + NEED_ONLINE + '</div>' +
-            '<div class="bill-field bill-field-icononly"><i class="fas fa-circle-user bill-field-icon"></i>' +
-            '<input type="text" id="person-username" placeholder="نام کاربری" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" style="text-align:left;direction:ltr;"></div>' +
-            '<div class="bill-field bill-field-icononly"><i class="fas fa-key bill-field-icon"></i>' +
-            '<input type="password" id="person-password" placeholder="رمز" dir="ltr" autocomplete="new-password" style="text-align:left;direction:ltr;"></div>' +
-            '<div class="bill-field bill-field-icononly"><i class="fas fa-user-shield bill-field-icon"></i>' +
-            '<select id="person-role" class="bill-inline-input"><option value="">ساحه صلاحیت</option>' +
-            roles.map(function (r) { return '<option value="' + esc(r.id) + '">ساحه صلاحیت: ' + esc(r.fa) + '</option>'; }).join('') +
-            '</select></div>' +
-            '<button type="button" class="bill-more-toggle apx-perm-toggle" id="apx-perm-toggle"><i class="fas fa-chevron-down"></i> صلاحیت‌ها</button>' +
-            '<div class="bill-more-panel" id="apx-perm-panel"><div class="apx-perm-note">با انتخابِ «ساحه صلاحیت» صلاحیت‌های آن نقش علامت می‌خورد؛ می‌توانید دستی کم یا زیاد کنید.</div>' +
-            '<div class="apx-perm-grid">' + perms.map(function (p) {
-                return '<label><input type="checkbox" class="apx-perm-cb" value="' + esc(p) + '"> ' + esc(fa[p] || p) + '</label>';
-            }).join('') + '</div></div>';
-        anchor.parentNode.insertBefore(box, anchor.nextSibling);
-        $('apx-perm-toggle').addEventListener('click', function () { $('apx-perm-panel').classList.toggle('open'); });
-        $('person-role').addEventListener('change', function () { setChecks(roleDefaults(this.value)); });
+        if (u.role === 'manager' && !u.custom) return { 's.manager': 1 };
+        var list = (u.custom && Array.isArray(u.perms)) ? u.perms : ((b.ROLE_PERMS || {})[u.role] || []);
+        try { return b.permsToGrants ? b.permsToGrants(list) : {}; } catch (e) { return {}; }
+    }
+    function statusText() {
+        if (assigned && assigned.clear) return 'ورودِ این کارمند با «ذخیره فرد» غیرفعال می‌شود';
+        var a = assigned || (cur && cur.userId ? { roleName: cur.roleName || roleFa(cur.role), username: cur.username, grants: grantsOf(cur) } : null);
+        if (!a) return LINK_SUB;
+        return (a.roleName || '') + ' • ' + (a.username || '') + ' • ' + fa(activeCount(a.grants)) + ' صلاحیت فعال';
+    }
+
+    function buildLink() {
+        if ($('apx-role-link')) return $('apx-role-link');
+        var foot = document.querySelector('#person-form .bill-footer');
+        if (!foot || !foot.parentNode) return null;
+        var btn = document.createElement('button');
+        btn.type = 'button'; btn.id = 'apx-role-link'; btn.className = 'apr-link'; btn.style.display = 'none';
+        btn.innerHTML = '<span class="apr-ic"><i class="fas fa-user-shield"></i></span>' +
+            '<span class="apr-tx">تعریف نقش و دسترسی<small id="roleStatus">' + LINK_SUB + '</small></span>' +
+            '<i class="fas fa-chevron-left apr-chev"></i>';
+        foot.parentNode.insertBefore(btn, foot);
+        btn.addEventListener('click', openRole);
         var cat = $('person-category');
         if (cat) cat.addEventListener('change', sync);
-        return box;
+        return btn;
     }
-    function roleDefaults(role) { var b = B() || {}; return ((b.ROLE_PERMS || {})[role] || []).slice(); }
-    function setChecks(list) {
-        Array.prototype.forEach.call(document.querySelectorAll('#apx-perm-panel .apx-perm-cb'), function (cb) { cb.checked = list.indexOf(cb.value) !== -1; });
+    function buildPage() {
+        if ($('apx-role-page')) return $('apx-role-page');
+        var layout = $('person-bill-layout');
+        if (!layout) return null;
+        var pg = document.createElement('div');
+        pg.id = 'apx-role-page'; pg.className = 'apr-hide';
+        pg.innerHTML =
+            '<div class="apr-intro"><span class="apr-ic"><i class="fas fa-user-shield"></i></span><div><h2>تعریف نقش و دسترسی</h2><p id="apr-for">تنظیم حساب کاربری کارمند</p></div></div>' +
+            '<div class="apr-cred"><div class="apr-cap">حساب کاربری</div>' +
+            '<div class="apr-f"><i class="fas fa-briefcase"></i><input id="apr-role-name" placeholder="نام نقش (مثلاً فروشنده)" aria-label="نام نقش" autocomplete="off"></div>' +
+            '<div class="apr-f"><i class="fas fa-user"></i><input id="apr-username" placeholder="نام کاربری" aria-label="نام کاربری" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" style="text-align:left;direction:ltr;"></div>' +
+            '<div class="apr-f"><i class="fas fa-lock"></i><input id="apr-password" type="password" placeholder="پسورد" aria-label="پسورد" dir="ltr" autocomplete="new-password" minlength="8" style="text-align:left;direction:ltr;">' +
+            '<button type="button" id="apr-eye" class="apr-eye" aria-label="نمایش یا پنهان کردن پسورد"><i class="fas fa-eye"></i></button></div>' +
+            '<p class="apr-note" id="apr-pass-note">پسورد حداقل ۸ حرف باشد.</p>' +
+            '<p class="apr-note apr-hide" id="apr-offline" style="color:#b45309;">' + NEED_ONLINE + '</p></div>' +
+            '<div class="apr-cap">صلاحیت‌های کارمند</div>' +
+            '<div class="apr-sum"><div class="apr-stat"><b id="apr-total"></b><span>تمام صلاحیت‌ها</span></div><div class="apr-stat"><b id="apr-allowed"></b><span>صلاحیت فعال</span></div><div class="apr-stat"><b id="apr-denied"></b><span>بدون دسترسی</span></div></div>' +
+            '<div class="apr-f apr-search"><i class="fas fa-search"></i><input id="apr-search" type="search" placeholder="جستجوی صلاحیت" aria-label="جستجوی صلاحیت" autocomplete="off"></div>' +
+            '<div id="apr-sections"></div><div id="apr-empty" class="apr-empty apr-hide">صلاحیتی پیدا نشد.</div>' +
+            '<p class="apr-note">صلاحیت‌ها ابتدا در فورم کارمند نگهداری می‌شوند؛ ثبت نهایی با ذخیره فرد انجام می‌شود.</p>' +
+            '<div class="apr-foot"><button type="button" class="apr-ok" id="apr-apply"><i class="fas fa-check"></i> ذخیره نقش و بازگشت</button>' +
+            '<button type="button" class="apr-no" id="apr-cancel">لغو</button></div>';
+        layout.appendChild(pg);
+        var root = $('apr-sections');
+        var ICON = { shield: 'fa-shield-halved', plus: 'fa-square-plus', eye: 'fa-eye', edit: 'fa-pen-to-square' };
+        groups().forEach(function (g) {
+            var sec = document.createElement('section');
+            sec.className = 'apr-sec' + (g.id === 'special' ? ' open' : ''); sec.dataset.group = g.id;
+            var head = document.createElement('button');
+            head.type = 'button'; head.className = 'apr-head';
+            head.innerHTML = '<i class="fas ' + (ICON[g.icon] || 'fa-shield-halved') + '"></i><strong>' + esc(g.title) + '</strong><span class="apr-count" id="apr-count-' + g.id + '"></span><i class="fas fa-chevron-down apr-chv"></i>';
+            head.setAttribute('aria-expanded', sec.classList.contains('open'));
+            head.addEventListener('click', function () { sec.classList.toggle('open'); head.setAttribute('aria-expanded', sec.classList.contains('open')); });
+            sec.appendChild(head);
+            var body = document.createElement('div'); body.className = 'apr-body';
+            var opts = g.type === 2 ? [[1, 'مجاز است'], [0, 'مجاز نیست']] : [[2, 'همه'], [1, 'ثبت خود'], [0, 'هیچ‌کدام']];
+            if (g.id !== 'special') {
+                var tools = document.createElement('div'); tools.className = 'apr-tools';
+                tools.innerHTML = '<span>تنظیم یک‌جای بخش</span>';
+                (g.type === 2 ? [[1, 'همه مجاز'], [0, 'لغو همه']] : [[2, 'همه'], [1, 'ثبت خود'], [0, 'هیچ‌کدام']]).forEach(function (o) {
+                    var bt = document.createElement('button'); bt.type = 'button'; bt.textContent = o[1];
+                    bt.addEventListener('click', function () {
+                        body.querySelectorAll('.apr-perm:not(.apr-hide)').forEach(function (r) { draft[r.dataset.id] = o[0]; });
+                        refresh();
+                    });
+                    tools.appendChild(bt);
+                });
+                body.appendChild(tools);
+            }
+            g.items.forEach(function (it) {
+                var r = document.createElement('div'); r.className = 'apr-perm'; r.dataset.id = it[0]; r.dataset.name = it[1];
+                var t = document.createElement('span'); t.className = 'apr-pn'; t.textContent = it[1]; r.appendChild(t);
+                var seg = document.createElement('div'); seg.className = 'apr-seg' + (g.type === 3 ? ' three' : '');
+                seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', it[1]);
+                opts.forEach(function (o) {
+                    var bt = document.createElement('button'); bt.type = 'button'; bt.dataset.value = o[0]; bt.textContent = o[1];
+                    bt.title = (o[0] === 1 && g.type === 3) ? 'ثبت توسط همین کارمند' : o[1];
+                    bt.addEventListener('click', function () { draft[it[0]] = o[0]; refresh(); });
+                    seg.appendChild(bt);
+                });
+                r.appendChild(seg); body.appendChild(r);
+            });
+            sec.appendChild(body); root.appendChild(sec);
+        });
+        var norm = function (s) { return String(s || '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/‌/g, ' ').trim(); };
+        $('apr-search').addEventListener('input', function () {
+            var q = norm(this.value), hits = 0;
+            Array.prototype.forEach.call(root.children, function (sec) {
+                var n = 0;
+                sec.querySelectorAll('.apr-perm').forEach(function (row) { var hit = !q || norm(row.dataset.name).indexOf(q) !== -1; row.classList.toggle('apr-hide', !hit); if (hit) n++; });
+                sec.classList.toggle('apr-hide', n === 0);
+                if (q && n) { sec.classList.add('open'); sec.querySelector('.apr-head').setAttribute('aria-expanded', 'true'); }
+                hits += n;
+            });
+            $('apr-empty').classList.toggle('apr-hide', hits > 0);
+        });
+        $('apr-eye').addEventListener('click', function () {
+            var p = $('apr-password'); p.type = p.type === 'password' ? 'text' : 'password';
+            this.innerHTML = '<i class="fas ' + (p.type === 'password' ? 'fa-eye' : 'fa-eye-slash') + '"></i>';
+        });
+        $('apr-apply').addEventListener('click', applyRole);
+        $('apr-cancel').addEventListener('click', function () { show(false); });
+        // دکمهٔ برگشتِ هدر (و برگشتِ اندروید که همین دکمه را می‌زند): وقتی صفحهٔ نقش باز است فقط به فورمِ
+        // کارمند برمی‌گردد (روی window تا پیش از پرسشِ «خروج از فرم» اجرا شود)
+        window.addEventListener('click', function (e) {
+            if (!isOpen) return;
+            var bk = e.target && e.target.closest ? e.target.closest('#person-form .btn-back-header') : null;
+            if (!bk) return;
+            e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+            show(false);
+        }, true);
+        return pg;
     }
-    function getChecks() {
-        return Array.prototype.filter.call(document.querySelectorAll('#apx-perm-panel .apx-perm-cb'), function (cb) { return cb.checked; })
-            .map(function (cb) { return cb.value; });
+    function refresh() {
+        var act = 0;
+        groups().forEach(function (g) {
+            var n = 0, sec = document.querySelector('#apr-sections [data-group="' + g.id + '"]');
+            g.items.forEach(function (it) {
+                var v = draft[it[0]] || 0; if (v) n++;
+                if (sec) sec.querySelectorAll('[data-id="' + it[0] + '"] .apr-seg button').forEach(function (b) {
+                    var sel = +b.dataset.value === v; b.classList.toggle('active', sel); b.setAttribute('aria-pressed', sel);
+                });
+            });
+            act += n;
+            var c = $('apr-count-' + g.id); if (c) c.textContent = fa(n) + ' از ' + fa(g.items.length);
+        });
+        var t = total();
+        $('apr-total').textContent = fa(t); $('apr-allowed').textContent = fa(act); $('apr-denied').textContent = fa(t - act);
     }
-    function sameSet(a, b) { a = (a || []).slice().sort(); b = (b || []).slice().sort(); return a.join('|') === b.join('|'); }
+    function show(on) {
+        var pg = buildPage(); if (!pg) return;
+        var layout = $('person-bill-layout'), body = layout ? layout.querySelector('.bill-body') : null, title = $('person-form-title');
+        if (on && !isOpen) prevTitle = title ? title.textContent : '';
+        isOpen = !!on;
+        if (body) body.classList.toggle('apr-hide', isOpen);
+        pg.classList.toggle('apr-hide', !isOpen);
+        document.documentElement.classList.toggle('apx-role-open', isOpen);
+        if (title) title.textContent = isOpen ? 'تعریف نقش' : (prevTitle || 'ثبت کارمند');
+        try { var sc = document.querySelector('#person-form'); if (sc) sc.scrollTop = 0; window.scrollTo(0, 0); } catch (e) {}
+    }
+    function openRole() {
+        if (!buildPage()) return;
+        var src = assigned && !assigned.clear ? assigned : null;
+        draft = src ? clone(src.grants) : grantsOf(cur);
+        $('apr-role-name').value = src ? src.roleName : (cur && cur.userId ? (cur.roleName || roleFa(cur.role)) : '');
+        $('apr-username').value = src ? src.username : (cur && cur.userId && !(assigned && assigned.clear) ? (cur.username || '') : '');
+        $('apr-password').value = src ? (src.password || '') : '';
+        $('apr-password').type = 'password'; $('apr-eye').innerHTML = '<i class="fas fa-eye"></i>';
+        var hasUser = !!(cur && cur.userId);
+        $('apr-password').placeholder = hasUser ? 'پسورد (برای تغییر بنویسید)' : 'پسورد';
+        $('apr-pass-note').textContent = hasUser ? 'پسورد حداقل ۸ حرف باشد. برای نگه‌داشتنِ پسوردِ فعلی خالی بگذارید.' : 'پسورد حداقل ۸ حرف باشد.';
+        $('apr-offline').classList.toggle('apr-hide', online());
+        var nm = $('person-name'), n = nm ? String(nm.value || '').trim() : '';
+        $('apr-for').textContent = n ? 'کارمند: ' + n : 'تنظیم حساب کاربری کارمند';
+        $('apr-search').value = ''; $('apr-search').dispatchEvent(new Event('input'));
+        refresh(); show(true);
+    }
+    var _toastT = null;
+    function toast(t) {
+        // مثلِ فایلِ نمونه: پیامِ کوتاه پایینِ صفحه که جلوی لمسِ دکمه‌ها را نمی‌گیرد
+        var el = $('apr-toast');
+        if (!el) { el = document.createElement('div'); el.id = 'apr-toast'; el.className = 'apr-toast'; el.setAttribute('role', 'status'); (document.body || document.documentElement).appendChild(el); }
+        el.textContent = t; el.classList.remove('apr-hide');
+        clearTimeout(_toastT); _toastT = setTimeout(function () { el.classList.add('apr-hide'); }, 2600);
+    }
+    function applyRole() {
+        var rn = String($('apr-role-name').value || '').trim();
+        var un = String($('apr-username').value || '').trim().toLowerCase();
+        var pw = $('apr-password').value || '';
+        var hasUser = !!(cur && cur.userId);
+        // کارمندی که کاربر دارد و نام کاربری‌اش پاک شد → ورودش غیرفعال شود (همان منطقِ قبلی)
+        if (!un && hasUser) {
+            if (!window.confirm('نام کاربری خالی است. ورودِ این کارمند غیرفعال شود؟ (اطلاعاتش می‌ماند)')) return;
+            assigned = { clear: true };
+            $('roleStatus').textContent = statusText(); show(false); return;
+        }
+        if (!rn || !un) { msg('نام نقش و نام کاربری را وارد کنید.'); return; }
+        if (!RX.test(un)) { msg(ERR.bad_username); return; }
+        if ((!hasUser || pw) && pw.length < 8) { msg(ERR.weak_password); return; }
+        assigned = { roleName: rn, username: un, password: pw, grants: clone(draft) };
+        $('roleStatus').textContent = statusText();
+        show(false);
+        toast('نقش به فورم کارمند اضافه شد.');
+    }
     function sync() {
-        var box = build(); if (!box) return;
-        box.style.display = (isEmp() && allowed()) ? '' : 'none';
-        var off = $('apx-staff-offline'); if (off) off.style.display = online() ? 'none' : '';
-    }
-    function curUser(editId) {
-        if (!editId) return null;
-        try { var p = (db.getPersons() || []).find(function (x) { return x.id == editId; }); return (p && p.apexUser) || null; } catch (e) { return null; }
+        var l = buildLink(); if (!l) return;
+        var on = isEmp() && allowed();
+        l.style.display = on ? '' : 'none';
+        if (!on && isOpen) show(false);
+        // عنوانِ پنجره مثلِ فایلِ نمونه: «ثبت کارمند» (و هنگامِ بازبودنِ صفحهٔ نقش «تعریف نقش»)
+        var t = $('person-form-title'), f = $('personForm');
+        if (t && !isOpen && f && !f.dataset.editId && (t.textContent === 'ثبت شخص' || t.textContent === 'ثبت کارمند')) t.textContent = isEmp() ? 'ثبت کارمند' : 'ثبت شخص';
+        var st = $('roleStatus'); if (st) st.textContent = statusText();
     }
     function fill(person) {
-        if (!build()) return;
-        var u = (person && person.apexUser) || null;
-        $('person-username').value = u ? (u.username || '') : '';
-        $('person-password').value = '';
-        $('person-password').placeholder = (u && u.userId) ? 'رمز (برای تغییر بنویسید)' : 'رمز';
-        $('person-role').value = u ? (u.role || '') : '';
-        setChecks(u ? ((u.custom && Array.isArray(u.perms)) ? u.perms : roleDefaults(u.role)) : []);
-        $('apx-perm-panel').classList.remove('open');
+        if (!buildLink()) return;
+        if (isOpen) show(false);
+        cur = (person && person.apexUser) || null;
+        assigned = null; draft = {};
         sync();
     }
 
@@ -1075,9 +1274,9 @@
     var ERR = {
         forbidden: 'شما صلاحیتِ ساختن و تغییرِ کاربران را ندارید.',
         bad_username: 'نام کاربری باید ۳ تا ۳۲ حرفِ انگلیسیِ کوچک، عدد، نقطه، خط تیره یا زیرخط باشد و با حرف یا عدد شروع شود.',
-        bad_role: 'ساحه صلاحیت را انتخاب کنید.',
+        bad_role: 'نقش را تعریف کنید.',
         username_taken: 'این نام کاربری قبلاً گرفته شده است؛ نامِ دیگری بنویسید.',
-        weak_password: 'رمز باید دست‌کم ۶ حرف باشد.',
+        weak_password: 'پسورد حداقل ۸ حرف باشد.',
         owner_fixed: 'حسابِ مالک را نمی‌توان از اینجا تغییر داد.',
         not_member: 'این کاربر در این کسب‌وکار نیست.'
     };
@@ -1091,32 +1290,20 @@
     function setBusy(on) { _busy = on; var b = submitBtn(); if (b) b.disabled = !!on; }
     function rerun(apexUser, after) {
         _pass = apexUser;
-        try { savePerson(); } finally { _pass = null; }
+        try { window.savePerson(); } finally { _pass = null; }
+        assigned = null;
         if (after) try { after(); } catch (e) {}
     }
+    function sameSet(a, b) { a = (a || []).slice().sort(); b = (b || []).slice().sort(); return a.join('|') === b.join('|'); }
 
-    var _origCollect = window._apexEmpCollect;
-    if (typeof _origCollect !== 'function') return;
-    window._apexEmpCollect = function (pd) {
-        var r = _origCollect.apply(this, arguments);
-        if (r === false) return false;
-        if (_pass) { pd.apexUser = (_pass === 'clear') ? null : _pass; return r; }
-        if (_busy) return false;
-        var box = $('apx-staff-box');
-        if (!pd || pd.category !== 'کارمند' || !box || box.style.display === 'none') return r;
-
+    // تصمیم هنگامِ «ذخیره فرد»: true = ذخیرهٔ عادی ادامه یابد؛ false = اول کاربر در سرور ثبت شود (بعد خودکار ذخیره می‌شود)
+    function decide(pd) {
+        if (!pd || pd.category !== 'کارمند' || !allowed() || !assigned) return true;
+        if (isOpen) show(false);
         var b = B();
         var editId = ($('personForm') && $('personForm').dataset.editId) || '';
-        var cur = curUser(editId);
-        var un = String($('person-username').value || '').trim().toLowerCase();
-        var pw = $('person-password').value || '';
-        var role = $('person-role').value || '';
-        var checks = getChecks();
-        var custom = role ? !sameSet(checks, roleDefaults(role)) : false;
-
-        // نام کاربری خالی شد → ورودِ این کارمند غیرفعال شود (داده‌هایش می‌ماند)
-        if (!un) {
-            if (!(cur && cur.userId)) return r;
+        if (assigned.clear) {
+            if (!(cur && cur.userId)) { assigned = null; return true; }
             if (!online()) { msg(NEED_ONLINE); return false; }
             if (navigator.onLine === false) { msg('برای غیرفعال‌کردنِ ورودِ کارمند، اتصالِ انترنت لازم است.'); return false; }
             setBusy(true);
@@ -1127,33 +1314,47 @@
             }, function (e) { setBusy(false); msg(errText(e)); });
             return false;
         }
-        // بدونِ تغییر → همان کاربرِ قبلی (رکورد دست نمی‌خورد)
-        if (cur && cur.userId && cur.username === un && !pw && cur.role === role &&
-            !!cur.custom === custom && (!custom || sameSet(cur.perms, checks))) return r;
-
+        var g = assigned.grants || {};
+        var special = (g['s.manager'] || 0) > 0;
+        var role = special ? 'manager' : 'accountant';
+        var perms = special ? null : (b.grantsToPerms ? b.grantsToPerms(g) : []);
+        var custom = !special;
+        var un = assigned.username, pw = assigned.password || '';
+        var au = { username: un, role: role, custom: custom, perms: perms, roleName: assigned.roleName, grants: clone(g), userId: cur && cur.userId };
+        // نام کاربری، پسورد و صلاحیت‌های سرور تغییر نکرده → فقط نام نقش/صلاحیت‌های ریز در رکورد ذخیره می‌شود
+        if (cur && cur.userId && cur.username === un && !pw && cur.role === role && !!cur.custom === custom && (!custom || sameSet(cur.perms, perms))) {
+            rerun(au); return false;
+        }
         if (!RX.test(un)) { msg(ERR.bad_username); return false; }
-        if (!role) { msg(ERR.bad_role); return false; }
-        if ((!(cur && cur.userId) || pw) && pw.length < 6) { msg(ERR.weak_password); return false; }
+        if ((!(cur && cur.userId) || pw) && pw.length < 8) { msg(ERR.weak_password); return false; }
         if (!online()) { msg(NEED_ONLINE); return false; }
         if (navigator.onLine === false) { msg('برای ساختن یا تغییرِ کاربر، اتصالِ انترنت لازم است.'); return false; }
-
         setBusy(true);
         b.rpc('apex_staff_save', {
             p_ws: b.wsId(), p_username: un, p_password: pw || null, p_role: role,
-            p_perms: custom ? checks : null, p_person_id: editId ? String(editId) : null, p_name: pd.name || null
+            p_perms: perms, p_person_id: editId ? String(editId) : null, p_name: pd.name || null
         }).then(function (res) {
             setBusy(false);
             if (!res || !res.ok) { msg(ERR[res && res.error] || errText(null)); return; }
-            var au = { username: res.username || un, role: role, custom: custom, perms: custom ? checks : null, userId: res.user_id };
-            $('person-password').value = '';
+            au.username = res.username || un; au.userId = res.user_id;
             rerun(au, editId ? null : function () {
                 // شخصِ تازه: شناسهٔ شخص را به کاربر وصل کن (بی‌رمز = رمز تغییر نمی‌کند)
                 var p = null; try { p = (db.getPersons() || []).find(function (x) { return x.apexUser && x.apexUser.userId === res.user_id; }); } catch (e) {}
                 if (p) b.rpc('apex_staff_save', { p_ws: b.wsId(), p_username: au.username, p_password: null, p_role: role,
-                    p_perms: au.perms, p_person_id: String(p.id), p_name: p.name || null }).catch(function () {});
+                    p_perms: perms, p_person_id: String(p.id), p_name: p.name || null }).catch(function () {});
             });
         }, function (e) { setBusy(false); msg(errText(e)); });
         return false;
+    }
+    var _origCollect = window._apexEmpCollect;
+    if (typeof _origCollect !== 'function') return;
+    window._apexEmpCollect = function (pd) {
+        var r = _origCollect.apply(this, arguments);
+        if (r === false) return false;
+        if (_pass) { pd.apexUser = (_pass === 'clear') ? null : _pass; return r; }
+        if (_busy) return false;
+        if (decide(pd) === false) return false;
+        return r;
     };
 })();
 
@@ -1268,4 +1469,22 @@
         paint('pdc-user', 'pdc-datetime', find('getProducts', id) || find('_getProductsRaw', id));
     });
     after('showTxDetail', function (id) { paint('txd-user', 'txd-datetime', (id && typeof id === 'object') ? id : find('getTransactions', id)); });
+})();
+
+// ════════════════════════════════════════════════════════════════════════════════
+//  (APEX 2.1.3) پس از دریافتِ اطلاعات از سرور، نام/لوگوی فروشگاه در سایدبار و داشبورد
+//  همان لحظه تازه شود (روی دستگاهِ تازه قبلاً «فروشگاه من» می‌ماند). فقط نمایش.
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    if (typeof window === 'undefined' || window.__apexHeaderRefresh) return;
+    window.__apexHeaderRefresh = true;
+    var t = null;
+    window.addEventListener('jouya-data-change', function (e) {
+        if (!(e && e.detail && e.detail.remote)) return;
+        clearTimeout(t);
+        t = setTimeout(function () {
+            try { if (typeof updateHeaderInfo === 'function') updateHeaderInfo(); } catch (x) {}
+            try { if (typeof _renderDashboardStoreInfo === 'function') _renderDashboardStoreInfo(); } catch (x) {}
+        }, 300);
+    });
 })();
