@@ -95,9 +95,53 @@
             };
         });
     }
-    function field(id, label, type, ph, req, extra) {
+    // (APEX 2.1.5) مثلِ صفحه‌های قبلیِ ماژول‌ها: چشمِ نمایشِ رمز و راهنمای زیرِ فیلد
+    var EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+    var EYE_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.8 10.8 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.7 8.5 2 12 2 12s3.5 7 10 7a9.6 9.6 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+    function field(id, label, type, ph, req, extra, hint) {
+        var pw = (type === 'password');
         return '<label class="apex-f"><span>' + esc(label) + (req ? ' <i>*</i>' : '') + '</span>' +
-            '<input id="' + id + '" type="' + (type || 'text') + '" placeholder="' + esc(ph || '') + '"' + (extra || '') + '><em class="apex-err" data-for="' + id + '"></em></label>';
+            (pw ? '<span class="apex-pw">' : '') +
+            '<input id="' + id + '" type="' + (type || 'text') + '" placeholder="' + esc(ph || '') + '"' + (extra || '') + '>' +
+            (pw ? '<button type="button" class="apex-eye" data-eye="' + id + '" aria-label="نمایش یا پنهان کردنِ رمز">' + EYE + '</button></span>' : '') +
+            (hint ? '<small class="apex-hint">' + esc(hint) + '</small>' : '') +
+            '<em class="apex-err" data-for="' + id + '"></em></label>';
+    }
+    function bindEyes() {
+        root.querySelectorAll('[data-eye]').forEach(function (b) {
+            b.onclick = function (e) {
+                e.preventDefault();
+                var i = document.getElementById(b.getAttribute('data-eye')); if (!i) return;
+                var show = i.type === 'password';
+                i.type = show ? 'text' : 'password';
+                b.innerHTML = show ? EYE_OFF : EYE;
+            };
+        });
+    }
+    // Enter: فیلدِ بعدی، و در آخرین فیلد همان دکمهٔ اصلی
+    function bindEnter(ids, submit) {
+        ids.forEach(function (id, k) {
+            var el = document.getElementById(id); if (!el) return;
+            el.addEventListener('keydown', function (e) {
+                if (e.key !== 'Enter') return;
+                e.preventDefault();
+                var nx = ids[k + 1] && document.getElementById(ids[k + 1]);
+                if (nx) nx.focus(); else submit();
+            });
+        });
+    }
+    function anotherDevice() {
+        var old = document.getElementById('apex-dev-info'); if (old) old.remove();
+        var d = document.createElement('div');
+        d.id = 'apex-dev-info'; d.className = 'apex-modal';
+        d.innerHTML = '<div class="apex-modal-card" role="dialog" aria-modal="true"><h3>ورود از دستگاهِ جدید</h3>' +
+            '<p>برای ورود از کامپیوتر یا گوشیِ دیگر مرحلهٔ اضافه لازم نیست؛ در همین فرمِ ورود <b>همان ایمیل و رمزی</b> را بنویسید که هنگامِ ساختِ حساب انتخاب کرده بودید.</p>' +
+            '<div class="apex-ok">برنامه اطلاعاتِ شما را خودکار از سرور بازیابی می‌کند.</div>' +
+            '<button type="button" class="apex-btn pri wide" id="apex-dev-ok">متوجه شدم</button></div>';
+        (root || document.body).appendChild(d);
+        var close = function () { d.remove(); };
+        d.onclick = function (e) { if (e.target === d) close(); };
+        document.getElementById('apex-dev-ok').onclick = close;
     }
     function val(id) { var el = document.getElementById(id); return el ? String(el.value || '').trim() : ''; }
     function err(id, msg) { var e = root.querySelector('.apex-err[data-for="' + id + '"]'); if (e) e.textContent = msg || ''; var i = document.getElementById(id); if (i) i.classList.toggle('bad', !!msg); }
@@ -122,14 +166,14 @@
                 field('r-phone', 'شماره تماس', 'tel', '07xxxxxxxx', false) +
                 field('r-addr', 'آدرس', 'text', 'شهر، ولایت', false) +
                 '</div>' +
-                field('r-email', 'ایمیل', 'email', 'example@gmail.com', true, ' dir="ltr" autocomplete="email"') +
+                field('r-email', 'ایمیل', 'email', 'example@gmail.com', true, ' dir="ltr" autocomplete="email"', 'از این ایمیل برای ورود و نگه‌داریِ خودکارِ اطلاعاتِ شما در سرور استفاده می‌شود.') +
                 '<div class="apex-grid">' +
                 field('r-pw', 'رمز عبور', 'password', 'حداقل ۶ حرف', true, ' autocomplete="new-password"') +
                 field('r-pw2', 'تکرارِ رمز', 'password', '', true, ' autocomplete="new-password"') +
                 '</div>' +
                 '<div class="apex-f"><span>لوگو (اختیاری)</span><label class="apex-file"><input id="r-logo" type="file" accept="image/*" hidden>' +
-                '<b>انتخابِ تصویر</b><em id="r-logo-name">انتخاب نشده</em></label></div>' +
-                field('r-code', 'کدِ فعال‌سازی', 'text', 'APEX-XXXX-XXXX-XXXX', true, ' dir="ltr" style="text-transform:uppercase;letter-spacing:1px;font-family:monospace"') +
+                '<b>انتخابِ تصویر</b><em id="r-logo-name">انتخاب نشده</em><i class="apex-logo-pv" id="r-logo-pv" aria-hidden="true"></i></label></div>' +
+                field('r-code', 'کدِ فعال‌سازی', 'text', 'APEX-XXXX-XXXX-XXXX', true, ' dir="ltr" style="text-transform:uppercase;letter-spacing:1px;font-family:monospace"', 'کدِ فعال‌سازی را از فروشنده دریافت کنید و اینجا بنویسید.') +
                 '<div id="apex-note" class="apex-note2"></div>' +
                 '<button type="button" id="apex-submit" class="apex-btn pri wide">ساختِ حساب و فعال‌سازی</button>' +
                 '<div class="apex-or"><span>یا</span></div>' +
@@ -146,9 +190,15 @@
             document.getElementById('r-logo').onchange = function (e) {
                 var f = e.target.files && e.target.files[0]; state.logo = null;
                 document.getElementById('r-logo-name').textContent = f ? f.name : 'انتخاب نشده';
+                var pv = document.getElementById('r-logo-pv'); if (pv) { pv.style.backgroundImage = ''; pv.classList.remove('on'); }
                 if (!f) return;
-                var rd = new FileReader(); rd.onload = function () { state.logo = rd.result; }; rd.readAsDataURL(f);
+                var rd = new FileReader(); rd.onload = function () {
+                    state.logo = rd.result;
+                    if (pv) { pv.style.backgroundImage = 'url("' + String(rd.result).replace(/"/g, '%22') + '")'; pv.classList.add('on'); }
+                }; rd.readAsDataURL(f);
             };
+            bindEyes();
+            bindEnter(['r-name', 'r-biz', 'r-phone', 'r-addr', 'r-email', 'r-pw', 'r-pw2', 'r-code'], register);
             document.getElementById('apex-submit').onclick = register;
             document.getElementById('apex-guest').onclick = guest;
         } else {
@@ -158,12 +208,15 @@
                 '<div id="apex-note" class="apex-note2"></div>' +
                 '<button type="button" id="apex-submit" class="apex-btn pri wide">ورود</button>' +
                 '<button type="button" id="apex-forgot" class="apex-link">رمز را فراموش کرده‌اید؟</button>' +
+                '<button type="button" id="apex-another" class="apex-link apex-link-mut">از کامپیوتر یا گوشیِ دیگری وارد می‌شوید؟</button>' +
                 '<div id="apex-choose"></div>';
             if (state.auth.email) document.getElementById('l-email').value = state.auth.email;
             if (state.auth.error) note(state.auth.error, 'bad');
             document.getElementById('apex-submit').onclick = login;
-            document.getElementById('l-pw').addEventListener('keydown', function (e) { if (e.key === 'Enter') login(); });
+            bindEyes();
+            bindEnter(['l-email', 'l-pw'], login);
             document.getElementById('apex-forgot').onclick = forgot;
+            document.getElementById('apex-another').onclick = anotherDevice;
         }
     }
 

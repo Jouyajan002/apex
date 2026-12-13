@@ -237,6 +237,9 @@
 
     // اپِ اندروید و موبایل فقط «ورود» دارند (ساختِ اکانت روی دسکتاپ) — همان تشخیصِ auth-system.js
     function _loginOnly() {
+        // (APEX 2.1.5) ساختِ حساب در صفحهٔ APEX روی همهٔ دستگاه‌ها (اندروید و موبایل هم) ممکن است؛
+        // پس در حالتِ مهمان مثلِ استور منیجر «ساخت حساب / فعال‌سازی» نشان داده می‌شود.
+        try { if (window.APEX_GUEST && typeof window.APEX_GUEST.activate === 'function') return false; } catch (e) {}
         try { if (typeof window.__apxLoginOnlyDevice === 'function') return !!window.__apxLoginOnlyDevice(); } catch (e) {}
         try { return !!(window.matchMedia && window.matchMedia('(max-width: 600px)').matches); } catch (e) {}
         return false;

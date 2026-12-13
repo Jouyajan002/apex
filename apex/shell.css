@@ -19,7 +19,7 @@
 .apex-tabs button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 4px rgba(0,0,0,.08); }
 .apex-sec { font-weight: 700; font-size: 14px; margin: 4px 0 8px; }
 .apex-sec i, .apex-f i { color: var(--bad); font-style: normal; }
-.apex-types { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; }
+.apex-types { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 8px; }
 .apex-type { display: flex; gap: 10px; align-items: flex-start; text-align: right; border: 2px solid var(--line); background: var(--card); color: inherit;
   border-radius: 14px; padding: 12px; font: inherit; cursor: pointer; transition: border-color .15s; }
 .apex-type:hover, .apex-type:focus-visible { border-color: var(--pri); outline: none; }
@@ -50,3 +50,34 @@
 .apex-link { display: block; margin: 12px auto 0; background: none; border: 0; color: var(--pri); font: inherit; font-weight: 700; cursor: pointer; }
 .apex-local { margin-top: 12px; }
 .apex-foot { margin-top: auto; padding-top: 22px; color: var(--mut); font-size: 11.5px; direction: ltr; }
+
+/* (APEX 2.1.5) چشمِ رمز، راهنمای فیلد، پیش‌نمایشِ لوگو، پیامِ «دستگاهِ دیگر» و اندازه‌های موبایل */
+.apex-f .apex-pw { position: relative; display: block; margin: 0; font-weight: 400; font-size: inherit; }
+.apex-pw input { padding-left: 44px; }
+.apex-eye { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; border: 0; background: transparent; color: var(--mut); cursor: pointer; border-radius: 8px; display: grid; place-items: center; padding: 0; }
+.apex-eye svg { width: 20px; height: 20px; }
+.apex-eye:hover, .apex-eye:focus-visible { color: var(--pri); outline: none; }
+.apex-hint { display: block; color: var(--mut); font-size: 11.5px; line-height: 1.7; margin-top: 4px; }
+.apex-file { position: relative; }
+.apex-file em { flex: 1; min-width: 0; }
+.apex-logo-pv { display: none; width: 40px; height: 40px; flex: 0 0 auto; border-radius: 8px; border: 1px solid var(--line); background: var(--card) center/contain no-repeat; }
+.apex-logo-pv.on { display: block; }
+.apex-link-mut { color: var(--mut); font-weight: 400; font-size: 13px; margin-top: 6px; }
+.apex-modal { position: fixed; inset: 0; z-index: 2147483000; background: rgba(15,23,42,.55); display: flex; align-items: center; justify-content: center; padding: 16px; direction: rtl; font-family: 'ApexVazir', Vazirmatn, Tahoma, sans-serif; }
+.apex-modal-card { width: 100%; max-width: 420px; background: var(--card, #fff); color: var(--ink, #0f172a); border-radius: 18px; padding: 22px 18px; box-shadow: 0 20px 50px rgba(0,0,0,.25); text-align: center; }
+.apex-modal-card h3 { margin: 0 0 10px; font-size: 17px; }
+.apex-modal-card p { margin: 0 0 12px; font-size: 13.5px; line-height: 1.9; color: var(--mut, #475569); }
+.apex-ok { background: #f0fdf4; border: 1px solid #86efac; color: #166534; border-radius: 10px; padding: 10px 12px; font-size: 12.5px; line-height: 1.8; text-align: right; }
+@media (max-width: 520px) {
+  .apex-shell { padding: 18px 10px 24px; }
+  .apex-card-box { padding: 12px; border-radius: 16px; }
+  .apex-f input { font-size: 16px; padding: 11px 11px; }   /* بدونِ بزرگ‌نمایی خودکارِ مرورگرِ گوشی */
+  .apex-pw input { padding-left: 44px; }
+  .apex-type { padding: 10px; }
+  .apex-btn { padding: 13px 14px; }
+}
+@media (max-width: 340px) {
+  .apex-logo-img { width: 60px; height: 60px; }
+  .apex-logo { font-size: 26px; }
+  .apex-tabs button { padding: 9px 6px; font-size: 13px; }
+}
