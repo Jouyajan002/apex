@@ -12338,11 +12338,14 @@ function updateHeaderInfo() {
 }
 
 // ==================== تابع تولید HTML بل جویا (طراحی A4) ====================
-// (APEX 2.1.5) «جزئیات در بل»: سطرِ منظم زیرِ «باقیمانده» و بالای آدرسِ فوتر (فقط وقتی متن دارد).
-//  متن از خودِ سند (billDetails)؛ اگر سند هنوز ثبت نشده (ثبت و چاپِ هم‌زمان) از فیلدِ فرمِ باز.
-function _apexBillDetailsRow(tx, isPurchase, isReturn, isThermal, navy, esc) {
+// (APEX 2.1.6) «نوت»ِ عمومیِ بل (فیلدِ «جزئیات در بل»ِ فورم): زیرِ «مهر و امضاء»، فقط در همان ستونِ
+//  کناریِ ستونِ «باقیمانده» — بدونِ کادر و خط؛ فقط با برچسبِ «نوت:» جدا می‌شود. در «تنظیمات بل ← نمایش»
+//  با «نمایش نوت بل» (billShowBillNote، پیش‌فرض روشن) خاموش/روشن می‌شود. متن از خودِ سند (billDetails)؛
+//  اگر سند هنوز ثبت نشده (ثبت و چاپِ هم‌زمان) از فیلدِ فرمِ باز.
+function _apexBillDetailsRow(tx, isPurchase, isReturn, isThermal, navy, esc, S) {
     try {
         if (!tx || isReturn) return '';
+        if (S && S.billShowBillNote === false) return '';
         var t = tx.billDetails;
         if (t == null) {
             var key = isPurchase ? 'purchase' : 'sales';
@@ -12351,12 +12354,11 @@ function _apexBillDetailsRow(tx, isPurchase, isReturn, isThermal, navy, esc) {
         }
         t = String(t == null ? '' : t).trim();
         if (!t) return '';
-        return '<div class="bill-xdet" style="margin:' + (isThermal ? '6px' : '8px 16px') + ';padding:6px 10px;border:1px solid #d6deea;border-radius:6px;' +
-            'font-size:' + (isThermal ? '11px' : '12px') + ';line-height:1.7;white-space:pre-wrap;word-break:break-word;">' +
-            '<b style="color:' + (navy || '#1b2a4a') + ';margin-left:6px;">جزئیات:</b>' + esc(t) + '</div>';
+        return '<div class="bill-xnote" style="padding-top:' + (isThermal ? '2px' : '4px') + ';font-size:' + (isThermal ? '9px' : '11px') + ';' +
+            'line-height:1.7;color:#44506a;white-space:pre-wrap;word-break:break-word;text-align:right;">' +
+            '<b style="color:' + (navy || '#1b2a4a') + ';margin-left:5px;">نوت:</b>' + esc(t) + '</div>';
     } catch (e) { return ''; }
 }
-
 function generateProfessionalInvoiceHTML(transaction, settings, printSettings) {
     settings = settings || {};
     printSettings = printSettings || {};
@@ -12750,11 +12752,10 @@ function generateProfessionalInvoiceHTML(transaction, settings, printSettings) {
             '<div class="note-box">' +
                 (showNote ? ('<div class="note-txt"><span class="sig-ico"><i class="fas fa-file-signature"></i></span><span>' + esc(billNote) + '</span></div>') : '') +
                 '<div class="sig-line">مهر و امضاء</div>' +
+                _apexBillDetailsRow(transaction, isPurchase, isReturn, isThermal, navy, esc, S) +
             '</div>' +
             '<div class="totals">' + _totRowsHtml + '</div>' +
         '</div>' +
-
-        _apexBillDetailsRow(transaction, isPurchase, isReturn, isThermal, navy, esc) +
 
         '<div class="bill-ft">' +
             (showFooterTitle ? ('<div class="ft-thanks"><div class="t1">' + esc(footerTitle) + '</div>' + (footerSubtitle ? ('<div class="t2">' + esc(footerSubtitle) + '</div>') : '') + '</div>') : '<div></div>') +
@@ -29243,6 +29244,7 @@ function ssbPopulateForm(key) {
             _ck('ssb-bill-show-note', settings.billShowNote !== false);
             _ck('ssb-bill-show-prevbal', settings.billShowPrevBalance === true);
             _ck('ssb-bill-show-details', settings.billShowDetails !== false);
+            _ck('ssb-bill-show-billnote', settings.billShowBillNote !== false);
             // (APEX) حاشیه‌های ورق — خالی یعنی استندرد
             _sv('ssb-bill-mg-t', settings.billMarginTop != null ? settings.billMarginTop : '');
             _sv('ssb-bill-mg-r', settings.billMarginRight != null ? settings.billMarginRight : '');
@@ -29621,6 +29623,7 @@ function _ssbBillPayload() {
     // (APEX) دو گزینهٔ تازهٔ «نمایش» — فقط وقتی فرمشان باز است نوشته می‌شوند
     if (document.getElementById('ssb-bill-show-prevbal')) payload.billShowPrevBalance = c('ssb-bill-show-prevbal');
     if (document.getElementById('ssb-bill-show-details')) payload.billShowDetails = c('ssb-bill-show-details');
+    if (document.getElementById('ssb-bill-show-billnote')) payload.billShowBillNote = c('ssb-bill-show-billnote');
     // (APEX) حاشیه‌های چهارطرفِ ورق (میلی‌متر) — خالی = استندرد
     if (document.getElementById('ssb-bill-mg-t')) {
         var _mg = function (id) { var v = parseFloat(String(g(id) || '').replace(/[۰-۹]/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'.indexOf(d); })); return isNaN(v) ? '' : Math.max(0, Math.min(60, v)); };
@@ -47446,6 +47449,7 @@ function _apexBsetTabs() {
         { key: 'show', icon: 'fas fa-eye', title: 'نمایش', sub: 'چه چیزهایی روی بل چاپ شود', html:
             chk('ssb-bill-show-prevbal', 'نمایش بیلانس قبلی', 'بیلانس لحظه‌ای شخص پیش از پرداختی می‌آید و باقیماندهٔ نهایی را حساب می‌کند') +
             chk('ssb-bill-show-details', 'نمایش ستون جزئیات', 'فقط اقلامی که جزئیات دارند؛ خاموش = هرگز چاپ نمی‌شود') +
+            chk('ssb-bill-show-billnote', 'نمایش نوت بل', 'متنِ «نوت» که در «اطلاعات بیشتر»ِ بل نوشته می‌شود، زیرِ مهر و امضاء چاپ شود') +
             chk('ssb-bill-show-logo', 'نمایش لوگوی فروشگاه') +
             chk('ssb-bill-show-side', 'نمایش تصویر کناری') +
             chk('ssb-bill-show-ftitle', 'نمایش عنوان تشکر') +

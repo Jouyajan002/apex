@@ -12048,11 +12048,14 @@ function _apexBillPrevBalance(tx, isPurchaseSide) {
 }
 if (typeof window !== 'undefined') window._apexBillPrevBalance = _apexBillPrevBalance;
 
-// (APEX 2.1.5) «جزئیات در بل»: سطرِ منظم زیرِ «باقیمانده» و بالای آدرسِ فوتر (فقط وقتی متن دارد).
-//  متن از خودِ سند (billDetails)؛ اگر سند هنوز ثبت نشده (ثبت و چاپِ هم‌زمان) از فیلدِ فرمِ باز.
-function _apexBillDetailsRow(tx, isPurchase, isReturn, isThermal, navy, esc) {
+// (APEX 2.1.6) «نوت»ِ عمومیِ بل (فیلدِ «جزئیات در بل»ِ فورم): زیرِ «مهر و امضاء»، فقط در همان ستونِ
+//  کناریِ ستونِ «باقیمانده» — بدونِ کادر و خط؛ فقط با برچسبِ «نوت:» جدا می‌شود. در «تنظیمات بل ← نمایش»
+//  با «نمایش نوت بل» (billShowBillNote، پیش‌فرض روشن) خاموش/روشن می‌شود. متن از خودِ سند (billDetails)؛
+//  اگر سند هنوز ثبت نشده (ثبت و چاپِ هم‌زمان) از فیلدِ فرمِ باز.
+function _apexBillDetailsRow(tx, isPurchase, isReturn, isThermal, navy, esc, S) {
     try {
         if (!tx || isReturn) return '';
+        if (S && S.billShowBillNote === false) return '';
         var t = tx.billDetails;
         if (t == null) {
             var key = isPurchase ? 'purchase' : 'sales';
@@ -12061,12 +12064,11 @@ function _apexBillDetailsRow(tx, isPurchase, isReturn, isThermal, navy, esc) {
         }
         t = String(t == null ? '' : t).trim();
         if (!t) return '';
-        return '<div class="bill-xdet" style="margin:' + (isThermal ? '6px' : '8px 16px') + ';padding:6px 10px;border:1px solid #d6deea;border-radius:6px;' +
-            'font-size:' + (isThermal ? '11px' : '12px') + ';line-height:1.7;white-space:pre-wrap;word-break:break-word;">' +
-            '<b style="color:' + (navy || '#1b2a4a') + ';margin-left:6px;">جزئیات:</b>' + esc(t) + '</div>';
+        return '<div class="bill-xnote" style="padding-top:' + (isThermal ? '2px' : '4px') + ';font-size:' + (isThermal ? '9px' : '11px') + ';' +
+            'line-height:1.7;color:#44506a;white-space:pre-wrap;word-break:break-word;text-align:right;">' +
+            '<b style="color:' + (navy || '#1b2a4a') + ';margin-left:5px;">نوت:</b>' + esc(t) + '</div>';
     } catch (e) { return ''; }
 }
-
 function generateProfessionalInvoiceHTML(transaction, settings, printSettings) {
     settings = settings || {};
     printSettings = printSettings || {};
@@ -12434,13 +12436,12 @@ function generateProfessionalInvoiceHTML(transaction, settings, printSettings) {
             '<div class="note-box">' +
                 (showNote ? ('<div class="note-txt"><span class="sig-ico"><i class="fas fa-file-signature"></i></span><span>' + esc(billNote) + '</span></div>') : '') +
                 '<div class="sig-line">مهر و امضاء</div>' +
+                _apexBillDetailsRow(transaction, isPurchase, isReturn, isThermal, navy, esc, S) +
             '</div>' +
             '<div class="totals">' +
                 _billTotalsRowsHtml() +
             '</div>' +
         '</div>' +
-
-        _apexBillDetailsRow(transaction, isPurchase, isReturn, isThermal, navy, esc) +
 
         '<div class="bill-ft">' +
             (showFooterTitle ? ('<div class="ft-thanks"><div class="t1">' + esc(footerTitle) + '</div>' + (footerSubtitle ? ('<div class="t2">' + esc(footerSubtitle) + '</div>') : '') + '</div>') : '<div></div>') +
@@ -28761,6 +28762,7 @@ function ssbPopulateForm(key) {
             _ck('ssb-bill-show-note', settings.billShowNote !== false);
             _ck('ssb-bill-show-prevbal', settings.billShowPrevBalance === true);
             _ck('ssb-bill-show-details', settings.billShowDetails !== false);
+            _ck('ssb-bill-show-billnote', settings.billShowBillNote !== false);
             // تصاویر (بازنشانی بافر آپلود موقت)
             window.__ssbBill = { billLogo: null, billSideImage: null, billBarcode: null };
             _img('ssb-bill-logo-preview', settings.billLogo || settings.storeLogo || '');
@@ -29146,6 +29148,7 @@ function _ssbBillPayload() {
     // کلیدهای تازه فقط وقتی نوشته می‌شوند که چک‌باکسِ آن‌ها در فرم باشد
     if (has('ssb-bill-show-prevbal')) payload.billShowPrevBalance = c('ssb-bill-show-prevbal');
     if (has('ssb-bill-show-details')) payload.billShowDetails = c('ssb-bill-show-details');
+    if (has('ssb-bill-show-billnote')) payload.billShowBillNote = c('ssb-bill-show-billnote');
     // حاشیه‌های ورق: فقط وقتی فیلدها در صفحه‌اند (عدد میلی‌متر یا "" = استندرد)
     if (has('ssb-bill-mg-t')) { try { Object.assign(payload, _apexMarginRead('ssb-bill-mg') || {}); } catch (e) {} }
     // مشتری/تامین‌کنندهٔ پیش‌فرض: شناسهٔ شخص یا "" (= بدونِ پیش‌فرض)
@@ -45448,6 +45451,7 @@ function _absTabsHtml() {
     sec('show', 'fa-eye', 'نمایش',
         ck('ssb-bill-show-prevbal', 'نمایش بیلانس قبلی مشتری / فروشنده') +
         ck('ssb-bill-show-details', 'نمایش ستون جزئیات') +
+        ck('ssb-bill-show-billnote', 'نمایش نوت بل (زیرِ مهر و امضاء)') +
         ck('ssb-bill-show-logo', 'نمایش لوگوی پمپ استیشن') +
         ck('ssb-bill-show-side', 'نمایش تصویر کناری (سمت چپ بل)') +
         ck('ssb-bill-show-ftitle', 'نمایش عنوان تشکر') +

@@ -200,7 +200,8 @@ async def shell(b, W):
     await ctx.close()
 
 async def main():
-    which = sys.argv[1:] or ['bill', 'tabs', 'p2', 'search', 'dash', 'shell']
+    # (2.1.6) «bill» با e2e_216_bill.py جایگزین شد (نوتِ بل زیرِ مهر و امضاء)؛ این‌جا فقط با نامِ صریح اجرا می‌شود
+    which = sys.argv[1:] or ['tabs', 'p2', 'search', 'dash', 'shell']
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
         jobs = []

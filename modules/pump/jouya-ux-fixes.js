@@ -1367,3 +1367,1861 @@
     });
     window.apexDashCards = { show: function (k) { setCard(k, true); }, hide: function (k) { setCard(k, false); }, hidden: getHidden, renderMoves: renderMoves };
 })();
+
+// ════════════════════════════════════════════════════════════════════════════════
+//  (APEX 2.1.6) بل‌های خرید/فروش: «حمل و نقل» و «تاریخ انقضاء» از بخشِ همیشه‌بازِ «اطلاعات بیشتر»ِ بلِ
+//  خرید پنهان می‌شوند (فیلدها در صفحه می‌مانند تا مقدارِ بل‌های قدیمی دست‌نخورده ذخیره شود؛ انقضاء در
+//  فورمِ ثبتِ جنس است). دو فیلدِ «نوت» (چاپ می‌شود) و «اطلاعات بیشتر» (داخلی) با عنوانِ کوچک منظم شدند.
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    if (typeof document === 'undefined' || window.__apexBill216) return;
+    window.__apexBill216 = true;
+    var css = document.createElement('style');
+    css.id = 'apex-216-bill-css';
+    css.textContent =
+        '#purchase-more-panel > .bill-top-row.apx-hide-ship{display:none !important;}' +
+        '.apx-note-grid > .bill-field.bill-field-textarea{position:relative;padding-top:18px !important;}' +
+        '.apx-note-grid .apx-nlbl{position:absolute;top:3px;right:12px;font-size:.68rem;font-weight:700;color:var(--text-muted,#64748b);pointer-events:none;}' +
+        '.apx-note-grid textarea{width:100%;box-sizing:border-box;}';
+    (document.head || document.documentElement).appendChild(css);
+    function lbl(id, text) {
+        var t = document.getElementById(id); if (!t) return false;
+        var f = t.closest('.bill-field'); if (!f) return false;
+        if (!f.querySelector('.apx-nlbl')) { var s = document.createElement('span'); s.className = 'apx-nlbl'; s.textContent = text; f.insertBefore(s, f.firstChild); }
+        return true;
+    }
+    function run() {
+        var ok = true;
+        var sh = document.getElementById('purchase-shipping');
+        var row = sh && sh.closest('.bill-top-row');
+        if (row && row.closest('#purchase-more-panel')) row.classList.add('apx-hide-ship'); else ok = false;
+        ['sales', 'purchase'].forEach(function (k) {
+            var d = document.getElementById(k + '-bill-details'), n = document.getElementById(k + '-notes');
+            if (!d || !n) { ok = false; return; }
+            d.setAttribute('placeholder', 'نوتِ بل — زیرِ مهر و امضاء چاپ می‌شود');
+            d.setAttribute('aria-label', 'نوت بل');
+            n.setAttribute('placeholder', 'اطلاعات بیشتر — داخلی، چاپ نمی‌شود');
+            lbl(k + '-bill-details', 'نوت');
+            lbl(k + '-notes', 'اطلاعات بیشتر');
+        });
+        return ok;
+    }
+    if (!run()) { var i = 0, t = setInterval(function () { if (run() || ++i > 60) clearInterval(t); }, 500); }
+})();
+
+// ════════════════════════════════════════════════════════════════════════════════
+//  (APEX 2.1.6) لیست‌های «معاملات شخص»، «معاملات خزانه» و «ورودی و خروجی جنس» — چیدمانِ جدولیِ تازه
+//  (مطابقِ فایل‌های طراحی). فقط ظاهر عوض می‌شود: داده‌ها، مانده‌ها و محاسبات همان مقادیری‌اند که
+//  خودِ برنامه به سازندهٔ کارت (_ptx/_cbtx/_inoutSalesCardHtml) می‌دهد؛ کلیک روی ردیف و منوی سه‌نقطه
+//  همان رفتارِ قبلی را دارد. فیلترها (دوره، جستجو، نوع، ارز، ورودی/خروجی) و ترتیبِ تاریخ فقط
+//  ردیف‌های ساخته‌شده را پنهان/جابه‌جا می‌کنند؛ هیچ داده‌ای نوشته یا تغییر داده نمی‌شود.
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    if (typeof document === 'undefined' || window.__apexLists216) return;
+    window.__apexLists216 = true;
+
+    function $(id) { return document.getElementById(id); }
+    function nd(s) { return String(s == null ? '' : s).replace(/[۰-۹]/g, function (c) { return '۰۱۲۳۴۵۶۷۸۹'.indexOf(c); }).replace(/[٠-٩]/g, function (c) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(c); }); }
+    function norm(s) { return nd(s).toLowerCase().replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\s\-٬,\/:‌]/g, ''); }
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function txt(h) { var d = document.createElement('div'); d.innerHTML = String(h == null ? '' : h); return (d.textContent || '').trim(); }
+    function curName(c) { try { if (typeof getCurrencyLabel === 'function') return getCurrencyLabel(c); } catch (e) {} return c || ''; }
+    function fmtN(n) { try { if (typeof formatNumber === 'function') return formatNumber(n); } catch (e) {} return String(n); }
+
+    // ---- تاریخِ شمسی (ساعتِ کابل) ----
+    var FMT = null;
+    try { FMT = new Intl.DateTimeFormat('en-US-u-ca-persian', { timeZone: 'Asia/Kabul', year: 'numeric', month: '2-digit', day: '2-digit' }); } catch (e) {}
+    function dayOf(d) {
+        if (!FMT) return 0;
+        var v = {}; FMT.formatToParts(d).forEach(function (p) { v[p.type] = nd(p.value); });
+        return (+v.year) * 10000 + (+v.month) * 100 + (+v.day);
+    }
+    function today(off) { return dayOf(new Date(Date.now() + (off || 0) * 86400000)); }
+    function leap(y) {
+        if (!FMT) return false;
+        for (var d = 19; d <= 22; d++) {
+            var v = {}; FMT.formatToParts(new Date(Date.UTC(y + 622, 2, d, 6))).forEach(function (p) { v[p.type] = nd(p.value); });
+            if (+v.year === y && +v.month === 12 && +v.day === 30) return true;
+        }
+        return false;
+    }
+    function parseDay(s) {
+        var a = nd(s).trim().match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
+        if (!a) return 0;
+        var y = +a[1], m = +a[2], d = +a[3];
+        return (m && m <= 12 && d && d <= (m <= 6 ? 31 : m < 12 ? 30 : (leap(y) ? 30 : 29))) ? y * 10000 + m * 100 + d : 0;
+    }
+    function pad(n) { n = String(n); return n.length < 2 ? '0' + n : n; }
+    // «1405/08/22 9:05:00 AM» → {k:14050822, d:'1405/08/22', t:'9:05 AM'} ؛ ISO هم پشتیبانی می‌شود
+    function splitDT(s) {
+        var raw = String(s == null ? '' : s).trim(), n = nd(raw);
+        var m = n.match(/(1[2-5]\d\d)[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+        if (m) {
+            var i = n.indexOf(m[0]);
+            var t = raw.substr(i + m[0].length).trim().replace(/(\d{1,2}:\d{2}):\d{2}/, '$1');
+            return { k: (+m[1]) * 10000 + (+m[2]) * 100 + (+m[3]), d: raw.substr(i, m[0].length), t: t };
+        }
+        if (/^(19|20)\d\d-\d\d-\d\d/.test(n)) {
+            var dt = new Date(n);
+            if (!isNaN(dt)) {
+                var k = dayOf(dt);
+                if (k) return { k: k, d: Math.floor(k / 10000) + '/' + pad(Math.floor(k / 100) % 100) + '/' + pad(k % 100), t: '' };
+            }
+        }
+        return { k: 0, d: (raw && raw !== '-' && raw !== '---') ? raw : '—', t: '' };
+    }
+    function billTxt(b) { b = String(b == null ? '' : b).trim(); return (!b || b === 'ندارد' || b === '-' || b === '—' || b === 'undefined' || b === 'null') ? '—' : b; }
+
+    // ---- رنگِ ردیف (نوار و آیکن) ----
+    var PTX_IN = ['دریافت', 'خرید', 'برگشت از فروش', 'معاش', 'اضافه کاری'];
+    var PTX_OUT = ['فروش', 'پرداخت', 'برگشت از خرید', 'پرداخت از حساب قبلی'];
+    function ptxTone(t) {
+        t = String(t || '');
+        if (t.indexOf('تبدیل') !== -1 || t.indexOf('صرافی') !== -1) return 'fx';
+        if (PTX_IN.indexOf(t) !== -1) return 'in';
+        if (PTX_OUT.indexOf(t) !== -1) return 'out';
+        if (t.indexOf('برگشت از فروش') !== -1 || t.indexOf('دریافت') === 0) return 'in';
+        if (t.indexOf('برگشت از خرید') !== -1 || t.indexOf('پرداخت') === 0) return 'out';
+        return 'nt';
+    }
+    var CB_OUT = ['خرید', 'پرداخت', 'مصرف', 'برداشت از حساب', 'برداشت مبلغ از حساب', 'انتقال خروجی'];
+
+    // ════════════════ سازنده‌های تازهٔ ردیف ════════════════
+    function cell(inner, cls, data) {
+        var attrs = '';
+        Object.keys(data || {}).forEach(function (k) { attrs += ' data-' + k + '="' + esc(data[k]) + '"'; });
+        return '<td class="sales-card-cell apx-lc"><div class="sales-card apx-li ' + cls + '"' + attrs + '>' + inner + '</div></td>' +
+               '<td class="sales-card-hidden-cell" aria-hidden="true"></td>';
+    }
+
+    // معاملات شخص — o: { icon, typeText, billNo, timeText, amountText '(AFN)7,400', balanceHtml 'N ؋ (بدهکار)', ... }
+    function ptxCard(o) {
+        o = o || {};
+        var t = String(o.typeText || '-'), tone = ptxTone(t), dt = splitDT(o.timeText);
+        var am = String(o.amountText || ''), cur = '', num = am;
+        var mm = am.match(/^\s*\(([^)]*)\)\s*(.*)$/); if (mm) { cur = mm[1]; num = mm[2]; }
+        var bh = txt(o.balanceHtml), bs = 'z', bl = 'تصفیه', bn = bh;
+        var mb = bh.match(/^(.*?)\s*\((بدهکار|طلبکار|تسویه)\)\s*$/);
+        if (mb) { bn = mb[1]; bs = mb[2] === 'بدهکار' ? 'out' : (mb[2] === 'طلبکار' ? 'in' : 'z'); bl = mb[2] === 'بدهکار' ? 'باقیداری' : (mb[2] === 'طلبکار' ? 'طلبکار' : 'تصفیه'); }
+        bn = bn.replace(/\s*[^\d.,٬۰-۹\s-]+\s*$/, '').trim() || '0';   // نمادِ ارز کنار عدد برداشته می‌شود
+        var inner =
+            '<div class="apx-c1"><span class="apx-ic">' + (o.icon || '<i class="fas fa-exchange-alt"></i>') + '</span><b class="apx-ty">' + t + '</b></div>' +
+            '<div class="apx-c2"><span class="apx-bill">' + esc(billTxt(o.billNo)) + '</span><small class="apx-day">' + esc(dt.d) + '</small>' + (dt.t ? '<small class="apx-tm">' + esc(dt.t) + '</small>' : '') + '</div>' +
+            '<div class="apx-c3"><bdi>' + esc(num || '-') + '</bdi><small>' + esc(curName(cur)) + '</small></div>' +
+            '<div class="apx-c4"><bdi>' + esc(bn) + '</bdi><small class="apx-' + bs + '">' + bl + '</small></div>' +
+            '<div class="apx-c5">' + (o.kebabHtml || '') + '</div>';
+        return cell(inner, 'apx-' + tone, { d: dt.k, t: t, cur: cur, bs: bs, bn: bn, bl: bl });
+    }
+
+    // معاملات خزانه — o: { icon, typeText, billNo, timeText, reasonText, amountText 'N lbl', totalText, totalCls, badgeCls, kebabHtml }
+    function cbtxCard(o) {
+        o = o || {};
+        var t = String(o.typeText || '-'), dt = splitDT(o.timeText);
+        var tone = (o.badgeCls === 'badge-green') ? 'in' : (CB_OUT.indexOf(t) !== -1 ? 'out' : 'nt');
+        function sp(s) { s = String(s || '').trim(); var i = s.indexOf(' '); return i === -1 ? [s, ''] : [s.substr(0, i), s.substr(i + 1).trim()]; }
+        var a = sp(o.amountText), b = sp(o.totalText);
+        var reason = String(o.reasonText || '').trim();
+        var bill = billTxt(o.billNo);
+        var inner =
+            '<div class="apx-c1"><span class="apx-ic">' + (o.icon || '<i class="fas fa-wallet"></i>') + '</span><b class="apx-ty">' + esc(t) + '</b>' +
+                (reason && reason !== '-' ? '<small class="apx-why">' + esc(reason) + '</small>' : '') + '</div>' +
+            '<div class="apx-c2"><small class="apx-day">' + esc(dt.d) + '</small>' + (dt.t ? '<span class="apx-tm2">' + esc(dt.t) + '</span>' : '') +
+                (bill !== '—' ? '<small class="apx-bill2">' + esc(bill) + '</small>' : '') + '</div>' +
+            '<div class="apx-c3"><bdi class="apx-amt">' + esc(a[0]) + '</bdi><small>' + esc(a[1]) + '</small></div>' +
+            '<div class="apx-c4' + (o.totalCls === 'is-remaining' ? ' apx-neg' : '') + '"><bdi>' + esc(b[0]) + '</bdi><small>' + esc(b[1]) + '</small></div>' +
+            '<div class="apx-c5">' + (o.kebabHtml || '') + '</div>';
+        return cell(inner, 'apx-' + tone, { d: dt.k, t: t, cur: a[1], k: tone });
+    }
+
+    // ورودی و خروجی جنس — o: { icon, moveText, partyText, billNo, dateText, qtyText, priceText, stockHtml, stockCls, kebabHtml }
+    function inoutCard(o) {
+        o = o || {};
+        var mv = String(o.moveText || ''), q = nd(String(o.qtyText || '').trim());
+        var dir = /^[−\-]/.test(q) ? 'out' : (/^\+/.test(q) ? 'in' : (mv.indexOf('خروج') === 0 || mv.indexOf('برگشت از خرید') !== -1 ? 'out' : 'in'));
+        var sub = mv;
+        var pm = mv.match(/^(ورود|خروج)\s*\((.*)\)\s*$/);
+        if (pm) sub = pm[2]; else if (mv === 'ورود' || mv === 'خروج') sub = 'اصلاحِ موجودی';
+        var cat = mv.indexOf('برگشت از خرید') !== -1 ? 'rp' : (mv.indexOf('برگشت از فروش') !== -1 ? 'rs' : (dir === 'in' ? 'inc' : 'out'));
+        var qm = String(o.qtyText || '').trim().match(/^([+\-−])?\s*([^\s]+)\s*(.*)$/);
+        var qn = qm ? qm[2] : String(o.qtyText || ''), qu = qm ? qm[3] : '';
+        var party = String(o.partyText || '').trim();
+        if (party === '-' || party === '—' || party === '---') party = '';
+        var dt = splitDT(o.dateText);
+        var inner =
+            '<div class="apx-c1"><span class="apx-ic">' + (o.icon || '') + '</span><b class="apx-ty">' + (dir === 'in' ? 'ورود' : 'خروج') + '</b>' +
+                (party ? '<span class="apx-party">' + esc(party) + '</span>' : '') + '<small class="apx-why">' + esc(sub) + '</small></div>' +
+            '<div class="apx-c2"><span class="apx-bill">' + esc(billTxt(o.billNo)) + '</span><small class="apx-day">' + esc(dt.d) + '</small></div>' +
+            '<div class="apx-c3 apx-qty"><bdi>' + (dir === 'in' ? '+' : '−') + esc(qn) + '</bdi>' + (qu ? '<small>' + esc(qu) + '</small>' : '') + '</div>' +
+            '<div class="apx-c4 apx-price">' + (o.priceText || '—') + '</div>' +
+            '<div class="apx-c6 ' + (o.stockCls === 'is-remaining' ? 'apx-neg' : '') + '">' + (o.stockHtml || '—') + '</div>' +
+            '<div class="apx-c5">' + (o.kebabHtml || '') + '</div>';
+        return cell(inner, 'apx-' + dir, { d: dt.k, t: sub, k: cat });
+    }
+
+    window._ptxSalesCardHtml = ptxCard;
+    window._cbtxSalesCardHtml = cbtxCard;
+    window._inoutSalesCardHtml = inoutCard;
+
+    // ════════════════ CSS ════════════════
+    var css = document.createElement('style');
+    css.id = 'apex-216-lists-css';
+    css.textContent = [
+        '.apx-lsec{--apx-in:#125bc1;--apx-out:#C51610;--apx-fx:#ac4900;--apx-sin:#288cff;--apx-sout:#FF2D20;--apx-sfx:#ff852f;--apx-snt:#94a3b8;--apx-tint:rgba(100,116,139,.08);}',
+        'body.dark-mode .apx-lsec{--apx-in:#75b7ff;--apx-out:#FF5548;--apx-fx:#ffad61;--apx-tint:rgba(255,255,255,.05);}',
+        '.apx-lsec .list-header-filter .filter-icons-left,.apx-lsec .list-header-filter > input[type=text],.apx-lsec .sort-menu,.apx-lsec .filter-menu,#cashbox-transactions-summary.apx-off{display:none !important;}',
+        '.apx-lbar{max-width:1000px;margin:12px auto 10px;padding:0 12px;display:flex;flex-direction:column;gap:9px;box-sizing:border-box;}',
+        '.apx-lbar *{box-sizing:border-box;}',
+        '.apx-lrow{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:stretch;}',
+        '.apx-lnav{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;}',
+        '.apx-lnav button,.apx-lflow button,.apx-lrep{font:inherit;font-size:13px;min-height:36px;padding:0 14px;border-radius:10px;border:1px solid var(--border-color,#cbd5e1);background:transparent !important;color:var(--text-muted,#64748b);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;}',
+        '.apx-lnav button[aria-pressed=true]{color:var(--primary,#2563eb);border-color:var(--primary,#2563eb);font-weight:700;}',
+        '.apx-ldate{display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap;}',
+        '.apx-ldate[hidden]{display:none !important;}',
+        '.apx-ldate input{width:130px;height:38px;border-radius:10px;border:1px solid var(--border-color,#cbd5e1);background:transparent;color:var(--text-main,#0f172a);text-align:center;direction:ltr;font:inherit;}',
+        '.apx-ldate button{min-height:38px;padding:0 16px;border-radius:10px;border:1px solid var(--primary,#2563eb);background:transparent;color:var(--primary,#2563eb);font:inherit;font-weight:700;cursor:pointer;}',
+        '.apx-lmsg{color:var(--apx-out);font-size:12px;text-align:center;min-height:0;}.apx-lmsg:empty{display:none;}',
+        '.apx-lfind{flex:1 1 260px;min-width:0;display:flex;align-items:center;gap:6px;height:42px;padding:0 10px;border-radius:11px;border:1px solid var(--border-color,#cbd5e1);background:transparent;color:var(--text-muted,#64748b);}',
+        '.apx-lfind:focus-within{border-color:var(--primary,#2563eb);}',
+        '.apx-lfind input{flex:1;min-width:0;border:0 !important;outline:0;background:transparent !important;color:var(--text-main,#0f172a);font:inherit;font-size:13px;height:100%;padding:0 !important;box-shadow:none !important;}',
+        '.apx-lsel{display:flex;gap:6px;}',
+        '.apx-lsel select{height:42px;min-width:130px;border-radius:11px;border:1px solid var(--border-color,#cbd5e1);background:transparent;color:var(--text-main,#0f172a);font:inherit;font-size:13px;padding:0 8px;}',
+        '.apx-lsel select option{background:var(--bg-surface,#fff);color:var(--text-main,#0f172a);}',
+        '.apx-chip{display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 10px;min-width:150px;padding:6px 12px;border-radius:12px;border:1px solid var(--border-color,#cbd5e1);}',
+        '.apx-chip span{grid-column:1/-1;color:var(--text-muted,#64748b);font-size:11.5px;}.apx-chip bdi{font-size:10.5px;margin-right:3px;}',
+        '.apx-chip strong{font-size:19px;direction:ltr;text-align:right;color:var(--text-main,#0f172a);}.apx-chip b{font-size:12.5px;}',
+        '.apx-lsec .apx-in{color:var(--apx-in);}.apx-lsec .apx-out{color:var(--apx-out);}.apx-lsec .apx-z{color:var(--text-muted,#64748b);}',
+        '.apx-lflow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center;}',
+        '.apx-lflow button{min-height:34px;padding:0 11px;}',
+        '.apx-lflow button .apx-ck{width:15px;height:15px;border:1.6px solid currentColor;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;font-size:9px;}',
+        '.apx-lflow button[aria-pressed=true].apx-fin{color:var(--apx-in);border-color:var(--apx-in);}',
+        '.apx-lflow button[aria-pressed=true].apx-fout{color:var(--apx-out);border-color:var(--apx-out);}',
+        '.apx-lflow button[aria-pressed=false] .apx-ck i{display:none;}',
+        '.apx-lcount{font-size:11.5px;color:var(--text-muted,#64748b);margin-inline-start:6px;}',
+        '.apx-cbtop{display:flex;align-items:flex-start;gap:8px;justify-content:center;flex-wrap:wrap;}',
+        '.apx-cbsum{flex:1 1 420px;max-width:620px;border:1px solid var(--border-color,#cbd5e1);border-radius:14px;overflow:hidden;}',
+        '.apx-cbsum .apx-sl{display:grid;grid-template-columns:19% 26% 26% 29%;align-items:center;text-align:center;padding:8px 2px;font-size:14.5px;color:var(--text-main,#0f172a);}',
+        '.apx-cbsum .apx-sl + .apx-sl{border-top:1px solid var(--border-color,#e2e8f0);}',
+        '.apx-cbsum .apx-sl.apx-sh{color:var(--text-muted,#64748b);background:var(--apx-tint);font-size:12px;padding:6px 2px;}',
+        '.apx-cbsum .apx-sl b{direction:ltr;}.apx-cbsum .apx-sl b:first-child{direction:rtl;font-size:13px;}.apx-cbsum .apx-sl small{display:block;font-size:10px;color:var(--text-muted,#64748b);font-weight:400;}',
+        '.apx-lrep{color:var(--warning,#d97706);border-color:var(--warning,#d97706);font-weight:700;}',
+        // ---- جدول ----
+        '.apx-lsec .table-container{max-width:1000px !important;margin:0 auto 18px !important;border:1px solid var(--border-color,#e2e8f0) !important;border-radius:14px !important;overflow:hidden !important;background:var(--bg-surface,#fff) !important;padding:0 !important;box-shadow:none !important;}',
+        '.apx-lhead{display:grid;align-items:center;text-align:center;background:var(--apx-tint);color:var(--text-muted,#64748b);font-size:12px;line-height:1.35;min-height:46px;}',
+        '.apx-lhead > span{padding:6px 2px;}',
+        '.apx-lhead .apx-sort{font:inherit;color:inherit;background:transparent;border:0;cursor:pointer;display:inline-flex;align-items:center;gap:5px;padding:4px 6px;}',
+        '.apx-lhead .apx-sort i{color:var(--warning,#d97706);font-size:14px;}',
+        '.apx-lsec table.sales-cards-table{margin:0 !important;}',
+        '.apx-lsec tbody{padding:0 !important;margin:0 !important;gap:0 !important;}',
+        '.apx-lsec tr.sales-card-row{margin:0 !important;padding:0 !important;border:0 !important;border-top:1px solid var(--border-color,#e2e8f0) !important;background:transparent !important;box-shadow:none !important;border-radius:0 !important;opacity:1;}',
+        '.apx-lsec tbody tr.sales-card-row:first-child{border-top:0 !important;}',
+        '.apx-lsec tr.sales-card-row.apx-fh,.apx-lsec tr.sales-card-row.apx-fh[style]{display:none !important;}',
+        '.apx-lsec td.apx-lc{display:block !important;padding:0 !important;border:0 !important;background:transparent !important;height:auto !important;width:auto !important;}',
+        '.apx-lsec tr.sales-card-row > td.sales-card-hidden-cell{display:none !important;}',
+        '.apx-lsec .sales-card.apx-li{display:grid !important;align-items:center;text-align:center;min-height:66px;padding:6px 0 !important;margin:0 !important;border:0 !important;border-radius:0 !important;background:transparent !important;box-shadow:none !important;position:relative;gap:0 !important;font-weight:700;color:var(--text-main,#0f172a);}',
+        '.apx-lsec tr.sales-card-row:hover .apx-li{background:var(--apx-tint) !important;}',
+        '#person-transactions-list .apx-li,#person-transactions-list .apx-lhead{grid-template-columns:25% 23% 23% minmax(0,1fr) 30px;}',
+        '#cashbox-transactions-list .apx-li,#cashbox-transactions-list .apx-lhead{grid-template-columns:29% 24% 21% minmax(0,1fr) 30px;}',
+        '#product-inout-list .apx-li,#product-inout-list .apx-lhead{grid-template-columns:30% 21% 13% 17% minmax(0,1fr) 30px;}',
+        '.apx-li > div{min-width:0;overflow-wrap:anywhere;}',
+        '.apx-li small{display:block;font-weight:400;font-size:11.5px;color:var(--text-muted,#64748b);margin-top:2px;}',
+        '.apx-li .apx-c1{position:relative;text-align:right;padding:4px 36px 4px 4px;align-self:stretch;display:flex;flex-direction:column;justify-content:center;}',
+        '.apx-li .apx-c1::before{content:"";position:absolute;right:0;top:10%;height:80%;width:7px;border-radius:6px 0 0 6px;background:var(--apx-snt);}',
+        '.apx-li.apx-in .apx-c1::before{background:var(--apx-sin);}.apx-li.apx-out .apx-c1::before{background:var(--apx-sout);}.apx-li.apx-fx .apx-c1::before{background:var(--apx-sfx);}',
+        '.apx-li .apx-ic{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:15px;width:18px;text-align:center;color:var(--text-muted,#64748b);}',
+        '.apx-li.apx-in .apx-ic,.apx-li.apx-in .apx-ty{color:var(--apx-in);}.apx-li.apx-out .apx-ic,.apx-li.apx-out .apx-ty{color:var(--apx-out);}.apx-li.apx-fx .apx-ic,.apx-li.apx-fx .apx-ty{color:var(--apx-fx);}',
+        '.apx-li .apx-ty{font-size:13.5px;line-height:1.5;}',
+        '.apx-li .apx-why{color:var(--text-main,#0f172a);font-size:11.5px;}',
+        '.apx-li .apx-party{font-size:12px;font-weight:500;color:var(--text-main,#0f172a);}',
+        '.apx-li .apx-bill{display:block;direction:ltr;font-size:12px;font-weight:500;}',
+        '.apx-li .apx-day{direction:ltr;}.apx-li .apx-tm{direction:ltr;font-size:11px;}',
+        '.apx-li .apx-tm2{display:block;direction:ltr;font-size:13px;margin-top:2px;}.apx-li .apx-bill2{direction:ltr;font-size:10.5px;}',
+        '.apx-li .apx-c3 bdi,.apx-li .apx-c4 bdi{font-size:16px;direction:ltr;display:inline-block;}',
+        '#cashbox-transactions-list .apx-li.apx-in .apx-amt{color:var(--apx-in);}#cashbox-transactions-list .apx-li.apx-out .apx-amt{color:var(--apx-out);}',
+        '#cashbox-transactions-list .apx-li.apx-in .apx-amt::before{content:"+";}#cashbox-transactions-list .apx-li.apx-out .apx-amt::before{content:"\\2212";}',
+        '.apx-li .apx-neg,.apx-li .apx-neg bdi{color:#ad6200;}body.dark-mode .apx-li .apx-neg,body.dark-mode .apx-li .apx-neg bdi{color:#ffbf3f;}',
+        '.apx-li.apx-in .apx-qty bdi{color:var(--apx-in);}.apx-li.apx-out .apx-qty bdi{color:var(--apx-out);}',
+        '.apx-li .apx-price{font-weight:400;font-size:13.5px;}.apx-li .apx-c6{font-size:14px;}',
+        '.apx-li .apx-c5{display:flex;align-items:center;justify-content:center;}',
+        '.apx-li .apx-c5 .sales-card-kebab{position:static !important;margin:0 !important;width:26px;height:30px;background:transparent !important;border:0 !important;box-shadow:none !important;color:var(--text-muted,#64748b) !important;}',
+        '.apx-lsub{display:grid;grid-template-columns:22% 40% 38%;align-items:center;text-align:center;font-size:12px;margin:0 10px 8px 36px;padding:5px 0;border-radius:8px;background:var(--apx-tint);color:var(--text-main,#0f172a);}',
+        '.apx-lsub span{font-weight:400;}.apx-lsub b{font-weight:700;}',
+        '.apx-lempty{padding:22px;text-align:center;color:var(--text-muted,#64748b);font-size:13px;}',
+        '@media (max-width:600px){',
+        '  .apx-lbar{padding:0 6px;margin-top:8px;}',
+        '  .apx-lnav button{flex:1 1 auto;padding:0 6px;font-size:12px;}',
+        '  .apx-lsel{flex-basis:100%;}.apx-lsel select{flex:1;min-width:0;}',
+        '  .apx-chip{flex:1 1 140px;min-width:0;}',
+        '  .apx-lsec .table-container{margin:0 6px 14px !important;}',
+        '  .apx-li small,.apx-li .apx-why{font-size:10.5px;}.apx-li .apx-ty{font-size:12px;}',
+        '  .apx-li .apx-c1{padding-right:30px;}.apx-li .apx-ic{right:10px;font-size:13px;}',
+        '  .apx-li .apx-c3 bdi,.apx-li .apx-c4 bdi{font-size:14px;}.apx-li .apx-bill{font-size:10.5px;}.apx-li .apx-price{font-size:12px;}',
+        '  #person-transactions-list .apx-li,#person-transactions-list .apx-lhead{grid-template-columns:25% 22% 23% minmax(0,1fr) 22px;}',
+        '  #cashbox-transactions-list .apx-li,#cashbox-transactions-list .apx-lhead{grid-template-columns:30% 23% 21% minmax(0,1fr) 22px;}',
+        '  #product-inout-list .apx-li,#product-inout-list .apx-lhead{grid-template-columns:29% 21% 14% 17% minmax(0,1fr) 22px;}',
+        '  .apx-lhead{font-size:11px;}.apx-lsub{font-size:11px;margin-left:6px;margin-right:30px;}',
+        '  .apx-cbsum .apx-sl{font-size:13px;}.apx-cbsum{flex-basis:100%;}',
+        '}'
+    ].join('\n').replace(/\.apx-lsec/g, ':is(#person-transactions-list,#cashbox-transactions-list,#product-inout-list).apx-lsec');
+    (document.head || document.documentElement).appendChild(css);
+
+    // ════════════════ موتورِ مشترکِ فیلتر/ترتیب ════════════════
+    var NAV = ['همه', 'امروز', 'هفتهٔ پیش', 'ماه پیش', 'بازهٔ زمانی'];
+    var LISTS = {
+        person: {
+            sec: 'person-transactions-list', table: 'person-transactions-table',
+            head: ['نوع معامله', '#نمبر بل<br>تاریخ', 'مبلغ کل<br>و ارز', 'مانده پس از<br>معامله', ''],
+            key: function () { var s = $('person-transactions-list'); return s ? s.getAttribute('data-person-id') : ''; },
+            types: true, curs: true
+        },
+        cash: {
+            sec: 'cashbox-transactions-list', table: 'cashbox-txlist-table',
+            head: ['نوع و علت', '#تاریخ<br>و ساعت', 'مبلغ', 'موجودی<br>پس از معامله', ''],
+            key: function () { var s = $('cashbox-transactions-list'); return s ? s.getAttribute('data-cashbox-id') : ''; },
+            types: true, curs: true,
+            flow: [['in', 'ورودی', 'apx-fin'], ['out', 'خروجی', 'apx-fout']]
+        },
+        inout: {
+            sec: 'product-inout-list', table: 'product-inout-table',
+            head: ['نوع معامله<br>نام طرف', '#نمبر بل<br>تاریخ', 'مقدار', 'قیمت فی واحد', 'موجودی', ''],
+            key: function () { return String(window._currentInoutProductId == null ? '' : window._currentInoutProductId); },
+            flow: [['inc', 'ورود', 'apx-fin'], ['out', 'خروج', 'apx-fout'], ['rp', 'برگشت خرید', 'apx-fout'], ['rs', 'برگشت فروش', 'apx-fin']]
+        }
+    };
+    function freshState(L) {
+        var st = { mode: 0, lo: 0, hi: Infinity, asc: false, q: '', type: '', cur: '', off: {} };
+        return st;
+    }
+
+    function build(name) {
+        var L = LISTS[name], sec = $(L.sec), table = $(L.table);
+        if (!sec || !table) return false;
+        if (L.bar) return true;
+        var tc = table.closest('.table-container');
+        if (!tc) return false;
+        L.st = freshState(L);
+        sec.classList.add('apx-lsec');
+        if (name === 'cash') { var os = $('cashbox-transactions-summary'); if (os) os.classList.add('apx-off'); }
+        var bar = document.createElement('div');
+        bar.className = 'apx-lbar';
+        bar.id = 'apx-lbar-' + name;
+        var h = '';
+        if (name === 'person') h += '<div class="apx-lrow apx-lsumrow"><span class="apx-chips" style="display:contents"></span>' + selHtml() + '</div>';
+        if (name === 'cash') h += '<div class="apx-cbtop"><div class="apx-cbsum"></div><button type="button" class="apx-lrep"><i class="fas fa-file-arrow-down"></i> دریافت گزارش</button></div>';
+        h += '<div class="apx-lnav" role="group" aria-label="دورهٔ زمانی">' + NAV.map(function (t, i) { return '<button type="button" data-p="' + i + '" aria-pressed="' + (i === 0) + '">' + t + '</button>'; }).join('') + '</div>';
+        h += '<form class="apx-ldate" hidden><input class="apx-from" placeholder="1405/08/01" aria-label="از تاریخ شمسی" autocomplete="off"><span>تا</span><input class="apx-to" placeholder="1405/09/30" aria-label="تا تاریخ شمسی" autocomplete="off"><button type="submit">اعمال</button></form><div class="apx-lmsg" role="status"></div>';
+        h += '<div class="apx-lrow"><label class="apx-lfind"><i class="fas fa-search"></i><input type="search" class="apx-q" placeholder="جستجو: بل، مبلغ، نام یا تاریخ" aria-label="جستجو"></label>' + (name === 'cash' ? selHtml() : '') + '</div>';
+        if (L.flow) h += '<div class="apx-lflow">' + L.flow.map(function (f) { return '<button type="button" class="' + f[2] + '" data-f="' + f[0] + '" aria-pressed="true"><span class="apx-ck"><i class="fas fa-check"></i></span>' + f[1] + '</button>'; }).join('') + '<span class="apx-lcount"></span></div>';
+        else h += '<div class="apx-lflow"><span class="apx-lcount"></span></div>';
+        bar.innerHTML = h;
+        var header = sec.querySelector('.list-header-filter');
+        var anchor = tc;
+        // نوار بالای جدول؛ جدول در همان جای خودش می‌ماند
+        anchor.parentNode.insertBefore(bar, anchor);
+        var head = document.createElement('div');
+        head.className = 'apx-lhead';
+        head.innerHTML = L.head.map(function (x) {
+            if (x.charAt(0) === '#') return '<span><button type="button" class="apx-sort" aria-label="تغییر ترتیب تاریخ"><i class="fas fa-arrow-down-wide-short"></i><span>' + x.substr(1) + '</span></button></span>';
+            return '<span>' + x + '</span>';
+        }).join('');
+        tc.insertBefore(head, tc.firstChild);
+        L.bar = bar; L.head = head; L.tbody = table.querySelector('tbody');
+        // رویدادها
+        bar.querySelectorAll('.apx-lnav button').forEach(function (b) { b.addEventListener('click', function () { period(name, +b.getAttribute('data-p')); }); });
+        bar.querySelector('.apx-ldate').addEventListener('submit', function (e) { e.preventDefault(); period(name, 4, true); });
+        bar.querySelector('.apx-q').addEventListener('input', function () { L.st.q = this.value; apply(name); });
+        bar.querySelectorAll('select').forEach(function (s) { s.addEventListener('change', function () { L.st[s.getAttribute('data-s')] = s.value; apply(name); }); });
+        bar.querySelectorAll('.apx-lflow button').forEach(function (b) { b.addEventListener('click', function () { var on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', String(on)); L.st.off[b.getAttribute('data-f')] = !on; apply(name); }); });
+        head.querySelector('.apx-sort').addEventListener('click', function () { L.st.asc = !L.st.asc; reorder(name); apply(name); });
+        var rep = bar.querySelector('.apx-lrep');
+        if (rep) rep.addEventListener('click', function () { var id = L.key(); if (id && typeof generateCashboxReport === 'function') generateCashboxReport(id); });
+        // ساختِ دوبارهٔ tbody توسطِ برنامه → تزئین
+        if (L.tbody && typeof MutationObserver !== 'undefined') {
+            L.mo = new MutationObserver(function () { schedule(name); });
+            L.mo.observe(L.tbody, { childList: true });
+        }
+        schedule(name);
+        return true;
+    }
+    function selHtml() {
+        return '<span class="apx-lsel"><select data-s="type" aria-label="نوع معامله"><option value="">همه معاملات</option></select><select data-s="cur" aria-label="ارز"><option value="">همه ارزها</option></select></span>';
+    }
+
+    function period(name, i, fromForm) {
+        var L = LISTS[name], st = L.st, bar = L.bar;
+        var form = bar.querySelector('.apx-ldate'), msg = bar.querySelector('.apx-lmsg');
+        bar.querySelectorAll('.apx-lnav button').forEach(function (b, j) { b.setAttribute('aria-pressed', String(i === j)); });
+        form.hidden = i !== 4; msg.textContent = '';
+        var now = today(0), wd = (new Date(Date.now() + 16200000).getUTCDay() + 1) % 7;
+        if (i === 0) { st.lo = 0; st.hi = Infinity; }
+        else if (i === 1) { st.lo = st.hi = now; }
+        else if (i === 2) { st.lo = today(-wd - 7); st.hi = today(-wd - 1); }
+        else if (i === 3) { st.hi = today(-(now % 100)); st.lo = st.hi - st.hi % 100 + 1; }
+        else if (i === 4) {
+            if (!fromForm) { st.mode = 4; var fi = form.querySelector('.apx-from'); if (fi && !fi.value) { fi.value = String(Math.floor(now / 100)).replace(/(\d{4})(\d{2})/, '$1/$2') + '/01'; form.querySelector('.apx-to').value = String(now).replace(/(\d{4})(\d{2})(\d{2})/, '$1/$2/$3'); } fi && fi.focus(); return; }
+            var a = parseDay(form.querySelector('.apx-from').value), b = parseDay(form.querySelector('.apx-to').value);
+            if (!a || !b || a > b) { msg.textContent = 'تاریخ آغاز و پایان را به شکل ۱۴۰۵/۰۸/۲۵ وارد کنید.'; return; }
+            st.lo = a; st.hi = b;
+        }
+        st.mode = i;
+        apply(name);
+    }
+
+    function rows(L) { return L.tbody ? Array.prototype.slice.call(L.tbody.querySelectorAll(':scope > tr.sales-card-row')) : []; }
+
+    var _sch = {};
+    function schedule(name) {
+        if (_sch[name]) return;
+        _sch[name] = setTimeout(function () { _sch[name] = 0; try { decorate(name); } catch (e) { try { console.warn('apex lists:', e); } catch (_) {} } }, 0);
+    }
+
+    function decorate(name) {
+        var L = LISTS[name];
+        if (!L.bar || !L.tbody) return;
+        // ورود به شخص/خزانه/جنسِ دیگر → فیلترها از نو
+        var k = L.key();
+        if (k !== L.lastKey) { L.lastKey = k; resetUi(name); }
+        var rs = rows(L), n = 0;
+        rs.forEach(function (r) { if (!r.hasAttribute('data-apx-i')) r.setAttribute('data-apx-i', String(n)); n++; });
+        if (name === 'person') { personSubs(rs); personChips(L, rs); }
+        fillSelects(L, rs);
+        if (L.st.asc) reorder(name);
+        apply(name);
+    }
+
+    function resetUi(name) {
+        var L = LISTS[name];
+        L.st = freshState(L);
+        var bar = L.bar;
+        bar.querySelectorAll('.apx-lnav button').forEach(function (b, j) { b.setAttribute('aria-pressed', String(j === 0)); });
+        bar.querySelector('.apx-ldate').hidden = true;
+        bar.querySelector('.apx-lmsg').textContent = '';
+        bar.querySelector('.apx-q').value = '';
+        bar.querySelectorAll('select').forEach(function (s) { s.value = ''; });
+        bar.querySelectorAll('.apx-lflow button').forEach(function (b) { b.setAttribute('aria-pressed', 'true'); });
+    }
+
+    function reorder(name) {
+        var L = LISTS[name], rs = rows(L);
+        if (!rs.length) return;
+        var sorted = rs.slice().sort(function (a, b) { return (+a.getAttribute('data-apx-i')) - (+b.getAttribute('data-apx-i')); });
+        if (L.st.asc) sorted.reverse();
+        var same = sorted.every(function (r, i) { return r === rs[i]; });
+        if (!same) {
+            var tail = null;   // ردیف‌های دیگرِ tbody (مثلاً پیامِ خالی) پس از ردیف‌ها می‌مانند
+            sorted.forEach(function (r) { L.tbody.appendChild(r); });
+            if (L.mo) L.mo.takeRecords();
+        }
+        var ic = L.head.querySelector('.apx-sort i');
+        if (ic) ic.className = 'fas ' + (L.st.asc ? 'fa-arrow-up-short-wide' : 'fa-arrow-down-wide-short');
+    }
+
+    function fillSelects(L, rs) {
+        L.bar.querySelectorAll('select').forEach(function (s) {
+            var which = s.getAttribute('data-s'), seen = {}, opts = [];
+            rs.forEach(function (r) {
+                var li = r.querySelector('.apx-li'); if (!li) return;
+                var v = which === 'type' ? li.getAttribute('data-t') : li.getAttribute('data-cur');
+                if (!v || seen[v]) return; seen[v] = 1; opts.push(v);
+            });
+            var cur = s.value;
+            var first = which === 'type' ? 'همه معاملات' : 'همه ارزها';
+            s.innerHTML = '<option value="">' + first + '</option>' + opts.map(function (v) {
+                var lbl = (which === 'cur' && /^[A-Z]{3}$/.test(v)) ? (curName(v) + ' (' + v + ')') : v;
+                return '<option value="' + esc(v) + '">' + esc(lbl) + '</option>';
+            }).join('');
+            s.value = seen[cur] ? cur : '';
+            L.st[which] = s.value;
+        });
+    }
+
+    function apply(name) {
+        var L = LISTS[name], st = L.st, key = norm(st.q), shown = 0, total = 0;
+        rows(L).forEach(function (r) {
+            var li = r.querySelector('.apx-li');
+            if (!li) return;
+            total++;
+            var d = +li.getAttribute('data-d') || 0, ok = true;
+            if (st.mode !== 0) ok = d >= st.lo && d <= st.hi;
+            if (ok && st.type) ok = li.getAttribute('data-t') === st.type;
+            if (ok && st.cur) ok = li.getAttribute('data-cur') === st.cur;
+            if (ok && li.getAttribute('data-k') && st.off[li.getAttribute('data-k')]) ok = false;
+            if (ok && key) ok = norm(r.textContent).indexOf(key) !== -1;
+            r.classList.toggle('apx-fh', !ok);
+            if (ok) shown++;
+        });
+        var c = L.bar.querySelector('.apx-lcount');
+        if (c) c.textContent = total ? (shown + ' از ' + total + ' معامله • ' + (st.asc ? 'قدیمی‌ترین در بالا' : 'جدیدترین در بالا')) : '';
+        var em = L.tbody && L.tbody.parentNode && L.tbody.parentNode.parentNode ? L.tbody.parentNode.parentNode.querySelector('.apx-lempty') : null;
+        if (total && !shown) {
+            if (!em) { em = document.createElement('div'); em.className = 'apx-lempty'; L.tbody.parentNode.parentNode.appendChild(em); }
+            em.textContent = 'در این فیلتر معامله‌ای پیدا نشد.';
+        } else if (em) em.remove();
+        if (name === 'cash') cashSummary(L);
+    }
+
+    // ---- معاملات شخص: سطرِ وضعیتِ بل + ماندهٔ فعلیِ هر ارز ----
+    function personSubs(rs) {
+        var all = null;
+        rs.forEach(function (r) {
+            if (r.querySelector('.apx-lsub')) return;
+            var id = r.dataset.txId; if (id == null || id === '') return;
+            var li = r.querySelector('.apx-li'); if (!li) return;
+            var t = li.getAttribute('data-t') || '';
+            var isBill = (t === 'فروش' || t === 'خرید' || t === 'برگشت از فروش' || t === 'برگشت از خرید');
+            if (!isBill) return;
+            if (!all) { try { all = (db && db.getTransactions) ? (db.getTransactions() || []) : []; } catch (e) { all = []; } }
+            var tx = all.find(function (x) { return x && String(x.id) === String(id); });
+            if (!tx) return;
+            var total = parseFloat(tx.totalAmount || tx.amount || 0) || 0, rem;
+            if (tx.type === 'برگشت') rem = (tx.remaining != null) ? (parseFloat(tx.remaining) || 0) : total;
+            else { try { rem = (typeof calculateTxRemaining === 'function') ? (parseFloat(calculateTxRemaining(tx)) || 0) : total; } catch (e) { rem = total; } }
+            var paid = Math.max(0, Math.round((total - rem) * 100) / 100);
+            var st = (Math.abs(rem) < 0.005) ? 'تصفیهٔ بل' : (paid > 0 ? 'قسمی' : (tx.type === 'برگشت' ? 'در حساب' : 'نسیه'));
+            var lbl = (t === 'فروش' || t === 'برگشت از خرید') ? 'دریافت' : 'پرداخت';
+            var cn = curName(tx.currency || li.getAttribute('data-cur'));
+            var sub = document.createElement('div');
+            sub.className = 'apx-lsub';
+            sub.innerHTML = '<b>' + st + '</b><span>' + lbl + ' ' + esc(fmtN(paid)) + ' ' + esc(cn) + '</span><span>باقی بل <b>' + esc(fmtN(Math.max(0, rem))) + '</b> ' + esc(cn) + '</span>';
+            li.parentNode.appendChild(sub);
+        });
+    }
+    function personChips(L, rs) {
+        var box = L.bar.querySelector('.apx-chips'); if (!box) return;
+        var sorted = rs.slice().sort(function (a, b) { return (+a.getAttribute('data-apx-i')) - (+b.getAttribute('data-apx-i')); });
+        var seen = {}, out = [];
+        sorted.forEach(function (r) {
+            var li = r.querySelector('.apx-li'); if (!li) return;
+            var c = li.getAttribute('data-cur'); if (!c || seen[c]) return;
+            seen[c] = 1;
+            var bs = li.getAttribute('data-bs') || 'z';
+            out.push('<div class="apx-chip"><span>' + esc(curName(c)) + ' <bdi>' + esc(c) + '</bdi></span><strong>' + esc(li.getAttribute('data-bn') || '0') + '</strong><b class="apx-' + bs + '">' + esc(li.getAttribute('data-bl') || '') + '</b></div>');
+        });
+        box.innerHTML = out.join('');
+    }
+
+    // ---- معاملات خزانه: «ارز | جمع ورود | جمع خروج | موجودی فعلی» برای ردیف‌های نمایش‌داده‌شده ----
+    function cashSummary(L) {
+        var box = L.bar.querySelector('.apx-cbsum'); if (!box) return;
+        var bal = {}, order = [];
+        var os = $('cashbox-transactions-summary');
+        if (os) os.querySelectorAll('.cbtx-sum-row').forEach(function (row) {
+            var sp = row.querySelectorAll('span');
+            if (sp.length < 5) return;
+            var v = (sp[4].textContent || '').replace(/^[^:]*:\s*/, '').trim(), i = v.indexOf(' ');
+            var lbl = i === -1 ? '' : v.substr(i + 1).trim(), num = i === -1 ? v : v.substr(0, i);
+            if (!lbl) return;
+            if (!(lbl in bal)) order.push(lbl);
+            bal[lbl] = num;
+        });
+        var sums = {};
+        rows(L).forEach(function (r) {
+            if (r.classList.contains('apx-fh')) return;
+            var li = r.querySelector('.apx-li'); if (!li) return;
+            var c = li.getAttribute('data-cur') || '', k = li.getAttribute('data-k');
+            var a = parseFloat(r.dataset.amount) || 0;
+            if (!sums[c]) sums[c] = { i: 0, o: 0 };
+            if (k === 'in') sums[c].i += a; else if (k === 'out') sums[c].o += a;
+            if (!(c in bal) && order.indexOf(c) === -1) order.push(c);
+        });
+        var f = L.st.cur;
+        var lines = order.filter(function (c) { return !f || f === c; }).map(function (c) {
+            var s = sums[c] || { i: 0, o: 0 };
+            return '<div class="apx-sl"><b>' + esc(c) + '</b><b class="apx-in">' + esc(fmtN(Math.round(s.i * 100) / 100)) + '</b><b class="apx-out">' + esc(fmtN(Math.round(s.o * 100) / 100)) + '</b><b>' + esc(bal[c] != null ? bal[c] : '—') + '</b></div>';
+        });
+        box.innerHTML = '<div class="apx-sl apx-sh"><span>ارز</span><span>جمع ورود</span><span>جمع خروج</span><span>موجودی فعلی</span></div>' +
+            (lines.join('') || '<div class="apx-sl"><span style="grid-column:1/-1;color:var(--text-muted,#64748b);font-size:12px;">بدون معامله</span></div>');
+    }
+
+    function buildAll() { var ok = true; Object.keys(LISTS).forEach(function (n) { if (!build(n)) ok = false; }); return ok; }
+    function boot() { if (!buildAll()) { var i = 0, t = setInterval(function () { if (buildAll() || ++i > 80) clearInterval(t); }, 400); } }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+    window.apexLists216 = { decorate: decorate, apply: apply, period: period, LISTS: LISTS };
+})();
+
+// ════════════════════════════════════════════════════════════════════════════════
+//  (APEX 2.1.6) حالتِ تاریک — از نو، با الهام از حالتِ تاریکِ X (Lights out):
+//  زمینهٔ سیاهِ خالص، سطح‌ها #16181c، خط‌ها #2f3336، متن #e7e9ea، متنِ دوم #8b8f94، تأکید #1d9bf0.
+//  ۱) همهٔ قاعده‌های موجودِ «dark-mode» (CSSِ برنامه و استایل‌های تزریقی) در زمانِ اجرا به این
+//     پالت نگاشت می‌شوند (رنگ‌های معنایی مثل سبز/سرخ/زرد دست نمی‌خورند).
+//  ۲) یک لایهٔ تکمیلی برای سطح‌هایی که پیش‌تر در حالتِ تاریک رنگِ روشن داشتند.
+//  فقط ظاهر است؛ هیچ داده یا تنظیمی (جز همان کلیدِ قبلیِ darkMode) نوشته نمی‌شود.
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    if (typeof document === 'undefined' || window.__apexXDark) return;
+    window.__apexXDark = true;
+
+    var MAP = {
+        // زمینه‌های خیلی تیره → سیاه
+        '15,23,42': '0,0,0', '2,6,23': '0,0,0', '11,18,32': '0,0,0', '11,18,34': '0,0,0', '17,24,39': '0,0,0', '17,28,51': '0,0,0', '12,19,34': '0,0,0',
+        // سطح‌ها (کارت/پنل) → #16181c
+        '30,41,59': '22,24,28', '23,32,51': '22,24,28', '22,35,58': '22,24,28', '23,34,54': '22,24,28', '23,35,58': '22,24,28',
+        '22,32,50': '22,24,28', '26,38,64': '22,24,28', '22,38,61': '22,24,28', '31,41,55': '22,24,28', '30,58,95': '22,24,28',
+        // سطحِ برجسته/هاور → #202327
+        '39,52,73': '32,35,39', '38,52,74': '32,35,39', '37,51,71': '32,35,39', '34,52,82': '32,35,39', '43,58,82': '32,35,39', '45,74,122': '32,35,39', '55,65,81': '32,35,39',
+        // خط و حاشیه → #2f3336
+        '51,65,85': '47,51,54', '71,85,105': '62,65,68', '75,85,99': '62,65,68',
+        // متنِ دوم → #8b8f94
+        '148,163,184': '139,143,148', '133,149,171': '139,143,148', '147,180,222': '139,143,148', '100,116,139': '113,118,123', '156,163,175': '139,143,148',
+        // متنِ اصلی → #e7e9ea
+        '241,245,249': '231,233,234', '226,232,240': '231,233,234', '248,250,252': '231,233,234', '219,230,247': '231,233,234', '203,213,225': '196,199,202', '229,231,235': '231,233,234',
+        // آبی‌های تأکید → #1d9bf0
+        '59,130,246': '29,155,240', '37,99,235': '29,155,240', '96,165,250': '29,155,240', '147,197,253': '29,155,240', '191,219,254': '29,155,240', '99,102,241': '29,155,240',
+        '30,58,138': '0,52,87'
+    };
+    function hex2rgb(h) {
+        h = h.replace('#', '');
+        if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+        return parseInt(h.substr(0, 2), 16) + ',' + parseInt(h.substr(2, 2), 16) + ',' + parseInt(h.substr(4, 2), 16);
+    }
+    function mapVal(v) {
+        if (!v || v.indexOf('var(') === 0 && v.indexOf('#') === -1 && v.indexOf('rgb') === -1) return v;
+        var out = v.replace(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(,\s*[\d.]+\s*)?\)/g, function (m, r, g, b, a) {
+            var k = r + ',' + g + ',' + b, t = MAP[k];
+            if (!t) return m;
+            return a ? 'rgba(' + t + a + ')' : 'rgb(' + t + ')';
+        });
+        out = out.replace(/#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b/g, function (m) {
+            var t = MAP[hex2rgb(m)];
+            return t ? 'rgb(' + t + ')' : m;
+        });
+        return out;
+    }
+    var done = typeof WeakSet !== 'undefined' ? new WeakSet() : null;
+    function isDarkSel(s) { return /\bdark-mode\b/.test(s); }
+    function fixRule(rule, parent, idx) {
+        if (!rule) return 0;
+        if (rule.cssRules && !rule.selectorText) {   // @media / @supports
+            var n = 0; for (var i = rule.cssRules.length - 1; i >= 0; i--) n += fixRule(rule.cssRules[i], rule, i); return n;
+        }
+        var sel = rule.selectorText; if (!sel || !isDarkSel(sel)) return 0;
+        var st = rule.style, changes = [];
+        for (var j = 0; j < st.length; j++) {
+            var p = st[j], v = st.getPropertyValue(p), nv = mapVal(v);
+            if (nv !== v) changes.push([p, nv, st.getPropertyPriority(p)]);
+        }
+        ['background', 'border', 'border-top', 'border-bottom', 'border-left', 'border-right', 'border-color', 'outline', 'color'].forEach(function (p) {
+            var v = st.getPropertyValue(p);
+            if (!v || v.indexOf('var(') === -1) return;
+            var nv = navyFix(p, v, sel, false);
+            if (nv != null) changes.push([p, mapVal(nv), st.getPropertyPriority(p)]);
+        });
+        if (!changes.length) return 0;
+        var parts = sel.split(',');
+        var darkParts = parts.filter(function (s) { return isDarkSel(s); });
+        if (darkParts.length === parts.length) {
+            changes.forEach(function (c) { st.setProperty(c[0], c[1], c[2]); });
+        } else if (parent && parent.insertRule) {
+            // قاعدهٔ مختلط: فقط بخشِ تاریک یک قاعدهٔ تازه می‌گیرد؛ حالتِ روشن دست نمی‌خورد
+            var body = changes.map(function (c) { return c[0] + ':' + c[1] + (c[2] ? ' !important' : ''); }).join(';');
+            try { parent.insertRule(darkParts.join(',') + '{' + body + '}', idx + 1); } catch (e) {}
+        }
+        return changes.length;
+    }
+    // قاعده‌های عادی (حالتِ روشن) که رنگِ سرمه‌ایِ برند دارند: یک نسخهٔ «body.dark-mode …» با رنگِ
+    // مناسبِ تاریک کنارشان ساخته می‌شود (خودِ قاعدهٔ روشن دست نمی‌خورد).
+    var NAVY = { '30,58,95': 1, '27,42,74': 1, '36,59,94': 1, '22,44,74': 1, '30,58,96': 1 };
+    var SLATE_TXT = { '30,41,59': 1, '15,23,42': 1, '51,65,85': 1, '27,42,74': 1, '30,58,95': 1, '17,24,39': 1, '31,41,55': 1 };
+    var NAVYVARS = {};
+    var SKIP = /preview|print|invoice|bill-paper|bset-pv|hdr-logo|@page/i;
+    function trip(v) {
+        var m = String(v).trim().match(/^#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/); if (m) return hex2rgb(m[0]);
+        m = String(v).match(/^\s*rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/); return m ? m[1] + ',' + m[2] + ',' + m[3] : '';
+    }
+    function collectVars(rule) {
+        if (rule && rule.cssRules && !rule.selectorText) { for (var i = 0; i < rule.cssRules.length; i++) collectVars(rule.cssRules[i]); return; }
+        if (!rule || !rule.style || !rule.selectorText || isDarkSel(rule.selectorText)) return;
+        for (var j = 0; j < rule.style.length; j++) {
+            var p = rule.style[j]; if (p.indexOf('--') !== 0) continue;
+            var t = trip(rule.style.getPropertyValue(p));
+            if (NAVY[t] || t === '30,41,59') NAVYVARS[p] = t;
+        }
+    }
+    function navyFix(prop, v, sel, lightBg) {
+        var hit = false, isText = (prop === 'color' || prop === '-webkit-text-fill-color');
+        if (isText && lightBg) return null;
+        v = v.replace(/var\(\s*(--[\w-]+)\s*(,[^)]*)?\)/g, function (m, name, fb) { return NAVYVARS[name] ? 'rgb(' + NAVYVARS[name] + ')' : (fb ? fb.replace(/^,\s*/, '') : m); });
+        v = v.replace(/#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b/g, function (m) { return 'rgb(' + hex2rgb(m) + ')'; });
+        var out = v.replace(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(,\s*[\d.]+\s*)?\)/g, function (m, r, g, b, a) {
+            var k = r + ',' + g + ',' + b;
+            if (isText ? !SLATE_TXT[k] : !(NAVY[k] || (k === '30,41,59' && /^background/.test(prop)))) return m;
+            hit = true;
+            var t;
+            if (isText) t = '231,233,234';
+            else if (prop.indexOf('border') !== -1 || prop.indexOf('outline') !== -1 || prop === 'box-shadow') t = '47,51,54';
+            else if (/active|btn|fab|button|selected|badge|tab|chip|toggle|switch|primary|-on\b|checked/i.test(sel)) t = '29,155,240';
+            else t = '22,24,28';
+            return a ? 'rgba(' + t + a + ')' : 'rgb(' + t + ')';
+        });
+        return hit ? out : null;
+    }
+    function darkSel(sel) {
+        var parts = sel.split(','), out = [];
+        parts.forEach(function (p) {
+            p = p.trim(); if (!p || SKIP.test(p)) return;
+            if (/^(:root|html)\b/.test(p)) return;
+            if (/^body\b/.test(p)) out.push(p.replace(/^body/, 'body.dark-mode'));
+            else out.push('body.dark-mode ' + p);
+        });
+        return out.join(',');
+    }
+    function genDark(rule, parent, idx) {
+        if (!rule || !parent || !parent.insertRule) return;
+        var sel = rule.selectorText; if (!sel || isDarkSel(sel) || SKIP.test(sel)) return;
+        var st = rule.style, decl = [];
+        var bgT = trip(st.getPropertyValue('background-color')), lightBg = false;
+        if (bgT) { var q = bgT.split(',').map(Number); lightBg = (0.2126 * q[0] + 0.7152 * q[1] + 0.0722 * q[2]) > 150; }
+        for (var j = 0; j < st.length; j++) {
+            var p = st[j];
+            if (!/^(color|background-color|background-image|border-(top|right|bottom|left)-color|outline-color|box-shadow|-webkit-text-fill-color)$/.test(p)) continue;
+            var v = st.getPropertyValue(p), nv = navyFix(p, v, sel, lightBg);
+            if (nv != null) decl.push(p + ':' + nv + (st.getPropertyPriority(p) ? ' !important' : ''));
+        }
+        ['background', 'border', 'border-top', 'border-bottom', 'border-left', 'border-right', 'border-color', 'outline'].forEach(function (p) {
+            var v = st.getPropertyValue(p);
+            if (!v || v.indexOf('var(') === -1) return;
+            var nv = navyFix(p, v, sel, lightBg);
+            if (nv != null) decl.push(p + ':' + nv + (st.getPropertyPriority(p) ? ' !important' : ''));
+        });
+        if (!decl.length) return;
+        var ds = darkSel(sel); if (!ds) return;
+        try { parent.insertRule(ds + '{' + decl.join(';') + '}', idx + 1); } catch (e) {}
+    }
+    function walkGen(rule, parent, idx) {
+        if (rule && rule.cssRules && !rule.selectorText) { for (var i = rule.cssRules.length - 1; i >= 0; i--) walkGen(rule.cssRules[i], rule, i); return; }
+        genDark(rule, parent, idx);
+    }
+    function fixSheet(sh) {
+        if (!sh || (done && done.has(sh))) return;
+        var rules; try { rules = sh.cssRules; } catch (e) { return; }   // برگهٔ دامنهٔ دیگر
+        if (!rules) return;
+        if (done) done.add(sh);
+        if (sh.ownerNode && sh.ownerNode.id === 'apex-216-xdark-css') return;
+        for (var i = rules.length - 1; i >= 0; i--) { try { fixRule(rules[i], sh, i); } catch (e) {} }
+        for (var c = 0; c < rules.length; c++) { try { collectVars(rules[c]); } catch (e) {} }
+        for (var k = rules.length - 1; k >= 0; k--) { try { walkGen(rules[k], sh, k); } catch (e) {} }
+    }
+    function fixAll() {
+        for (var i = 0; i < document.styleSheets.length; i++) { try { var rr = document.styleSheets[i].cssRules; for (var c = 0; c < rr.length; c++) collectVars(rr[c]); } catch (e) {} }
+        for (var j = 0; j < document.styleSheets.length; j++) fixSheet(document.styleSheets[j]);
+    }
+
+    // ---- لایهٔ تکمیلیِ X ----
+    var B = 'body.dark-mode';
+    var css = document.createElement('style');
+    css.id = 'apex-216-xdark-css';
+    css.textContent = [
+        B + '{--bg-body:#000;--bg-surface:#16181c;--bg-sidebar:#000;--bg-input:#000;--text-main:#e7e9ea;--text-muted:#8b8f94;--text-on-dark:#e7e9ea;--text-inverse:#0f1419;' +
+            '--border-color:#2f3336;--border-focus:#1d9bf0;--table-head-bg:#16181c;--table-head-text:#e7e9ea;--table-row-hover:rgba(231,233,234,.03);--table-border:#2f3336;' +
+            '--primary:#1d9bf0;--primary-gradient:linear-gradient(135deg,#1d9bf0 0%,#1a8cd8 100%);--info:#1d9bf0;--accent:#7856ff;' +
+            '--shadow-sm:none;--shadow-md:0 0 0 1px #2f3336;--shadow-lg:rgba(255,255,255,.2) 0 0 15px,rgba(255,255,255,.15) 0 0 3px 1px;--shadow-input:0 0 0 2px rgba(29,155,240,.35);' +
+            '--nd-bg:#000;--nd-card:#16181c;--nd-card-head:#16181c;--nd-border:#2f3336;--nd-text:#e7e9ea;--nd-text-soft:#8b8f94;--nd-shadow:none;--nd-donut-empty:#2f3336;' +
+            'background:#000 !important;color:#e7e9ea;color-scheme:dark;}',
+        'html:has(body.dark-mode){background:#000;color-scheme:dark;}',
+        B + ' .main-content,' + B + ' .content,' + B + ' .section,' + B + ' main{background-color:transparent;}',
+        // نوارهای بالا (سرتیترِ لیست/فورم)
+        B + ' .list-header-filter,' + B + ' .bill-header-bar,' + B + ' .section-header,' + B + ' .dash-topbar,' + B + ' .top-bar,' + B + ' .header-bar{background:rgba(0,0,0,.88) !important;border-bottom:1px solid #2f3336 !important;box-shadow:none !important;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);}',
+        // سایدبار و نوارِ پایین
+        B + ' .sidebar,' + B + ' .settings-sidebar{background:#000 !important;border-left:1px solid #2f3336 !important;border-right:1px solid #2f3336 !important;}',
+        B + ' .bottom-nav,' + B + ' .mobile-bottom-nav,' + B + ' .bottom-navigation,' + B + ' nav.bottom-bar{background:rgba(0,0,0,.9) !important;border-top:1px solid #2f3336 !important;box-shadow:none !important;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);}',
+        // ورودی‌ها
+        B + ' input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=range]),' + B + ' select,' + B + ' textarea{background-color:#000;color:#e7e9ea;border-color:#2f3336;}',
+        B + ' input:focus,' + B + ' select:focus,' + B + ' textarea:focus{border-color:#1d9bf0 !important;box-shadow:0 0 0 1px #1d9bf0 !important;}',
+        B + ' input::placeholder,' + B + ' textarea::placeholder{color:#71767b !important;opacity:1;}',
+        B + ' select option{background:#16181c;color:#e7e9ea;}',
+        B + ' .bill-field{background-color:#000 !important;border-color:#2f3336 !important;}',
+        B + ' .bill-field input,' + B + ' .bill-field select,' + B + ' .bill-field textarea{background:transparent !important;}',
+        // کارت‌ها و سطح‌های عمومی
+        B + ' .card,' + B + ' .stat-card,' + B + ' .modal-content,' + B + ' .bill-layout,' + B + ' .form-container,' + B + ' .settings-card,' + B + ' .cash-box-card,' + B + ' .fin-cb-card,' + B + ' .person-card,' + B + ' .product-card,' + B + ' .sales-card,' + B + ' .filter-menu,' + B + ' .sort-menu{background-color:#16181c !important;border-color:#2f3336 !important;color:#e7e9ea;box-shadow:none !important;}',
+        B + ' .apx-lsec .sales-card.apx-li{background:transparent !important;}',
+        B + ' .table-container,' + B + ' table{background-color:#000;border-color:#2f3336;}',
+        B + ' th{background-color:#16181c !important;color:#e7e9ea !important;border-color:#2f3336 !important;}',
+        B + ' td{border-color:#2f3336;}',
+        B + ' tbody tr:hover{background-color:rgba(231,233,234,.03);}',
+        // منوها و پنجره‌های شناور (برخی رنگِ روشنِ inline دارند)
+        B + ' .floating-action-toolbar,' + B + ' .dropdown-menu,' + B + ' .context-menu,' + B + ' .apx-dc-menu{background:#000 !important;border:1px solid #2f3336 !important;box-shadow:rgba(255,255,255,.2) 0 0 15px,rgba(255,255,255,.15) 0 0 3px 1px !important;color:#e7e9ea !important;}',
+        B + ' .floating-action-toolbar button span{color:#e7e9ea !important;}',
+        B + ' .floating-action-toolbar button:hover{background:rgba(231,233,234,.06) !important;}',
+        B + ' .modal,' + B + ' .modal-overlay,' + B + ' .apex-modal-backdrop{background-color:rgba(91,112,131,.4);}',
+        B + ' .modal-content,' + B + ' .apex-dlg-card,' + B + ' .swal2-popup{background:#000 !important;border:1px solid #2f3336 !important;border-radius:16px;color:#e7e9ea !important;}',
+        // دکمه‌ها
+        B + ' .btn-primary,' + B + ' button.primary,' + B + ' .bill-btn-save{background:#1d9bf0 !important;border-color:#1d9bf0 !important;color:#fff !important;}',
+        B + ' .btn-primary:hover,' + B + ' .bill-btn-save:hover{background:#1a8cd8 !important;}',
+        B + ' .btn-secondary{background:transparent !important;border:1px solid #536471 !important;color:#e7e9ea !important;}',
+        B + ' a{color:#1d9bf0;}',
+        // اسکرول‌بار
+        B + ' ::-webkit-scrollbar{width:10px;height:10px;}' + B + ' ::-webkit-scrollbar-track{background:#000;}' + B + ' ::-webkit-scrollbar-thumb{background:#2f3336;border-radius:8px;border:2px solid #000;}',
+        // لیست‌های تازهٔ 2.1.6
+        B + ' .apx-lsec .table-container{background:#000 !important;border-color:#2f3336 !important;}',
+        B + ' .apx-lhead{background:#16181c;color:#8b8f94;}',
+        B + ' .apx-lsec{--apx-in:#1d9bf0;--apx-sin:#1d9bf0;--apx-out:#f4212e;--apx-sout:#f4212e;--apx-fx:#ff7a00;--apx-sfx:#ff7a00;--apx-snt:#536471;--apx-tint:rgba(231,233,234,.04);}',
+        // داشبورد
+        B + ' #dashboard .nd-card{background:#16181c !important;border-color:#2f3336 !important;}',
+        B + ' #dashboard .nd-card-head{background:#16181c !important;border-bottom-color:#2f3336 !important;}',
+        // دکمه‌ها و کارت‌هایی که در حالتِ تاریک هم رنگِ روشن داشتند
+        B + ' .bill-pill:not(#_x):not(.bill-pill-active),' + B + ' .rp-cur-btn:not(#_x):not(.active),' + B + ' .fin-transfer-btn-new:not(#_x){background:transparent !important;border:1px solid #536471 !important;color:#e7e9ea !important;}',
+        B + ' .bill-pill:not(#_x):not(.bill-pill-active) i,' + B + ' .fin-transfer-btn-new:not(#_x) i{color:#1d9bf0 !important;}',
+        B + ' .bill-pill:not(#_x):not(.bill-pill-active):hover,' + B + ' .rp-cur-btn:not(#_x):not(.active):hover{background:rgba(231,233,234,.08) !important;}',
+        B + ' .wk-btn.active:not(#_x){background:#1d9bf0 !important;color:#fff !important;border-color:#1d9bf0 !important;}',
+        B + ' .cash-box-card.fin-cb-card.fin-cb-beige:not(#_x){background:#16181c !important;color:#e7e9ea !important;box-shadow:0 0 0 1px #2f3336, 5px -5px 0 0 #1d9bf0 !important;}',
+        B + ' .fin-cb-card.fin-cb-beige:not(#_x) .fin-cb-name,' + B + ' .fin-cb-card.fin-cb-beige:not(#_x) .fin-cb-kebab,' + B + ' .fin-cb-card.fin-cb-beige:not(#_x) *{color:#e7e9ea !important;}',
+        B + ' .cash-box-card.fin-cb-card.fin-cb-navy:not(#_x){background:#000 !important;color:#e7e9ea !important;box-shadow:0 0 0 1px #2f3336 !important;}',
+        B + ' .bottom-nav .nav-btn:not(#_x){color:#8b8f94 !important;}' + B + ' .bottom-nav .nav-btn:not(#_x) span{color:inherit !important;}',
+        B + ' .bottom-nav .nav-btn.active:not(#_x){background:#1d9bf0 !important;color:#fff !important;box-shadow:none !important;}',
+        B + ' .bill-btn-cancel:not(#_x),' + B + ' .bill-btn-print:not(#_x){background:transparent !important;border:1px solid #536471 !important;color:#e7e9ea !important;box-shadow:none !important;}',
+        B + ' .bill-btn-cancel:not(#_x):hover,' + B + ' .bill-btn-print:not(#_x):hover{background:rgba(231,233,234,.08) !important;}',
+        B + ' .pdc-badge:not(#_x),' + B + ' .pdc-badge:not(#_x) *{color:#fff !important;}',
+        B + ' .receipt-dest-tab:not(#_x):not(.is-active){background:transparent !important;border-color:#2f3336 !important;color:#e7e9ea !important;}',
+        B + ' .fin-cb-card .fin-cb-kebab:not(#_x){background:transparent !important;color:#e7e9ea !important;}',
+        // فورم‌های بل
+        B + ' .bill-more-panel,' + B + ' .bill-items-table,' + B + ' .bill-body{background-color:transparent;}'
+    ].join('\n');
+    (document.head || document.documentElement).appendChild(css);
+
+    fixAll();
+    // استایل‌هایی که بعداً اضافه می‌شوند هم نگاشت شوند
+    if (typeof MutationObserver !== 'undefined') {
+        var t = 0;
+        new MutationObserver(function () { if (t) return; t = setTimeout(function () { t = 0; fixAll(); }, 50); })
+            .observe(document.head || document.documentElement, { childList: true, subtree: true });
+    }
+    window.addEventListener('load', function () { setTimeout(fixAll, 0); });
+    window.apexXDarkFix = fixAll;
+})();
+
+// ════════════════════════════════════════════════════════════════════════════════
+//  (APEX 2.1.6) امور مالی ← «شرکا و مضاربت» + گزینه‌های کارمند (تغییر معاش، حاضری، روزنامچه)
+//  • شرکا: ثبتِ شریک (سرمایهٔ پول/جنس/دارایی، جدید یا موجود)، سهم و شرایط، و عملیاتِ شریک از منوی ⋮.
+//    پولِ شریک از همان مسیرِ فورمِ «افزودن/برداشت خزانه» (updateCashboxBalance + لاگِ خزانه) وارد/خارج
+//    می‌شود؛ جنسِ شریک از همان مسیرِ «ورودی/خروجیِ جنس» (saveTransfer + adjustProductStockById).
+//    دفترِ شرکا در کلیدِ apex-partners نگه‌داری و از مسیرِ store_settings میانِ دستگاه‌ها همگام می‌شود.
+//  • کارمندان: تغییرِ معاش با تاریخِ اجرا (معاشِ قبلی در تاریخچه می‌ماند؛ معاشِ کارمند از تاریخِ اجرا
+//    عوض می‌شود)، حاضری دستی/دستگاه (CSV یا attlog دستگاه‌های ZKTeco)، کسرِ پیشنهادی و روزنامچه.
+//    هیچ پرداختی خودکار انجام نمی‌شود و محاسبهٔ معاش/پرداختیِ موجود تغییر نمی‌کند.
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    if (typeof document === 'undefined' || window.__apexBiz216) return;
+    window.__apexBiz216 = true;
+
+    function $(id) { return document.getElementById(id); }
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function en(s) { return String(s == null ? '' : s).replace(/[۰-۹]/g, function (c) { return '۰۱۲۳۴۵۶۷۸۹'.indexOf(c); }).replace(/[٠-٩]/g, function (c) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(c); }).replace(/٫/g, '.').replace(/[٬,]/g, ''); }
+    function num(v) { var n = parseFloat(en(v)); return isFinite(n) ? n : 0; }
+    function r2(n) { return Math.round((+n + Number.EPSILON) * 100) / 100; }
+    function fmt(n) { try { if (typeof formatNumber === 'function') return formatNumber(r2(n)); } catch (e) {} return String(r2(n)); }
+    function base() { try { return (typeof _baseCur === 'function') ? _baseCur() : 'AFN'; } catch (e) { return 'AFN'; } }
+    function curLbl(c) { try { return (typeof getCurrencyLabel === 'function') ? getCurrencyLabel(c) : c; } catch (e) { return c; } }
+    function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+    function msg(t, m) { try { if (typeof showMessage === 'function') return showMessage(t, m); } catch (e) {} alert(m); }
+    function toast(m) { try { if (typeof showToast === 'function') return showToast(m, 'success'); } catch (e) {} }
+    function rd(k, d) { try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return (v && typeof v === 'object') ? v : d; } catch (e) { return d; } }
+    function wr(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { msg('خطا', 'ذخیره ممکن نشد: ' + (e && e.message)); return false; } try { window.dispatchEvent(new CustomEvent('jouya-data-change', { detail: { reason: k } })); } catch (e) {} return true; }
+    function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+    // ---- تاریخِ شمسی ----
+    var FMT = null;
+    try { FMT = new Intl.DateTimeFormat('en-US-u-ca-persian', { timeZone: 'Asia/Kabul', year: 'numeric', month: '2-digit', day: '2-digit' }); } catch (e) {}
+    function pad(n) { n = String(n); return n.length < 2 ? '0' + n : n; }
+    function jToday() {
+        if (!FMT) return '';
+        var v = {}; FMT.formatToParts(new Date()).forEach(function (p) { v[p.type] = en(p.value); });
+        return v.year + '/' + pad(v.month) + '/' + pad(v.day);
+    }
+    function jNorm(s) { var m = en(s).trim().match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/); return m ? (m[1] + '/' + pad(m[2]) + '/' + pad(m[3])) : ''; }
+    function jValid(s) { var m = jNorm(s).match(/^(\d{4})\/(\d{2})\/(\d{2})$/); if (!m) return false; var mo = +m[2], d = +m[3]; return mo >= 1 && mo <= 12 && d >= 1 && d <= (mo <= 6 ? 31 : 30); }
+    function nowTime() { try { var t = (typeof _nowJalaliDateTime === 'function') ? _nowJalaliDateTime() : ''; var i = t.indexOf(' '); return i === -1 ? '' : t.substr(i + 1); } catch (e) { return ''; } }
+    function stamp() { return (typeof _nowJalaliDateTime === 'function') ? _nowJalaliDateTime() : new Date().toISOString(); }
+    // میلادی (از دستگاه) ← شمسی
+    function g2j(iso) { try { var d = new Date(iso + 'T12:00:00Z'); if (isNaN(d) || !FMT) return ''; var v = {}; FMT.formatToParts(d).forEach(function (p) { v[p.type] = en(p.value); }); return v.year + '/' + pad(v.month) + '/' + pad(v.day); } catch (e) { return ''; } }
+
+    // ---- سطوحِ مشترکِ رابط ----
+    var css = document.createElement('style');
+    css.id = 'apex-216-biz-css';
+    css.textContent = [
+        '.apb-page .bill-body{display:flex;flex-direction:column;gap:12px;}',
+        '.apb-sec{font-weight:800;font-size:.95rem;color:var(--text-main,#0f172a);display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;}',
+        '.apb-sec small{font-weight:500;color:var(--text-muted,#64748b);font-size:.75rem;}',
+        '.apb-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;}',
+        '@media (max-width:700px){.apb-grid{grid-template-columns:1fr;}}',
+        '.apb-seg{display:flex;gap:4px;padding:3px;border:1px solid var(--border-color,#cbd5e1);border-radius:11px;}',
+        '.apb-seg button{flex:1;min-height:36px;border:0;border-radius:8px;background:transparent;color:var(--text-muted,#64748b);font:inherit;font-weight:700;cursor:pointer;}',
+        '.apb-seg button.active{background:var(--primary,#2563eb);color:#fff;}',
+        '.apb-panel{border:1px solid var(--border-color,#cbd5e1);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:9px;}',
+        '.apb-panelhead{display:flex;justify-content:space-between;align-items:center;font-weight:800;}',
+        '.apb-sum{border:1px solid var(--border-color,#cbd5e1);border-radius:12px;padding:4px 12px;}',
+        '.apb-line{display:flex;justify-content:space-between;gap:10px;padding:6px 0;font-size:.86rem;}',
+        '.apb-line + .apb-line{border-top:1px dashed var(--border-color,#e2e8f0);}',
+        '.apb-line span{color:var(--text-muted,#64748b);}.apb-line b{direction:ltr;}',
+        '.apb-pos{color:#16a34a;}.apb-neg{color:#dc2626;}body.dark-mode .apb-pos{color:#00ba7c;}body.dark-mode .apb-neg{color:#f4212e;}',
+        '.apb-hint{font-size:.78rem;color:var(--text-muted,#64748b);line-height:1.7;}',
+        '.apb-err{display:none;color:#dc2626;font-size:.85rem;font-weight:700;padding:8px 10px;border:1px solid rgba(220,38,38,.35);border-radius:10px;}',
+        '.apb-err.show{display:block;}',
+        '.apb-ro{flex:1;padding:0 6px;color:var(--text-main,#0f172a);font-size:.88rem;}',
+        '.apb-add{border:1px dashed var(--border-color,#94a3b8);background:transparent;color:var(--primary,#2563eb);border-radius:11px;min-height:40px;font:inherit;font-weight:700;cursor:pointer;}',
+        '.apb-rm{border:0;background:transparent;color:#dc2626;font:inherit;font-size:.8rem;cursor:pointer;}',
+        '.apb-check{display:flex;align-items:center;gap:8px;font-size:.88rem;}',
+        '.apb-list{max-width:1000px;margin:12px auto;padding:0 12px 90px;display:flex;flex-direction:column;gap:10px;}',
+        '.apb-card{border:1px solid var(--border-color,#e2e8f0);border-radius:14px;background:var(--bg-surface,#fff);padding:12px 14px;display:grid;grid-template-columns:minmax(0,1.4fr) repeat(4,minmax(0,1fr)) 34px;gap:8px;align-items:center;position:relative;}',
+        '.apb-card h4{margin:0;font-size:1rem;}.apb-card p{margin:2px 0 0;font-size:.76rem;color:var(--text-muted,#64748b);}',
+        '.apb-kv{font-size:.74rem;color:var(--text-muted,#64748b);}.apb-kv b{display:block;font-size:.95rem;color:var(--text-main,#0f172a);direction:ltr;text-align:right;}',
+        '.apb-pill{display:inline-block;font-size:.7rem;padding:1px 8px;border-radius:20px;border:1px solid currentColor;margin-right:6px;}',
+        '.apb-pill.on{color:#16a34a;}.apb-pill.off{color:#94a3b8;}',
+        '@media (max-width:700px){.apb-card{grid-template-columns:1fr 1fr 34px;}.apb-card .apb-head{grid-column:1/3;}.apb-card .apb-k{grid-column:auto;}.apb-card .product-card-actions{grid-column:3;grid-row:1;}}',
+        '.apb-owner{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;font-size:.82rem;color:var(--text-muted,#64748b);}',
+        '.apb-owner button{border:1px solid var(--border-color,#cbd5e1);background:transparent;border-radius:10px;padding:5px 10px;font:inherit;color:var(--text-main,#0f172a);cursor:pointer;}',
+        '.apb-hist{border:1px solid var(--border-color,#e2e8f0);border-radius:12px;padding:10px 12px;}',
+        '.apb-hist .top{display:flex;justify-content:space-between;gap:8px;font-weight:700;}.apb-hist p{margin:4px 0;font-size:.82rem;}.apb-hist small{color:var(--text-muted,#64748b);font-size:.74rem;}',
+        '.apb-tabs{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;}',
+        '.apb-tabs button{min-height:36px;padding:0 14px;border-radius:10px;border:1px solid var(--border-color,#cbd5e1);background:transparent;color:var(--text-muted,#64748b);font:inherit;font-weight:700;cursor:pointer;}',
+        '.apb-tabs button.active{color:var(--primary,#2563eb);border-color:var(--primary,#2563eb);}',
+        '.apb-empty{text-align:center;color:var(--text-muted,#64748b);padding:26px 8px;}',
+        '.apb-rec{border:1px solid var(--border-color,#e2e8f0);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;}',
+        '.apb-rec .top{display:flex;justify-content:space-between;align-items:center;gap:8px;}',
+        '.apb-tag{font-size:.72rem;border-radius:20px;padding:1px 9px;border:1px solid var(--border-color,#cbd5e1);color:var(--text-muted,#64748b);}',
+        '.apb-ghost{border:1px solid var(--border-color,#cbd5e1);background:transparent;border-radius:10px;min-height:36px;padding:0 12px;font:inherit;color:var(--text-main,#0f172a);cursor:pointer;}',
+        '.apb-file{position:relative;overflow:hidden;display:inline-flex;align-items:center;}.apb-file input{position:absolute;inset:0;opacity:0;cursor:pointer;}',
+        '.apb-map{display:grid;grid-template-columns:1fr 130px;gap:6px 10px;align-items:center;font-size:.85rem;}',
+        '.apb-map input{height:34px;border-radius:9px;border:1px solid var(--border-color,#cbd5e1);background:transparent;color:var(--text-main,#0f172a);text-align:center;direction:ltr;}',
+        '.apb-page .bill-field .apb-cur{max-width:110px;}',
+        '.apb-check input{width:auto !important;height:auto !important;margin:0 !important;flex:0 0 auto;}',
+        '#apx-partners .list-header-filter{background:var(--bill-navy,#1e3a5f);}#apx-partners .section-title-in-filter{color:#fff;}',
+        '@media (max-width:600px){#financial .financial-tabs-centered .fin-tab[data-tab="partners"]{font-size:0.66rem !important;gap:5px !important;padding-left:9px !important;padding-right:9px !important;white-space:nowrap !important;}' +
+        '#financial .financial-tabs-centered .fin-tab[data-tab="partners"] > i{font-size:0.86rem !important;margin:0 !important;}}'
+    ].join('\n');
+    (document.head || document.documentElement).appendChild(css);
+
+    function field(icon, inner, extra) { return '<div class="bill-field' + (extra ? ' ' + extra : '') + '"><i class="fas ' + icon + ' bill-field-icon"></i>' + inner + '</div>'; }
+    function dateField(id, ph) {
+        return '<div class="bill-field"><i class="fas fa-calendar-alt bill-field-icon bill-field-icon-btn" role="button" tabindex="0" title="انتخاب تاریخ" onclick="openDateOnlyCalendarPicker(\'' + id + '\',this)"></i>' +
+            '<input type="text" id="' + id + '" class="jalali-date" placeholder="' + esc(ph) + '" autocomplete="off"></div>';
+    }
+    function opts(list, v) { return list.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(v) ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join(''); }
+    function line(a, b, cls) { return '<div class="apb-line"><span>' + esc(a) + '</span><b class="' + (cls || '') + '">' + esc(b) + '</b></div>'; }
+    function seg(key, list, v) { return '<div class="apb-seg" data-seg="' + key + '">' + list.map(function (o) { return '<button type="button" data-v="' + o[0] + '" class="' + (o[0] === v ? 'active' : '') + '">' + o[1] + '</button>'; }).join('') + '</div>'; }
+    function err(id, m) { var e = $(id); if (!e) return; e.textContent = m || ''; e.classList.toggle('show', !!m); }
+
+    function mountSection(id, title, back, bodyHtml, formId) {
+        if ($(id)) return $(id);
+        var anchor = $('employee-management');
+        if (!anchor || !anchor.parentNode) return null;
+        var sec = document.createElement('section');
+        sec.id = id; sec.className = 'section apb-page';
+        sec.innerHTML = '<form class="bill-form" id="' + (formId || id + '-form') + '" novalidate><div class="bill-layout"><div class="bill-header-bar">' +
+            '<button type="button" class="btn-back-header" data-back="1" title="برگشت"><i class="fas fa-arrow-right"></i></button>' +
+            '<h3 class="bill-header-title">' + esc(title) + '</h3></div><div class="bill-body">' + bodyHtml + '</div></div></form>';
+        anchor.parentNode.insertBefore(sec, anchor.nextSibling);
+        sec.querySelector('[data-back]').addEventListener('click', back);
+        return sec;
+    }
+    function go(id) { if (typeof showSection === 'function') showSection(id); }
+    function backToFinancial() { go('financial'); }
+
+    // ════════════════════════════════════════════════════════════════
+    //  شرکا و مضاربت
+    // ════════════════════════════════════════════════════════════════
+    var PKEY = 'apex-partners';
+    var CONTRACTS = [['general', 'شراکت عمومی تجارت'], ['store', 'شراکت فروشگاه'], ['project', 'پروژه / فعالیت مشخص']];
+    var KINDS = [['capital', 'سرمایه‌ای'], ['service', 'خدماتی'], ['mixed', 'سرمایه و خدمات'], ['mudaraba', 'مضاربت'], ['other', 'سایر']];
+    var ROLES = [['investor', 'سرمایه‌گذار'], ['manager', 'مدیر / عامل'], ['both', 'سرمایه‌گذار و مدیر'], ['service', 'ارائه‌کنندهٔ خدمات'], ['other', 'سایر']];
+    var PERIODS = [['monthly', 'ماهانه'], ['quarter', 'سه‌ماهه'], ['annual', 'سالانه'], ['end', 'ختمِ شراکت'], ['other', 'حسبِ توافق']];
+    var OPS = [['increase', 'افزایش سرمایه', 'fa-arrow-trend-up'], ['decrease', 'کاهش سرمایه', 'fa-arrow-trend-down'], ['allocate', 'تخصیص مفاد', 'fa-chart-pie'],
+        ['profit', 'پرداخت مفاد', 'fa-hand-holding-dollar'], ['advance', 'برداشت علی‌الحساب', 'fa-money-bill-transfer'], ['convert', 'تبدیل مفاد به سرمایه', 'fa-arrows-rotate'],
+        ['loss', 'تخصیص ضرر', 'fa-chart-line'], ['transfer', 'انتقال سهم بین شرکا', 'fa-people-arrows'], ['settle', 'تصفیه حساب', 'fa-flag-checkered']];
+    function nameOf(list, k) { var f = list.filter(function (x) { return x[0] === k; })[0]; return f ? f[1] : k; }
+    function pState() {
+        var s = rd(PKEY, null);
+        if (!s || !Array.isArray(s.partners)) s = { v: 1, partners: [], history: [], assets: {}, owners: {}, ownerAlloc: {} };
+        s.history = s.history || []; s.assets = s.assets || {}; s.owners = s.owners || {}; s.ownerAlloc = s.ownerAlloc || {};
+        return s;
+    }
+    function currentCapital(s, contract) { return num(s.owners[contract]) + s.partners.filter(function (p) { return p.contract === contract && p.status === 'active'; }).reduce(function (a, p) { return a + num(p.capital); }, 0); }
+
+    // دارایی‌های واقعیِ APEX
+    function cashboxes() { try { return (db.getCashboxes && db.getCashboxes()) || []; } catch (e) { return []; } }
+    function cbBal(box, cur) { try { return (db.getCashboxBalance) ? (parseFloat(db.getCashboxBalance(box, cur)) || 0) : (parseFloat(box.balance) || 0); } catch (e) { return 0; } }
+    function currencies() { var c = []; try { if (typeof CurrencySystem !== 'undefined' && CurrencySystem.getCurrencies) c = CurrencySystem.getCurrencies() || []; } catch (e) {} if (!c.length) c = [{ code: base() }]; return c.map(function (x) { return x.code; }); }
+    function rateOf(cur) { if (cur === base()) return 1; try { var r = (typeof _dayRateFor === 'function') ? _dayRateFor(cur) : null; return r > 0 ? r : ''; } catch (e) { return ''; } }
+    function products() { try { return (db.getAllProducts && db.getAllProducts()) || (db.getProducts && db.getProducts()) || []; } catch (e) { return []; } }
+    function prodById(id) { return products().filter(function (p) { return String(p.id) === String(id); })[0] || null; }
+    function bookUnit(p) {
+        try { var w = (typeof _wavgPurchaseCapitalEngine === 'function') ? _wavgPurchaseCapitalEngine().wavgUnit(p, base()) : null; if (w != null && w > 0) return w; } catch (e) {}
+        var b = base(); return num(p['purchasePrice' + b]) || num(p.purchasePriceAFN) || num(p.purchasePrice) || 0;
+    }
+    function whName(p) { try { var id = (p && p.warehouseId) || 'wh_main'; var w = ((db.getWarehouses && db.getWarehouses()) || []).filter(function (x) { return String(x.id) === String(id); })[0]; return { id: id, name: (w && w.name) || 'گدام اصلی' }; } catch (e) { return { id: 'wh_main', name: 'گدام اصلی' }; } }
+
+    function newRow() { return { id: 'r' + uid(), source: 'new', type: 'money', cashbox: '', currency: base(), amount: '', rate: '', product: '', qty: '', price: '', asset: '', note: '', owner: 'original' }; }
+    function rowRate(r) { return r.currency === base() ? 1 : num(r.rate); }
+    function rowValue(r) { return r.type === 'goods' ? num(r.qty) * num(r.price) : num(r.amount); }   // در ارزِ ردیف (برای جنس: ارزِ پایه)
+    function rowBase(r) { return r.type === 'money' ? rowValue(r) * rowRate(r) : rowValue(r); }
+    function rowName(r) {
+        if (r.type === 'money') { var b = cashboxes().filter(function (x) { return String(x.id) === String(r.cashbox); })[0]; return (b ? b.name : 'خزانه') + ' · ' + r.currency; }
+        if (r.type === 'goods') { var p = prodById(r.product); return 'جنس: ' + (p ? p.name : '—'); }
+        return 'دارایی: ' + (r.asset || '—');
+    }
+    function rowText(r) { return r.type === 'money' ? fmt(rowValue(r)) + ' ' + r.currency : r.type === 'goods' ? fmt(num(r.qty)) + ' × ' + fmt(num(r.price)) + ' = ' + fmt(rowValue(r)) + ' ' + base() : fmt(rowValue(r)) + ' ' + base(); }
+    function validateRow(r, out) {
+        if (r.type === 'money') {
+            if (!r.cashbox) return 'خزانه را انتخاب کنید.';
+            if (!(num(r.amount) > 0)) return 'مقدارِ پول باید بیشتر از صفر باشد.';
+            if (r.currency !== base() && !(num(r.rate) > 0)) return 'نرخِ تبدیلِ ' + r.currency + ' به ' + base() + ' را وارد کنید.';
+        } else if (r.type === 'goods') {
+            if (!prodById(r.product)) return 'جنس را انتخاب کنید.';
+            if (!(num(r.qty) > 0) || !(num(r.price) > 0)) return 'تعداد و ارزشِ فی واحدِ جنس باید بیشتر از صفر باشد.';
+        } else {
+            if (!String(r.asset || '').trim()) return 'نامِ دارایی را بنویسید.';
+            if (!(num(r.amount) > 0)) return 'ارزشِ دارایی باید بیشتر از صفر باشد.';
+        }
+        return '';
+    }
+    // بررسیِ موجودیِ دارایی برای خروج یا انتقالِ مالکیت (بدونِ تغییر)
+    function available(s, r) {
+        if (r.type === 'money') { var b = cashboxes().filter(function (x) { return String(x.id) === String(r.cashbox); })[0]; return b ? cbBal(b, r.currency) : 0; }
+        if (r.type === 'goods') { var p = prodById(r.product); return p ? num(p.stock) : 0; }
+        return num(s.assets[String(r.asset).trim()]);
+    }
+    function needed(r) { return r.type === 'goods' ? num(r.qty) : r.type === 'money' ? rowValue(r) : rowBase(r); }
+    // اعمالِ فیزیکی روی دیتابیسِ APEX — فقط پس از عبورِ همهٔ بررسی‌ها صدا زده می‌شود
+    function physical(s, r, sign, date, desc, ref) {
+        var dt = date + (nowTime() ? ' ' + nowTime() : '');
+        if (r.type === 'money') {
+            var id = parseInt(r.cashbox, 10), amt = r2(rowValue(r));
+            db.updateCashboxBalance(id, amt, sign > 0 ? 'in' : 'out', r.currency);
+            if (typeof _logCashboxTransaction === 'function') _logCashboxTransaction(id, {
+                type: sign > 0 ? 'deposit_external' : 'withdraw_external', amount: amt, currency: r.currency, datetime: dt,
+                notes: desc, description: desc, partnerRef: ref
+            });
+        } else if (r.type === 'goods') {
+            var p = prodById(r.product), q = num(r.qty), unit = num(r.price), w = whName(p);
+            var it = { name: p.name || '', unit: p.unit || '', quantity: q, price: unit, currency: base(), rateUsed: 1, baseCurrency: base(), unitCostBase: unit, costBase: r2(unit * q) };
+            var rec = { adj: sign > 0 ? 'in' : 'out', date: dt, note: desc, notes: desc, items: [it], partnerRef: ref };
+            if (sign > 0) { it.destProductId = p.id; rec.toId = w.id; rec.toName = w.name; } else { it.srcProductId = p.id; rec.fromId = w.id; rec.fromName = w.name; }
+            var res = db.saveTransfer ? db.saveTransfer(rec) : { success: false };
+            if (!res || !res.success) throw new Error((res && res.error) || 'ثبتِ جنس ناموفق بود.');
+            if (db.adjustProductStockById) db.adjustProductStockById(p.id, sign > 0 ? q : -q);
+            try { if (typeof _fifoProfitCache !== 'undefined' && _fifoProfitCache) { _fifoProfitCache.sig = null; _fifoProfitCache.maps = null; _fifoProfitCache.at = 0; } } catch (e) {}
+        } else {
+            var k = String(r.asset).trim();
+            s.assets[k] = r2(num(s.assets[k]) + sign * rowBase(r));
+        }
+    }
+    function checkOut(s, r) {
+        var e = validateRow(r); if (e) return e;
+        var av = available(s, r);
+        if (needed(r) > av + 1e-6) return 'موجودیِ «' + rowName(r) + '» کافی نیست (موجودی: ' + fmt(av) + ').';
+        if (r.type === 'goods') {
+            var p = prodById(r.product), bu = bookUnit(p);
+            if (bu > 0 && Math.abs(num(r.price) - bu) > 0.01) return 'برای خروجِ جنس، ارزشِ فی واحد باید برابرِ بهای دفتری (' + fmt(bu) + ' ' + base() + ') باشد.';
+        }
+        return '';
+    }
+    function hist(s, p, op, amount, desc, date, detail) {
+        s.history.unshift({ id: uid(), partner: p.name, partnerId: p.id, contract: p.contract, op: op, amount: r2(amount), desc: desc, date: date, registered: stamp(), detail: detail || {} });
+    }
+
+    // ---- ردیفِ دارایی (فرمِ ثبت و فرمِ عملیات) ----
+    function rowHtml(r, mode, idx, count) {
+        var tx = mode === 'tx', p = r.id, h = '';
+        h += '<div class="apb-panel" data-row="' + p + '"><div class="apb-panelhead"><span>' + (tx ? 'دارایی / حسابِ مربوطه' : 'ردیفِ سرمایه ' + (idx + 1)) + '</span>' +
+            (!tx && count > 1 ? '<button type="button" class="apb-rm" data-rm="' + p + '">حذفِ ردیف</button>' : '') + '</div>';
+        if (!tx) h += seg('source', [['new', 'سرمایهٔ جدید'], ['existing', 'سرمایهٔ موجود']], r.source);
+        h += seg('type', [['money', 'پول'], ['goods', 'جنس'], ['fixed', 'دارایی']], r.type);
+        if (r.type === 'money') {
+            var boxes = cashboxes();
+            h += field('fa-university', '<select data-k="cashbox"><option value="">' + (tx ? 'انتخابِ خزانه' : (r.source === 'existing' ? 'محلِ سرمایهٔ موجود (خزانه)' : 'محلِ ورودِ سرمایه (خزانه)')) + '</option>' +
+                opts(boxes.map(function (b) { return [String(b.id), b.name]; }), r.cashbox) + '</select>');
+            var bx = boxes.filter(function (x) { return String(x.id) === String(r.cashbox); })[0];
+            if (bx) h += '<div class="apb-hint">موجودیِ فعلیِ خزانه: <b>' + fmt(cbBal(bx, r.currency)) + ' ' + esc(r.currency) + '</b></div>';
+            h += field('fa-wallet', '<input type="number" data-k="amount" min="0" step="any" placeholder="مقدارِ پول" value="' + esc(r.amount) + '"><select data-k="currency" class="apb-cur">' + opts(currencies().map(function (c) { return [c, c]; }), r.currency) + '</select>', 'apex-amt-field');
+            if (r.currency !== base()) h += field('fa-right-left', '<input type="number" data-k="rate" min="0" step="any" placeholder="نرخِ یک ' + esc(r.currency) + ' به ' + esc(base()) + '" value="' + esc(r.rate) + '">');
+        } else if (r.type === 'goods') {
+            var ps = products();
+            h += field('fa-box', '<select data-k="product"><option value="">انتخابِ جنس</option>' + opts(ps.map(function (x) { return [String(x.id), (x.name || '') + ' — ' + whName(x).name]; }), r.product) + '</select>');
+            var pr = prodById(r.product);
+            if (pr) h += '<div class="apb-hint">موجودیِ فعلی: <b>' + fmt(num(pr.stock)) + ' ' + esc(pr.unit || '') + '</b> · بهای دفتریِ فی واحد: <b>' + fmt(bookUnit(pr)) + ' ' + esc(base()) + '</b></div>';
+            h += '<div class="apb-grid">' + field('fa-cubes', '<input type="number" data-k="qty" min="0" step="any" placeholder="تعداد" value="' + esc(r.qty) + '">') +
+                field('fa-tag', '<input type="number" data-k="price" min="0" step="any" placeholder="ارزشِ فی واحد (' + esc(base()) + ')" value="' + esc(r.price) + '">') + '</div>';
+        } else {
+            h += field('fa-building', '<input type="text" data-k="asset" placeholder="نامِ دارایی (مثلاً موتر، تجهیزات، زمین)" value="' + esc(r.asset) + '" list="apb-asset-list">');
+            h += field('fa-coins', '<input type="number" data-k="amount" min="0" step="any" placeholder="ارزشِ دارایی (' + esc(base()) + ')" value="' + esc(r.amount) + '">');
+            h += field('fa-note-sticky', '<input type="text" data-k="note" placeholder="مشخصات، نمبر یا محل" value="' + esc(r.note) + '">');
+        }
+        if (!tx && r.source === 'existing') {
+            var s = pState(), contract = ($('apb-contract') || {}).value || 'general';
+            h += field('fa-users', '<select data-k="owner">' + opts([['original', 'مالک / سرمایهٔ قبلیِ تجارت']].concat(s.partners.filter(function (x) { return x.contract === contract && x.status === 'active'; }).map(function (x) { return [x.id, x.name]; })), r.owner) + '</select>');
+            h += '<div class="apb-hint">موجودیِ خزانه، گدام یا دارایی تغییر نمی‌کند؛ فقط مالکیتِ سرمایه انتقال می‌یابد.</div>';
+        }
+        h += '<div class="apb-line"><span>مجموعِ ارزش</span><b data-total="1">' + esc(rowText(r)) + (r.type === 'money' && r.currency !== base() ? ' = ' + fmt(rowBase(r)) + ' ' + base() : '') + '</b></div></div>';
+        return h;
+    }
+    function bindRows(box, rows, rerender, preview) {
+        box.querySelectorAll('[data-row]').forEach(function (el) {
+            var r = rows.filter(function (x) { return x.id === el.getAttribute('data-row'); })[0]; if (!r) return;
+            el.querySelectorAll('[data-seg]').forEach(function (sg) {
+                sg.addEventListener('click', function (e) {
+                    var b = e.target.closest('button[data-v]'); if (!b) return;
+                    r[sg.getAttribute('data-seg')] = b.getAttribute('data-v'); rerender();
+                });
+            });
+            el.querySelectorAll('[data-k]').forEach(function (x) {
+                var k = x.getAttribute('data-k');
+                x.addEventListener(x.tagName === 'SELECT' ? 'change' : 'input', function () {
+                    r[k] = x.value;
+                    if (k === 'currency') { r.rate = String(rateOf(r.currency) || ''); rerender(); return; }
+                    if (k === 'cashbox') { rerender(); return; }
+                    if (k === 'product') { var p = prodById(r.product); if (p && preview && preview.out) r.price = String(r2(bookUnit(p))); rerender(); return; }
+                    var t = el.querySelector('[data-total]');
+                    if (t) t.textContent = rowText(r) + (r.type === 'money' && r.currency !== base() ? ' = ' + fmt(rowBase(r)) + ' ' + base() : '');
+                    if (preview && preview.fn) preview.fn();
+                });
+            });
+            var rm = el.querySelector('[data-rm]');
+            if (rm) rm.addEventListener('click', function () { var i = rows.indexOf(r); if (i !== -1) rows.splice(i, 1); rerender(); });
+        });
+    }
+
+    // ---- فهرستِ شرکا ----
+    function buildPartners() {
+        if ($('apx-partners')) return true;
+        var anchor = $('employee-management'); if (!anchor) return false;
+        var sec = document.createElement('section');
+        sec.id = 'apx-partners'; sec.className = 'section apb-page';
+        sec.innerHTML = '<div class="list-header-filter"><h3 class="section-title-in-filter"><button class="btn-back-header" data-back="1" title="برگشت به امور مالی"><i class="fas fa-arrow-right"></i></button> شرکا و مضاربت</h3>' +
+            '<input type="text" id="apb-psearch" placeholder="جستجوی شرکا (نام، قرارداد، نوع...)"></div>' +
+            '<div class="apb-list"><div class="apb-owner" id="apb-owners"></div><div id="apb-plist"></div>' +
+            '<div class="apb-sec">روزنامچهٔ شرکا <button type="button" class="apb-ghost" id="apb-allhist"><i class="fas fa-clock-rotate-left"></i> مشاهده</button></div></div>' +
+            '<button type="button" class="person-fab-add" id="apb-fab"><i class="fas fa-plus"></i> ثبت شریک جدید</button>' +
+            '<datalist id="apb-asset-list"></datalist>';
+        anchor.parentNode.insertBefore(sec, anchor.nextSibling);
+        sec.querySelector('[data-back]').addEventListener('click', backToFinancial);
+        $('apb-fab').addEventListener('click', function () { openRegister(); });
+        $('apb-psearch').addEventListener('input', renderPartners);
+        $('apb-allhist').addEventListener('click', function () { openHistory(''); });
+        return true;
+    }
+    function renderPartners() {
+        var s = pState(), box = $('apb-plist'); if (!box) return;
+        var q = String(($('apb-psearch') || {}).value || '').trim().toLowerCase();
+        $('apb-owners').innerHTML = 'سرمایهٔ مالک (پیش از شرکا): ' + CONTRACTS.map(function (c) {
+            return '<button type="button" data-owner="' + c[0] + '">' + esc(c[1]) + ': <b>' + fmt(num(s.owners[c[0]])) + ' ' + esc(base()) + '</b> <i class="fas fa-pen"></i></button>';
+        }).join('');
+        $('apb-owners').querySelectorAll('[data-owner]').forEach(function (b) {
+            b.addEventListener('click', function () {
+                var c = b.getAttribute('data-owner'), cur = num(s.owners[c]);
+                var v = prompt('سرمایهٔ فعلیِ مالک در «' + nameOf(CONTRACTS, c) + '» به ' + base() + ' (برای محاسبهٔ درصدِ سهم و انتقالِ سرمایهٔ موجود):', String(cur));
+                if (v == null) return;
+                var n = num(v); if (n < 0) { msg('خطا', 'مقدار معتبر نیست.'); return; }
+                var st = pState(); st.owners[c] = r2(n);
+                hist(st, { name: 'مالک', id: 'owner', contract: c }, 'owner', n, 'تنظیمِ سرمایهٔ مالک: ' + fmt(cur) + ' ← ' + fmt(n) + ' ' + base(), jToday());
+                wr(PKEY, st); renderPartners();
+            });
+        });
+        var list = s.partners.filter(function (p) { return !q || (p.name + ' ' + nameOf(CONTRACTS, p.contract) + ' ' + nameOf(KINDS, p.kind) + ' ' + nameOf(ROLES, p.role)).toLowerCase().indexOf(q) !== -1; });
+        var dl = $('apb-asset-list'); if (dl) dl.innerHTML = Object.keys(s.assets).map(function (k) { return '<option value="' + esc(k) + '">'; }).join('');
+        if (!list.length) { box.innerHTML = '<div class="apb-empty">' + (s.partners.length ? 'شریکی با این جستجو پیدا نشد.' : 'تا هنوز شریکی ثبت نشده است. از دکمهٔ «ثبت شریک جدید» شروع کنید.') + '</div>'; return; }
+        box.innerHTML = list.map(function (p) {
+            var cc = currentCapital(s, p.contract), share = (cc > 0 && p.status === 'active') ? (num(p.capital) / cc * 100) : 0;
+            var menu = p.status === 'active' ? OPS.map(function (o) { return '<button type="button" data-op="' + o[0] + '" data-pid="' + p.id + '"><i class="fas ' + o[2] + '"></i> ' + o[1] + '</button>'; }).join('') : '';
+            menu += '<button type="button" data-op="history" data-pid="' + p.id + '"><i class="fas fa-clock-rotate-left"></i> روزنامچه</button>';
+            return '<div class="apb-card"><div class="apb-head"><h4>' + esc(p.name) + '<span class="apb-pill ' + (p.status === 'active' ? 'on' : 'off') + '">' + (p.status === 'active' ? 'فعال' : 'ختم‌شده') + '</span></h4>' +
+                '<p>' + esc(nameOf(CONTRACTS, p.contract)) + ' · ' + esc(nameOf(KINDS, p.kind)) + ' · ' + esc(nameOf(ROLES, p.role)) + '</p></div>' +
+                '<div class="apb-kv apb-k">سرمایهٔ فعلی<b>' + fmt(p.capital) + ' ' + esc(base()) + '</b></div>' +
+                '<div class="apb-kv apb-k">سهم از سرمایه / مفاد<b>' + share.toFixed(2) + '% / ' + fmt(p.share) + '%</b></div>' +
+                '<div class="apb-kv apb-k">مفادِ قابلِ پرداخت<b>' + fmt(p.profit) + '</b></div>' +
+                '<div class="apb-kv apb-k">ارزشِ خالصِ سهم<b>' + fmt(num(p.capital) + num(p.profit) - num(p.advance)) + '</b></div>' +
+                '<div class="product-card-actions"><button class="product-card-kebab" type="button" onclick="togglePersonRowMenu(this, event)" title="عملیات شریک"><i class="fas fa-ellipsis-v"></i></button>' +
+                '<div class="person-row-menu">' + menu + '</div></div></div>';
+        }).join('');
+        box.querySelectorAll('[data-op]').forEach(function (b) {
+            b.addEventListener('click', function (e) {
+                e.stopPropagation();
+                try { document.querySelectorAll('.person-row-menu.open,.person-row-menu.show').forEach(function (m) { m.classList.remove('open', 'show'); }); } catch (_) {}
+                var op = b.getAttribute('data-op'), pid = b.getAttribute('data-pid');
+                if (op === 'history') openHistory(pid); else openTx(pid, op);
+            });
+        });
+    }
+    function openPartners() { if (!buildPartners()) return; go('apx-partners'); renderPartners(); }
+
+    // ---- فرمِ ثبتِ شریک ----
+    var REG = { rows: [] };
+    function buildRegister() {
+        if ($('apx-partner-form')) return true;
+        var body =
+            '<div class="apb-sec">مشخصاتِ شریک <small>قراردادِ شراکت</small></div>' +
+            field('fa-user', '<input type="text" id="apb-name" placeholder="نامِ شریک" autocomplete="off">') +
+            '<div class="apb-grid">' + field('fa-list', '<select id="apb-kind">' + opts(KINDS, 'capital') + '</select>') + field('fa-user-tie', '<select id="apb-role">' + opts(ROLES, 'investor') + '</select>') + '</div>' +
+            field('fa-users', '<select id="apb-contract">' + opts(CONTRACTS, 'general') + '</select>') +
+            '<div id="apb-capblock"><div class="apb-sec">سرمایهٔ ابتدایی <small>پول، جنس و دارایی</small></div><div id="apb-rows" style="display:flex;flex-direction:column;gap:10px;"></div>' +
+            '<button type="button" class="apb-add" id="apb-addrow">＋ افزودنِ سرمایه</button><div class="apb-sum" id="apb-regsum" style="margin-top:10px;"></div></div>' +
+            '<div class="apb-sec">سهم و شرایطِ شراکت</div>' +
+            '<div class="apb-grid">' + field('fa-percent', '<input type="number" id="apb-share" min="0" max="100" step="any" placeholder="سهم از مفاد (%)">') +
+            field('fa-scale-balanced', '<span class="apb-ro" id="apb-lossrule">سهم از ضرر: به نسبتِ سرمایه</span>') +
+            dateField('apb-from', 'از تاریخ') + dateField('apb-to', 'تا تاریخ') + '</div>' +
+            '<label class="apb-check"><input type="checkbox" id="apb-open" checked> بدونِ تاریخِ ختم</label>' +
+            field('fa-calendar-check', '<select id="apb-period">' + opts(PERIODS, 'end') + '</select>') +
+            '<div class="bill-field bill-field-textarea"><textarea id="apb-note" rows="2" placeholder="اطلاعاتِ بیشتر"></textarea></div>' +
+            '<div class="apb-hint" id="apb-regstamp"></div><div class="apb-err" id="apb-regerr" role="alert"></div>' +
+            '<div class="bill-footer"><span class="bill-footer-actions"><button type="button" class="bill-btn-cancel" id="apb-regcancel">لغو</button>' +
+            '<button type="submit" class="bill-btn-save"><i class="fas fa-folder"></i> ثبت</button></span></div>';
+        var sec = mountSection('apx-partner-form', 'ثبت شریک جدید', function () { openPartners(); }, body);
+        if (!sec) return false;
+        sec.querySelector('form').addEventListener('submit', function (e) { e.preventDefault(); saveRegister(); });
+        $('apb-regcancel').addEventListener('click', function () { openPartners(); });
+        $('apb-addrow').addEventListener('click', function () { REG.rows.push(newRow()); renderRegRows(); });
+        $('apb-kind').addEventListener('change', function () {
+            var k = $('apb-kind').value;
+            $('apb-capblock').style.display = k === 'service' ? 'none' : '';
+            $('apb-lossrule').textContent = 'سهم از ضرر: ' + (k === 'mudaraba' ? 'بر عهدهٔ سرمایه‌گذار' : k === 'service' ? 'بدونِ ضررِ مالیِ عادی' : 'به نسبتِ سرمایه');
+            if (k === 'service') $('apb-role').value = 'service';
+            if (k === 'mudaraba') $('apb-role').value = 'investor';
+            regPreview();
+        });
+        $('apb-contract').addEventListener('change', function () { REG.rows.forEach(function (r) { r.owner = 'original'; }); renderRegRows(); });
+        $('apb-open').addEventListener('change', function () { $('apb-to').disabled = $('apb-open').checked; if ($('apb-to').disabled) $('apb-to').value = ''; });
+        return true;
+    }
+    function renderRegRows() {
+        var box = $('apb-rows');
+        box.innerHTML = REG.rows.map(function (r, i) { return rowHtml(r, 'reg', i, REG.rows.length); }).join('');
+        bindRows(box, REG.rows, renderRegRows, { fn: regPreview });
+        regPreview();
+    }
+    function regList() { var k = $('apb-kind').value, role = $('apb-role').value; return (k === 'service' || (k === 'mudaraba' && role === 'manager')) ? [] : REG.rows; }
+    function regPreview() {
+        var s = pState(), list = regList(), total = 0, nw = 0;
+        list.forEach(function (r) { var v = rowBase(r); total += v; if (r.source === 'new') nw += v; });
+        var bs = currentCapital(s, $('apb-contract').value), den = bs + nw;
+        $('apb-regsum').innerHTML = line('سرمایهٔ قبلیِ قرارداد', fmt(bs) + ' ' + base()) + line('سرمایهٔ جدیدِ ورودی', '+' + fmt(nw) + ' ' + base(), 'apb-pos') +
+            line('سرمایهٔ شریک', fmt(total) + ' ' + base()) + line('سهمِ محاسبه‌شده از سرمایه', den > 0 ? (total / den * 100).toFixed(2) + '%' : '0%') +
+            '<div class="apb-hint">ارزِ مبنا ' + esc(base()) + ' است؛ سهم از مفاد جداگانه تعیین می‌شود.</div>';
+    }
+    function openRegister() {
+        if (!buildPartners() || !buildRegister()) return;
+        REG.rows = [newRow()];
+        ['apb-name', 'apb-share', 'apb-note', 'apb-to'].forEach(function (id) { $(id).value = ''; });
+        $('apb-kind').value = 'capital'; $('apb-role').value = 'investor'; $('apb-contract').value = 'general'; $('apb-period').value = 'end';
+        $('apb-open').checked = true; $('apb-to').disabled = true; $('apb-from').value = jToday();
+        $('apb-capblock').style.display = ''; $('apb-lossrule').textContent = 'سهم از ضرر: به نسبتِ سرمایه';
+        $('apb-regstamp').textContent = 'زمانِ ثبت: ' + stamp() + ' (خودکار)';
+        err('apb-regerr', '');
+        go('apx-partner-form'); renderRegRows();
+        setTimeout(function () { try { $('apb-name').focus(); } catch (e) {} }, 50);
+    }
+    function saveRegister() {
+        err('apb-regerr', '');
+        try {
+            var s = pState(), name = $('apb-name').value.trim(), contract = $('apb-contract').value, kind = $('apb-kind').value, role = $('apb-role').value;
+            var share = num($('apb-share').value), from = jNorm($('apb-from').value), to = jNorm($('apb-to').value);
+            if (!name) throw new Error('نامِ شریک را وارد کنید.');
+            if (!jValid(from)) throw new Error('تاریخِ آغاز را به شکلِ ۱۴۰۵/۰۸/۲۵ وارد کنید.');
+            if (!$('apb-open').checked && (!jValid(to) || to < from)) throw new Error('تاریخِ ختمِ معتبر انتخاب کنید.');
+            if (share < 0 || share > 100) throw new Error('سهم از مفاد باید بین ۰ تا ۱۰۰ باشد.');
+            if (s.partners.some(function (p) { return p.contract === contract && p.status === 'active' && p.name.toLowerCase() === name.toLowerCase(); })) throw new Error('این شریک در همین قرارداد قبلاً ثبت شده است.');
+            if (s.partners.filter(function (p) { return p.contract === contract && p.status === 'active'; }).reduce(function (a, p) { return a + num(p.share); }, 0) + share > 100.00001) throw new Error('مجموعِ درصدِ مفادِ شرکای این قرارداد نباید از ۱۰۰ بیشتر شود.');
+            if (kind === 'mudaraba' && role === 'manager' && REG.rows.some(function (r) { return rowValue(r) > 0; })) throw new Error('عاملِ بدونِ سرمایه در مضاربت نباید سرمایهٔ مالی ثبت کند؛ نقش را بررسی کنید.');
+            var list = regList();
+            if ((kind === 'capital' || kind === 'mixed') && !list.some(function (r) { return rowValue(r) > 0; })) throw new Error('برای شراکتِ سرمایه‌ای، حداقل یک ردیفِ سرمایه وارد کنید.');
+            var p = { id: uid(), name: name, contract: contract, kind: kind, role: role, share: share, from: from, to: $('apb-open').checked ? '' : to, period: $('apb-period').value, note: $('apb-note').value.trim(), created: stamp(), capital: 0, profit: 0, advance: 0, status: 'active' };
+            // ۱) همهٔ بررسی‌ها پیش از هر نوشتن
+            var alloc = clone(s.ownerAlloc), owners = clone(s.owners), partnersCap = {};
+            list.forEach(function (r) {
+                var e = validateRow(r); if (e) throw new Error(e);
+                if (r.source === 'existing') {
+                    var key = contract + '|' + r.type + '|' + (r.type === 'money' ? r.cashbox + '|' + r.currency : r.type === 'goods' ? r.product : String(r.asset).trim());
+                    var need = needed(r), av = available(s, r);
+                    if (num(alloc[key]) + need > av + 1e-6) throw new Error('مقدارِ قابلِ تخصیص از «' + rowName(r) + '» کافی نیست (موجودی: ' + fmt(av) + ').');
+                    alloc[key] = num(alloc[key]) + need;
+                    var v = rowBase(r);
+                    if (r.owner === 'original') { if (num(owners[contract]) < v - 1e-6) throw new Error('سرمایهٔ مالک برای انتقال کافی نیست؛ ابتدا «سرمایهٔ مالک» را در صفحهٔ شرکا ثبت کنید.'); owners[contract] = num(owners[contract]) - v; }
+                    else { var op = s.partners.filter(function (x) { return x.id === r.owner && x.contract === contract; })[0]; partnersCap[r.owner] = (partnersCap[r.owner] == null ? num(op && op.capital) : partnersCap[r.owner]) - v; if (!op || partnersCap[r.owner] < -1e-6) throw new Error('سرمایهٔ شریکِ انتقال‌دهنده کافی نیست.'); }
+                }
+            });
+            // ۲) اعمال
+            s.ownerAlloc = alloc; s.owners = owners;
+            Object.keys(partnersCap).forEach(function (id) { var op = s.partners.filter(function (x) { return x.id === id; })[0]; if (op) { var dv = num(op.capital) - partnersCap[id]; op.capital = r2(partnersCap[id]); hist(s, op, 'transferOut', dv, 'انتقالِ مالکیتِ سرمایه به ' + name, from); } });
+            list.forEach(function (r) {
+                var v = rowBase(r), d = (r.source === 'new' ? 'ورودِ سرمایهٔ شریک ' : 'انتقالِ مالکیت به شریک ') + name + ': ' + rowName(r) + ' · ' + rowText(r);
+                if (r.source === 'new') physical(s, r, 1, from, d, p.id);
+                p.capital = r2(p.capital + v);
+                hist(s, p, 'initial', v, d, from, clone(r));
+            });
+            s.partners.push(p);
+            hist(s, p, 'register', 0, 'ثبتِ قرارداد و سهمِ مفاد ' + share + '٪', from);
+            wr(PKEY, s);
+            try { if (typeof addChangelog === 'function') addChangelog('ثبت', 'ثبت شریک', { name: name, capital: p.capital }, 'ثبتِ شریک ' + name); } catch (e) {}
+            toast('شریک و سرمایهٔ او ثبت شد.');
+            openPartners();
+        } catch (e) { err('apb-regerr', e.message || String(e)); }
+    }
+
+    // ---- فرمِ عملیاتِ شریک ----
+    var TX = { pid: '', op: 'increase', r: null };
+    function isPhys(op) { return ['increase', 'decrease', 'profit', 'advance', 'settle'].indexOf(op) !== -1; }
+    function buildTx() {
+        if ($('apx-partner-tx')) return true;
+        var body =
+            '<div class="apb-sec">مشخصاتِ تراکنش <small>امورِ مالیِ شرکا</small></div>' +
+            field('fa-user', '<span class="apb-ro" id="apb-txpartner"></span>') +
+            field('fa-list', '<select id="apb-txop">' + opts(OPS.map(function (o) { return [o[0], o[1]]; }), 'increase') + '</select>') +
+            '<div id="apb-txasset" style="display:flex;flex-direction:column;gap:10px;"></div>' +
+            dateField('apb-txdate', 'تاریخِ تراکنش') +
+            field('fa-receipt', '<input type="text" id="apb-txreceipt" placeholder="رسید نمبر (اختیاری)">') +
+            '<div class="bill-field bill-field-textarea"><textarea id="apb-txnote" rows="2" placeholder="اطلاعاتِ بیشتر"></textarea></div>' +
+            '<div class="apb-sec">تأثیر روی حساب‌ها</div><div class="apb-sum" id="apb-txsum"></div>' +
+            '<div class="apb-err" id="apb-txerr" role="alert"></div>' +
+            '<div class="bill-footer"><span class="bill-footer-actions"><button type="button" class="bill-btn-cancel" id="apb-txcancel">لغو</button>' +
+            '<button type="submit" class="bill-btn-save"><i class="fas fa-folder"></i> ثبت</button></span></div>';
+        var sec = mountSection('apx-partner-tx', 'تراکنش شریک', function () { openPartners(); }, body);
+        if (!sec) return false;
+        sec.querySelector('form').addEventListener('submit', function (e) { e.preventDefault(); saveTx(); });
+        $('apb-txcancel').addEventListener('click', function () { openPartners(); });
+        $('apb-txop').addEventListener('change', function () { TX.op = $('apb-txop').value; TX.r = newRow(); renderTxAsset(); });
+        return true;
+    }
+    function txPartner(s) { return (s || pState()).partners.filter(function (p) { return p.id === TX.pid; })[0] || null; }
+    function renderTxAsset() {
+        var s = pState(), p = txPartner(s), op = TX.op, box = $('apb-txasset'), h = '';
+        if (isPhys(op)) {
+            h = rowHtml(TX.r, 'tx', 0, 1);
+            if (op === 'settle') h += '<div class="apb-hint">در تصفیهٔ کامل، ارزشِ خروج باید برابرِ سرمایه + مفادِ تخصیص‌یافته − برداشتِ قبلی باشد: <b>' + fmt(p ? num(p.capital) + num(p.profit) - num(p.advance) : 0) + ' ' + esc(base()) + '</b></div>';
+        } else {
+            h = field('fa-coins', '<input type="number" id="apb-txamt" min="0" step="any" placeholder="مقدار (' + esc(base()) + ')" value="' + esc(TX.internal || '') + '">');
+            if (op === 'transfer') h += field('fa-users', '<select id="apb-txtarget"><option value="">شریکِ دریافت‌کنندهٔ سهم</option>' +
+                opts(s.partners.filter(function (x) { return p && x.id !== p.id && x.contract === p.contract && x.status === 'active'; }).map(function (x) { return [x.id, x.name]; }), TX.target || '') + '</select>');
+        }
+        box.innerHTML = h;
+        if (isPhys(op)) bindRows(box, [TX.r], renderTxAsset, { fn: txPreview, out: op !== 'increase' });
+        else {
+            $('apb-txamt').addEventListener('input', function () { TX.internal = this.value; txPreview(); });
+            if ($('apb-txtarget')) $('apb-txtarget').addEventListener('change', function () { TX.target = this.value; txPreview(); });
+        }
+        txPreview();
+    }
+    function txValue() { return isPhys(TX.op) ? rowBase(TX.r) : num(TX.internal); }
+    function txPreview() {
+        var p = txPartner(), op = TX.op, v = txValue(), a = fmt(v) + ' ' + base(), h = '';
+        h = p ? line('سرمایهٔ فعلیِ شریک', fmt(p.capital) + ' ' + base()) + line('مفادِ قابلِ پرداخت', fmt(p.profit) + ' ' + base()) + line('برداشتِ علی‌الحساب', fmt(p.advance) + ' ' + base()) : line('شریک', 'انتخاب نشده');
+        if (isPhys(op)) h += line(rowName(TX.r), (op === 'increase' ? '+' : '−') + rowText(TX.r), op === 'increase' ? 'apb-pos' : 'apb-neg');
+        if (op === 'increase') h += line('سرمایهٔ شریک', '+' + a, 'apb-pos');
+        else if (op === 'decrease' || op === 'loss' || op === 'transfer') { h += line('سرمایهٔ شریک', '−' + a, 'apb-neg'); if (op === 'transfer') h += line('سرمایهٔ شریکِ دریافت‌کننده', '+' + a, 'apb-pos'); }
+        else if (op === 'allocate') h += line('مفادِ قابلِ پرداخت', '+' + a, 'apb-pos') + line('دارایی‌های تجارت', 'بدونِ تغییر');
+        else if (op === 'profit') h += line('مفادِ قابلِ پرداخت', '−' + a, 'apb-neg');
+        else if (op === 'advance') h += line('برداشتِ علی‌الحساب', '+' + a);
+        else if (op === 'convert') h += line('مفادِ قابلِ پرداخت', '−' + a, 'apb-neg') + line('سرمایهٔ شریک', '+' + a, 'apb-pos');
+        else if (op === 'settle') h += line('مبلغِ تصفیهٔ لازم', fmt(p ? num(p.capital) + num(p.profit) - num(p.advance) : 0) + ' ' + base()) + line('وضعیت پس از تصفیه', 'ختم‌شده');
+        $('apb-txsum').innerHTML = h;
+    }
+    function openTx(pid, op) {
+        if (!buildPartners() || !buildTx()) return;
+        var s = pState(), p = s.partners.filter(function (x) { return x.id === pid; })[0];
+        if (!p) return;
+        TX = { pid: pid, op: op || 'increase', r: newRow(), internal: '', target: '' };
+        $('apb-txpartner').textContent = p.name + ' · ' + nameOf(CONTRACTS, p.contract);
+        $('apb-txop').value = TX.op;
+        $('apb-txdate').value = jToday(); $('apb-txreceipt').value = ''; $('apb-txnote').value = '';
+        var t = document.querySelector('#apx-partner-tx .bill-header-title'); if (t) t.textContent = nameOf(OPS.map(function (o) { return [o[0], o[1]]; }), TX.op) + ' — ' + p.name;
+        err('apb-txerr', '');
+        go('apx-partner-tx'); renderTxAsset();
+    }
+    function saveTx() {
+        err('apb-txerr', '');
+        try {
+            var s = pState(), p = txPartner(s), op = TX.op, r = TX.r, date = jNorm($('apb-txdate').value);
+            if (!p) throw new Error('شریک یافت نشد.');
+            if (p.status !== 'active') throw new Error('حسابِ این شریک ختم شده است.');
+            if (!jValid(date)) throw new Error('تاریخِ تراکنش را به شکلِ ۱۴۰۵/۰۸/۲۵ وارد کنید.');
+            var v = txValue();
+            if (!(v > 0) || !isFinite(v)) throw new Error('مقدارِ معتبر وارد کنید.');
+            var rc = $('apb-txreceipt').value.trim(), note = $('apb-txnote').value.trim();
+            var opName = nameOf(OPS.map(function (o) { return [o[0], o[1]]; }), op);
+            var desc = opName + ' — شریک ' + p.name + (isPhys(op) ? ' · ' + rowName(r) + ' · ' + rowText(r) : ' · حسابِ داخلی') + (rc ? ' · رسید ' + rc : '') + (note ? ' · ' + note : '');
+            var target = null;
+            if (op === 'decrease' && v > num(p.capital) + 1e-6) throw new Error('سرمایهٔ شریک کافی نیست.');
+            if (op === 'profit' && v > num(p.profit) + 1e-6) throw new Error('مفادِ تخصیص‌یافته کافی نیست.');
+            if (op === 'convert' && v > num(p.profit) + 1e-6) throw new Error('مفادِ قابلِ تبدیل کافی نیست.');
+            if (op === 'loss' && v > num(p.capital) + 1e-6) throw new Error('ضرر بیشتر از سرمایهٔ شریک است.');
+            if (op === 'transfer') {
+                target = s.partners.filter(function (x) { return x.id === TX.target && x.contract === p.contract && x.id !== p.id && x.status === 'active'; })[0];
+                if (!target || v > num(p.capital) + 1e-6) throw new Error('شریکِ دریافت‌کننده یا مقدارِ سرمایه معتبر نیست.');
+            }
+            if (op === 'settle' && Math.abs(v - (num(p.capital) + num(p.profit) - num(p.advance))) > 0.01) throw new Error('مقدارِ پرداخت با ارزشِ تصفیه (' + fmt(num(p.capital) + num(p.profit) - num(p.advance)) + ' ' + base() + ') برابر نیست.');
+            // بررسیِ دارایی پس از قاعده‌های خودِ عملیه (پیامِ دقیق‌تر)، و پیش از هر نوشتن
+            if (isPhys(op)) { var e0 = op === 'increase' ? validateRow(r) : checkOut(s, r); if (e0) throw new Error(e0); }
+            // اعمال
+            if (op === 'increase') { physical(s, r, 1, date, desc, p.id); p.capital = r2(num(p.capital) + v); }
+            else if (op === 'decrease') { physical(s, r, -1, date, desc, p.id); p.capital = r2(num(p.capital) - v); }
+            else if (op === 'allocate') p.profit = r2(num(p.profit) + v);
+            else if (op === 'profit') { physical(s, r, -1, date, desc, p.id); p.profit = r2(num(p.profit) - v); }
+            else if (op === 'advance') { physical(s, r, -1, date, desc, p.id); p.advance = r2(num(p.advance) + v); }
+            else if (op === 'convert') { p.profit = r2(num(p.profit) - v); p.capital = r2(num(p.capital) + v); }
+            else if (op === 'loss') p.capital = r2(num(p.capital) - v);
+            else if (op === 'transfer') { p.capital = r2(num(p.capital) - v); target.capital = r2(num(target.capital) + v); hist(s, target, 'transferIn', v, 'دریافتِ سهم از ' + p.name, date); }
+            else if (op === 'settle') { physical(s, r, -1, date, desc, p.id); p.capital = 0; p.profit = 0; p.advance = 0; p.status = 'closed'; p.closed = date; }
+            hist(s, p, op, v, desc, date, isPhys(op) ? clone(r) : {});
+            wr(PKEY, s);
+            try { if (typeof addChangelog === 'function') addChangelog('ثبت', 'تراکنش شریک', { partner: p.name, op: opName, amount: v }, desc); } catch (e) {}
+            toast('تراکنشِ شریک ثبت شد.');
+            openHistory(p.id);
+        } catch (e) { err('apb-txerr', e.message || String(e)); }
+    }
+
+    // ---- روزنامچهٔ شرکا ----
+    var HOP = { initial: 'سرمایهٔ ابتدایی', register: 'ثبتِ شریک', transferIn: 'دریافتِ سهم', transferOut: 'انتقالِ سرمایهٔ موجود', owner: 'سرمایهٔ مالک' };
+    function buildHistory() {
+        if ($('apx-partner-hist')) return true;
+        var sec = mountSection('apx-partner-hist', 'روزنامچهٔ شرکا', function () { openPartners(); }, '<div id="apb-hlist" style="display:flex;flex-direction:column;gap:8px;"></div>');
+        return !!sec;
+    }
+    function openHistory(pid) {
+        if (!buildPartners() || !buildHistory()) return;
+        var s = pState(), p = s.partners.filter(function (x) { return x.id === pid; })[0];
+        var t = document.querySelector('#apx-partner-hist .bill-header-title'); if (t) t.textContent = p ? 'روزنامچهٔ ' + p.name : 'روزنامچهٔ شرکا';
+        var list = s.history.filter(function (h) { return !pid || h.partnerId === pid; });
+        var head = p ? '<div class="apb-sum">' + line('سرمایهٔ فعلی', fmt(p.capital) + ' ' + base()) + line('مفادِ قابلِ پرداخت', fmt(p.profit) + ' ' + base()) + line('برداشتِ علی‌الحساب', fmt(p.advance) + ' ' + base()) + line('ارزشِ خالصِ سهم', fmt(num(p.capital) + num(p.profit) - num(p.advance)) + ' ' + base()) + '</div>' : '';
+        $('apb-hlist').innerHTML = head + (list.length ? list.map(function (h) {
+            return '<div class="apb-hist"><div class="top"><span>' + esc(h.partner) + ' · ' + esc(HOP[h.op] || nameOf(OPS.map(function (o) { return [o[0], o[1]]; }), h.op)) + '</span><b dir="ltr">' + fmt(h.amount) + ' ' + esc(base()) + '</b></div>' +
+                '<p>' + esc(h.desc) + '</p><small>تاریخ: ' + esc(h.date) + ' · زمانِ ثبت: ' + esc(h.registered) + '</small></div>';
+        }).join('') : '<div class="apb-empty">روزنامچه خالی است.</div>');
+        go('apx-partner-hist');
+    }
+
+    // ---- تبِ «شرکا و مضاربت» در امور مالی ----
+    function installTab() {
+        var wrap = document.querySelector('.financial-tabs-centered');
+        if (!wrap) return false;
+        if (!wrap.querySelector('[data-tab="partners"]')) {
+            var b = document.createElement('button');
+            b.className = 'fin-tab'; b.setAttribute('data-tab', 'partners'); b.type = 'button';
+            b.innerHTML = '<i class="fas fa-handshake"></i> شرکا و مضاربت';
+            b.addEventListener('click', function (e) { e.preventDefault(); openPartners(); });
+            wrap.insertBefore(b, wrap.firstChild);
+        }
+        var o = window.switchFinancialTab;
+        if (typeof o === 'function' && !o.__apb) {
+            var w = function (tab) { if (tab === 'partners') { openPartners(); return; } return o.apply(this, arguments); };
+            Object.keys(o).forEach(function (k) { try { w[k] = o[k]; } catch (e) {} });
+            w.__apb = true; window.switchFinancialTab = w;
+        }
+        return true;
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    //  کارمندان: تغییرِ معاش، حاضری و غیرحاضری، روزنامچه
+    // ════════════════════════════════════════════════════════════════
+    var HKEY = 'apex-emp-hr';
+    function hr() { var s = rd(HKEY, null); if (!s || typeof s !== 'object') s = {}; s.cfg = s.cfg || {}; s.salary = Array.isArray(s.salary) ? s.salary : []; s.devmap = s.devmap || {}; return s; }
+    function attKey(date) { return 'apex-att-' + jNorm(date).replace(/\//g, '').slice(0, 6); }
+    function attRead(date) { var s = rd(attKey(date), null); if (!s || !Array.isArray(s.rows)) s = { rows: [], audit: [] }; s.audit = s.audit || []; return s; }
+    function attAll() {
+        var out = [], aud = [];
+        try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k && /^apex-att-\d{6}$/.test(k)) { var v = rd(k, null); if (v && Array.isArray(v.rows)) { out = out.concat(v.rows); aud = aud.concat(v.audit || []); } } } } catch (e) {}
+        return { rows: out, audit: aud };
+    }
+    function employees() { try { return (db.getPersons() || []).filter(function (p) { return p.category === 'کارمند'; }); } catch (e) { return []; } }
+    function empById(id) { return employees().filter(function (p) { return String(p.id) === String(id); })[0] || null; }
+    function empCur(e) { return (e && e.salaryCurrency) || base(); }
+    function cfgOf(e) { var c = hr().cfg[String(e.id)] || {}; return { start: c.start || '08:00', end: c.end || '16:00', days: num(c.days) || 30, deduct: c.deduct !== false }; }
+    // معاشِ مؤثر در یک تاریخ: آخرین تغییرِ معاش تا آن تاریخ؛ پیش از نخستین تغییر، معاشِ «قبل» از آن
+    function salaryAt(e, date) {
+        var list = hr().salary.filter(function (r) { return String(r.emp) === String(e.id); }).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+        var cur = null;
+        list.forEach(function (r) { if (r.date <= date) cur = r.amount; });
+        if (cur != null) return num(cur);
+        if (list.length) return num(list[0].old);
+        return num(e.salary);
+    }
+    function salaryBefore(e, date) {
+        var list = hr().salary.filter(function (r) { return String(r.emp) === String(e.id) && r.date < date; }).sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+        if (list.length) return num(list[list.length - 1].amount);
+        var later = hr().salary.filter(function (r) { return String(r.emp) === String(e.id); }).sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+        return later.length ? num(later[0].old) : num(e.salary);
+    }
+    // تغییرهای رسیده (تاریخِ اجرا ≤ امروز) روی معاشِ خودِ کارمند نوشته می‌شوند (یک‌بار)
+    function applyDueSalaries() {
+        var s = hr(), today = jToday(), changed = false;
+        if (!today) return;
+        var byEmp = {};
+        s.salary.forEach(function (r) { if (!r.applied && r.date <= today) (byEmp[r.emp] = byEmp[r.emp] || []).push(r); });
+        Object.keys(byEmp).forEach(function (id) {
+            var e = empById(id); if (!e) return;
+            var latest = byEmp[id].sort(function (a, b) { return a.date < b.date ? -1 : 1; }).pop();
+            try {
+                var res = db.savePerson({ id: e.id, name: e.name, salary: (typeof e.salary === 'number') ? num(latest.amount) : String(latest.amount) });
+                if (res && res.success) { byEmp[id].concat([latest]).forEach(function (r) { r.applied = true; }); changed = true; }
+            } catch (x) {}
+        });
+        if (changed) wr(HKEY, s);
+    }
+    function minutes(t) { var m = String(t || '').match(/^([01]?\d|2[0-3]):([0-5]\d)$/); return m ? (+m[1]) * 60 + (+m[2]) : NaN; }
+    function dur(m) { return isFinite(m) ? Math.floor(m / 60) + ' س ' + pad(Math.round(m % 60)) + ' د' : '—'; }
+
+    var EO = { emp: '', page: 'salary', type: 'increase', status: 'present', mode: 'manual', hist: 'salary', editing: false, editKey: '', source: 'دستی', groups: [] };
+    function buildEmpOps() {
+        if ($('apx-emp-ops')) return true;
+        var body =
+            '<div class="apb-tabs" id="apb-etabs"><button type="button" data-p="salary" class="active">تغییرِ معاش</button><button type="button" data-p="attendance">حاضری و غیرحاضری</button><button type="button" data-p="history">روزنامچه</button></div>' +
+            field('fa-user', '<select id="apb-emp"></select>') +
+            '<div class="apb-sum" id="apb-empinfo"></div>' +
+            // ---- تغییرِ معاش ----
+            '<div id="apb-pg-salary" style="display:flex;flex-direction:column;gap:10px;">' +
+            '<div class="apb-sec">نوعِ تغییرِ معاش</div>' + seg('chg', [['increase', 'افزایشِ معاش'], ['decrease', 'کاهشِ معاش']], 'increase') +
+            field('fa-wallet', '<input type="number" id="apb-newsal" min="0" step="any" placeholder="معاشِ جدید"><span class="apb-ro" id="apb-salcur" style="flex:0 0 auto"></span>') +
+            '<div class="apb-sum">' + '<div class="apb-line"><span>مقدارِ تغییر نسبت به معاشِ پیش از تاریخِ اجرا</span><b id="apb-delta">—</b></div><div class="apb-line"><span>درصدِ تغییر</span><b id="apb-pct">—</b></div></div>' +
+            dateField('apb-saldate', 'تاریخِ اجرا') +
+            '<div class="bill-field bill-field-textarea"><textarea id="apb-salreason" rows="2" placeholder="دلیلِ تغییرِ معاش"></textarea></div>' +
+            '<div class="apb-hint">معاشِ قبلی در تاریخچه حفظ می‌شود و معاشِ جدید از تاریخِ اجرا تطبیق می‌شود؛ هنگامِ ثبت هیچ پولی انتقال نمی‌یابد.</div>' +
+            '<div class="apb-err" id="apb-salerr"></div>' +
+            '<div class="bill-footer"><span class="bill-footer-actions"><button type="button" class="bill-btn-cancel" data-cancel="1">لغو</button><button type="button" class="bill-btn-save" id="apb-salsave"><i class="fas fa-folder"></i> ثبت</button></span></div></div>' +
+            // ---- حاضری ----
+            '<div id="apb-pg-attendance" style="display:none;flex-direction:column;gap:10px;">' +
+            seg('mode', [['manual', 'ثبتِ دستی'], ['device', 'دستگاهِ اثرِ انگشت']], 'manual') +
+            '<div id="apb-manual" style="display:flex;flex-direction:column;gap:10px;">' +
+            dateField('apb-attdate', 'تاریخِ حاضری') +
+            '<div class="apb-sec">وضعیتِ حاضری</div>' + seg('st', [['present', 'حاضر'], ['absent', 'غیرحاضر'], ['leave', 'رخصتی']], 'present') +
+            '<div class="apb-grid" id="apb-present">' + field('fa-right-to-bracket', '<input type="time" id="apb-in" value="08:00" aria-label="ساعتِ ورود">') + field('fa-right-from-bracket', '<input type="time" id="apb-out" value="16:00" aria-label="ساعتِ خروج">') + '</div>' +
+            '<div id="apb-absent" style="display:none;flex-direction:column;gap:10px;">' + field('fa-clock', '<select id="apb-abstype"><option value="full">یک روزِ کامل</option><option value="hours">به ساعت</option></select>') +
+            '<div id="apb-hoursf" style="display:none">' + field('fa-hourglass-half', '<input type="number" id="apb-abshours" min="0.25" max="24" step="0.25" value="2" placeholder="تعدادِ ساعاتِ غیرحاضری">') + '</div></div>' +
+            '<div id="apb-leave" style="display:none">' + field('fa-plane-departure', '<select id="apb-leavetype"><option value="paid">با معاش (تأییدشده)</option><option value="unpaid">بدونِ معاش</option></select>') + '</div>' +
+            '<div class="apb-sum"><div class="apb-line"><span>وقتِ کاری</span><b id="apb-shift"></b></div><div class="apb-line"><span>مبنای معاشِ روزانه</span><b id="apb-basis"></b></div><div class="apb-line"><span>قاعدهٔ کسرِ معاش</span><b id="apb-policy"></b></div>' +
+            '<div class="apb-line"><span>ساعاتِ کار / تأخیر</span><b id="apb-work">—</b></div><div class="apb-line"><span>خروجِ پیش از وقت / اضافه‌کاری</span><b id="apb-other">—</b></div>' +
+            '<div class="apb-line"><span><b>کسرِ پیشنهادیِ معاش</b></span><b id="apb-ded" class="apb-neg">0</b></div><div class="apb-hint" id="apb-calcnote"></div></div>' +
+            '<details><summary class="apb-hint">تنظیمِ قراردادِ کاریِ همین کارمند (وقتِ کار، روزهای ماه، کسر)</summary><div class="apb-grid" style="margin-top:8px;">' +
+            field('fa-clock', '<input type="time" id="apb-cstart" aria-label="آغازِ وقتِ کار">') + field('fa-clock', '<input type="time" id="apb-cend" aria-label="ختمِ وقتِ کار">') +
+            field('fa-calendar-days', '<input type="number" id="apb-cdays" min="1" max="31" placeholder="روزهای مبنای ماه">') +
+            field('fa-scale-balanced', '<select id="apb-cdeduct"><option value="1">کسر به تناسبِ ساعاتِ غیرحاضری</option><option value="0">بدونِ کسرِ غیابت</option></select>') +
+            '</div><button type="button" class="apb-ghost" id="apb-csave" style="margin-top:8px;">ذخیرهٔ قرارداد</button></details>' +
+            '<div class="bill-field bill-field-textarea"><textarea id="apb-attreason" rows="2" placeholder="اطلاعاتِ بیشتر / دلیل"></textarea></div>' +
+            '<div class="apb-hint" id="apb-edithint" style="display:none">در حالِ اصلاحِ رکورد؛ نسخهٔ قبلی در تاریخچه حفظ می‌شود.</div>' +
+            '<div class="apb-err" id="apb-atterr"></div>' +
+            '<div class="bill-footer"><span class="bill-footer-actions"><button type="button" class="bill-btn-cancel" data-cancel="1">لغو</button><button type="button" class="bill-btn-save" id="apb-attsave"><i class="fas fa-folder"></i> ثبت</button></span></div></div>' +
+            // ---- دستگاه ----
+            '<div id="apb-device" style="display:none;flex-direction:column;gap:10px;">' +
+            '<div class="apb-panel"><div class="apb-panelhead"><span>دریافتِ اطلاعاتِ حاضری از دستگاه</span><span class="apb-tag">CSV / attlog</span></div>' +
+            '<div class="apb-hint">از دستگاهِ اثرِ انگشت (ZKTeco و مشابه) گزارشِ حاضری را با فلش (USB) خروجی بگیرید (فایلِ <b>attlog.dat</b> یا <b>CSV</b>) و این‌جا وارد کنید. هر سطر: شمارهٔ کارمند در دستگاه، تاریخ و ساعت، ورود/خروج. اگر جهت در فایل نباشد، نخستین ثبتِ روز «ورود» و آخرین «خروج» حساب می‌شود.</div>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;"><label class="apb-ghost apb-file"><i class="fas fa-file-import"></i>&nbsp;وارد کردنِ فایل<input type="file" id="apb-csv" accept=".csv,.dat,.txt,text/csv,text/plain"></label><button type="button" class="apb-ghost" id="apb-csvsample"><i class="fas fa-download"></i> نمونهٔ CSV</button></div>' +
+            '<div class="apb-err" id="apb-deverr"></div></div>' +
+            '<div class="apb-panel"><div class="apb-panelhead"><span>شمارهٔ هر کارمند در دستگاه</span></div><div class="apb-map" id="apb-devmap"></div><button type="button" class="apb-ghost" id="apb-mapsave">ذخیرهٔ شماره‌ها</button></div>' +
+            '<div class="apb-sec">اطلاعاتِ دریافت‌شده / نیازمندِ بررسی</div><div id="apb-devrecs" class="apb-empty">هنوز اطلاعاتی دریافت نشده است.</div>' +
+            '<div class="apb-hint">نبودِ اثرِ انگشت یا ناقص بودنِ ورود و خروج به‌تنهایی غیرحاضریِ قطعی نیست؛ پس از بررسی و تأییدِ مسئول، حاضری ثبت می‌شود.</div></div>' +
+            '</div>' +
+            // ---- روزنامچه ----
+            '<div id="apb-pg-history" style="display:none;flex-direction:column;gap:10px;">' + seg('hist', [['salary', 'تاریخچهٔ معاش'], ['attendance', 'روزنامچهٔ حاضری']], 'salary') + '<div id="apb-hrecs" style="display:flex;flex-direction:column;gap:8px;"></div></div>';
+        var sec = mountSection('apx-emp-ops', 'گزینه‌های کارمند', function () { go('employee-management'); }, body);
+        if (!sec) return false;
+        sec.querySelector('form').addEventListener('submit', function (e) { e.preventDefault(); });
+        $('apb-etabs').querySelectorAll('button').forEach(function (b) { b.addEventListener('click', function () { empPage(b.getAttribute('data-p')); }); });
+        sec.querySelectorAll('[data-cancel]').forEach(function (b) { b.addEventListener('click', function () { go('employee-management'); }); });
+        sec.querySelectorAll('[data-seg]').forEach(function (sg) {
+            sg.addEventListener('click', function (e) {
+                var b = e.target.closest('button[data-v]'); if (!b) return;
+                var k = sg.getAttribute('data-seg'), v = b.getAttribute('data-v');
+                sg.querySelectorAll('button').forEach(function (x) { x.classList.toggle('active', x === b); });
+                if (k === 'chg') { EO.type = v; salRender(); }
+                else if (k === 'st') { EO.status = v; attShow(); }
+                else if (k === 'mode') { EO.mode = v; $('apb-manual').style.display = v === 'manual' ? 'flex' : 'none'; $('apb-device').style.display = v === 'device' ? 'flex' : 'none'; if (v === 'device') devMap(); }
+                else if (k === 'hist') { EO.hist = v; histRender(); }
+            });
+        });
+        $('apb-emp').addEventListener('change', function () { EO.emp = this.value; empInfo(); resetAtt(); salRender(); if (EO.page === 'history') histRender(); });
+        ['apb-newsal', 'apb-saldate'].forEach(function (id) { $(id).addEventListener('input', salRender); $(id).addEventListener('change', salRender); });
+        ['apb-attdate', 'apb-in', 'apb-out', 'apb-abstype', 'apb-abshours', 'apb-leavetype'].forEach(function (id) { $(id).addEventListener('input', attRender); $(id).addEventListener('change', attRender); });
+        $('apb-salsave').addEventListener('click', salSave);
+        $('apb-attsave').addEventListener('click', attSave);
+        $('apb-csave').addEventListener('click', cfgSave);
+        $('apb-csv').addEventListener('change', devFile);
+        $('apb-csvsample').addEventListener('click', devSample);
+        $('apb-mapsave').addEventListener('click', mapSave);
+        return true;
+    }
+    function selEmp() { return empById(EO.emp); }
+    function money(n, e) { return fmt(n) + ' ' + empCur(e); }
+    function empInfo() {
+        var e = selEmp(); if (!e) { $('apb-empinfo').innerHTML = ''; return; }
+        $('apb-empinfo').innerHTML = line('سمت', e.jobPosition || e.position || 'کارمند') + line('معاشِ فعلی', money(salaryAt(e, jToday()), e));
+    }
+    function empPage(p) {
+        EO.page = p;
+        $('apb-etabs').querySelectorAll('button').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-p') === p); });
+        ['salary', 'attendance', 'history'].forEach(function (k) { $('apb-pg-' + k).style.display = k === p ? 'flex' : 'none'; });
+        var t = document.querySelector('#apx-emp-ops .bill-header-title'); if (t) t.textContent = { salary: 'تغییر معاش کارمند', attendance: 'حاضری و غیرحاضری', history: 'روزنامچهٔ کارمند' }[p];
+        if (p === 'history') histRender();
+        if (p === 'attendance') attRender();
+    }
+    function openEmpOps(empId, page) {
+        if (!buildEmpOps()) return;
+        var list = employees();
+        $('apb-emp').innerHTML = list.map(function (e) { return '<option value="' + esc(e.id) + '">' + esc(e.name) + '</option>'; }).join('');
+        EO.emp = String(empId != null ? empId : (list[0] && list[0].id) || '');
+        $('apb-emp').value = EO.emp;
+        $('apb-newsal').value = ''; $('apb-salreason').value = ''; $('apb-saldate').value = jToday(); err('apb-salerr', '');
+        EO.type = 'increase'; document.querySelectorAll('#apx-emp-ops [data-seg="chg"] button').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-v') === 'increase'); });
+        empInfo(); resetAtt(); salRender();
+        go('apx-emp-ops'); empPage(page || 'salary');
+    }
+    // تغییرِ معاش
+    function salRender() {
+        var e = selEmp(); if (!e) return;
+        var d = jNorm($('apb-saldate').value) || jToday(), old = salaryBefore(e, d), n = $('apb-newsal').value, delta = num(n) - old;
+        $('apb-salcur').textContent = empCur(e);
+        $('apb-delta').textContent = n === '' ? '—' : (delta > 0 ? '+' : '') + money(delta, e);
+        $('apb-pct').textContent = (n === '' || !old) ? '—' : (delta > 0 ? '+' : '') + fmt(delta / old * 100) + '%';
+        $('apb-delta').className = $('apb-pct').className = delta >= 0 ? 'apb-pos' : 'apb-neg';
+        err('apb-salerr', '');
+    }
+    function salSave() {
+        var e = selEmp(); if (!e) { err('apb-salerr', 'کارمند را انتخاب کنید.'); return; }
+        var s = hr(), date = jNorm($('apb-saldate').value), amount = num($('apb-newsal').value), reason = $('apb-salreason').value.trim(), old = salaryBefore(e, date), m = '';
+        var mine = s.salary.filter(function (r) { return String(r.emp) === String(e.id); });
+        if (!jValid(date) || $('apb-newsal').value === '' || amount < 0 || !reason) m = 'معلومات را کامل کنید (معاشِ جدید، تاریخِ اجرا و دلیل).';
+        else if (mine.some(function (r) { return r.date === date; })) m = 'در این تاریخ تغییرِ معاش قبلاً ثبت شده است.';
+        else if (mine.some(function (r) { return r.date > date; })) m = 'ثبتِ تغییر پیش از یک تغییرِ جدیدتر مجاز نیست.';
+        else if (attAll().rows.some(function (r) { return String(r.emp) === String(e.id) && r.date >= date; })) m = 'برای این دوره حاضری ثبت شده است؛ تاریخِ اجرا را پس از آخرین حاضری بگذارید.';
+        else if (EO.type === 'increase' ? amount <= old : amount >= old) m = 'مقدارِ معاشِ جدید با نوعِ تغییر (' + (EO.type === 'increase' ? 'افزایش' : 'کاهش') + ') مطابقت ندارد.';
+        if (m) { err('apb-salerr', m); return; }
+        s.salary.push({ emp: String(e.id), date: date, old: old, amount: amount, type: EO.type, reason: reason, cur: empCur(e), stamp: stamp(), applied: false });
+        wr(HKEY, s);
+        applyDueSalaries();
+        try { if (typeof addChangelog === 'function') addChangelog('ثبت', 'تغییر معاش', { name: e.name, old: old, amount: amount }, 'تغییرِ معاشِ ' + e.name + ' از ' + fmt(old) + ' به ' + fmt(amount) + ' (اجرا: ' + date + ')'); } catch (x) {}
+        toast('تغییرِ معاش ثبت شد.');
+        $('apb-newsal').value = ''; $('apb-salreason').value = '';
+        empInfo(); salRender();
+        try { if (typeof loadEmployeesList === 'function') loadEmployeesList(); } catch (x) {}
+    }
+    // حاضری
+    function resetAtt() {
+        var e = selEmp(); if (!e) return;
+        var c = cfgOf(e);
+        $('apb-attdate').value = jToday(); $('apb-in').value = c.start; $('apb-out').value = c.end; $('apb-attreason').value = '';
+        $('apb-cstart').value = c.start; $('apb-cend').value = c.end; $('apb-cdays').value = c.days; $('apb-cdeduct').value = c.deduct ? '1' : '0';
+        EO.editing = false; EO.source = 'دستی'; $('apb-edithint').style.display = 'none';
+        EO.status = 'present'; document.querySelectorAll('#apx-emp-ops [data-seg="st"] button').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-v') === 'present'); });
+        attShow();
+    }
+    function attShow() {
+        $('apb-present').style.display = EO.status === 'present' ? 'grid' : 'none';
+        $('apb-absent').style.display = EO.status === 'absent' ? 'flex' : 'none';
+        $('apb-leave').style.display = EO.status === 'leave' ? 'block' : 'none';
+        attRender();
+    }
+    function calc() {
+        var e = selEmp(); if (!e) return { error: 'کارمند را انتخاب کنید.' };
+        var c = cfgOf(e), date = jNorm($('apb-attdate').value), salary = salaryAt(e, date || jToday());
+        var start = minutes(c.start), end = minutes(c.end), shift = end - start, day = salary / c.days;
+        var o = { e: e, c: c, date: date, salary: salary, shift: shift, day: day, work: 0, late: 0, early: 0, extra: 0, missing: 0, deduction: 0, error: '' };
+        if (!(shift > 0)) { o.error = 'وقتِ کاریِ قرارداد معتبر نیست.'; return o; }
+        if (EO.status === 'present') {
+            var a = minutes($('apb-in').value), b = minutes($('apb-out').value);
+            if (!isFinite(a) || !isFinite(b) || b <= a) o.error = 'ساعتِ ورود و خروج معتبر نیست.';
+            else { o.work = b - a; o.late = Math.min(shift, Math.max(0, a - start)); o.early = Math.min(shift, Math.max(0, end - b)); o.missing = shift - Math.max(0, Math.min(end, b) - Math.max(start, a)); o.extra = Math.max(0, b - Math.max(end, a)); }
+        } else if (EO.status === 'absent') {
+            o.missing = $('apb-abstype').value === 'full' ? shift : num($('apb-abshours').value) * 60;
+            if (!(o.missing > 0) || o.missing > shift) o.error = 'مدتِ غیرحاضری باید بیشتر از صفر و در حدِ ساعاتِ قرارداد باشد.';
+        } else if ($('apb-leavetype').value === 'unpaid') o.missing = shift;
+        o.deduction = o.error ? 0 : r2(EO.status === 'leave' && $('apb-leavetype').value === 'unpaid' ? day : (c.deduct ? day * o.missing / shift : 0));
+        return o;
+    }
+    function attRender() {
+        var o = calc(); if (!o.e) return;
+        $('apb-hoursf').style.display = $('apb-abstype').value === 'hours' ? 'block' : 'none';
+        $('apb-shift').textContent = o.c.start + ' – ' + o.c.end;
+        $('apb-basis').textContent = o.c.days + ' روز / ' + money(r2(o.day), o.e);
+        $('apb-policy').textContent = o.c.deduct ? 'به تناسبِ ساعاتِ غیرحاضری' : 'بدونِ کسرِ غیابت';
+        $('apb-work').textContent = EO.status === 'present' ? dur(o.work) + ' / ' + dur(o.late) : '—';
+        $('apb-other').textContent = EO.status === 'present' ? dur(o.early) + ' / ' + dur(o.extra) : '—';
+        $('apb-ded').textContent = money(o.deduction, o.e);
+        $('apb-calcnote').textContent = o.error || 'کسر بر اساسِ معاشِ مؤثر در تاریخِ حاضری است؛ اضافه‌کاری فقط به‌صورتِ ساعات ثبت می‌شود، نه مبلغِ قابلِ پرداخت.';
+        err('apb-atterr', '');
+    }
+    function attSave() {
+        var o = calc(), reason = $('apb-attreason').value.trim(), m = o.error;
+        if (!m && (!jValid(o.date) || o.date > jToday())) m = 'تاریخِ حاضری باید معتبر و حداکثر امروز باشد.';
+        var month = o.date ? attRead(o.date) : null;
+        var prev = month ? month.rows.filter(function (r) { return String(r.emp) === String(o.e.id) && r.date === o.date; })[0] : null;
+        if (!m && prev && !EO.editing) m = 'حاضریِ این کارمند در این تاریخ ثبت شده است؛ از روزنامچه اصلاح کنید.';
+        if (!m && EO.editing && EO.editKey !== String(o.e.id) + '|' + o.date) m = 'در اصلاح، کارمند و تاریخِ رکورد را تغییر ندهید.';
+        if (!m && EO.editing && !reason) m = 'دلیلِ اصلاح را وارد کنید.';
+        if (m) { err('apb-atterr', m); return; }
+        var rec = { emp: String(o.e.id), date: o.date, status: EO.status, source: EO.editing ? 'اصلاحِ دستی' : EO.source, in: EO.status === 'present' ? $('apb-in').value : '', out: EO.status === 'present' ? $('apb-out').value : '',
+            absenceType: $('apb-abstype').value, absHours: $('apb-abshours').value, leaveType: $('apb-leavetype').value, deduction: o.deduction, salary: o.salary, cur: empCur(o.e),
+            work: o.work, late: o.late, early: o.early, extra: o.extra, missing: o.missing, reason: reason, stamp: stamp() };
+        if (prev) { month.audit.push(Object.assign({}, prev, { replaced: rec.stamp })); month.rows = month.rows.filter(function (r) { return r !== prev; }); }
+        month.rows.push(rec);
+        wr(attKey(o.date), month);
+        toast('حاضری ثبت شد؛ کسرِ معاش برای محاسبهٔ بعدی ذخیره گردید.');
+        EO.editing = false; $('apb-edithint').style.display = 'none'; $('apb-attreason').value = '';
+        devRender();
+    }
+    function cfgSave() {
+        var e = selEmp(); if (!e) return;
+        var st = $('apb-cstart').value, en_ = $('apb-cend').value, days = num($('apb-cdays').value);
+        if (!(minutes(en_) > minutes(st)) || !(days >= 1 && days <= 31)) { err('apb-atterr', 'وقتِ کار یا روزهای مبنا معتبر نیست.'); return; }
+        var s = hr(); s.cfg[String(e.id)] = { start: st, end: en_, days: days, deduct: $('apb-cdeduct').value === '1' };
+        wr(HKEY, s); toast('قراردادِ کاریِ کارمند ذخیره شد.'); attRender();
+    }
+    function openRecord(r, src) {
+        empPage('attendance');
+        EO.mode = 'manual'; $('apb-manual').style.display = 'flex'; $('apb-device').style.display = 'none';
+        document.querySelectorAll('#apx-emp-ops [data-seg="mode"] button').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-v') === 'manual'); });
+        EO.emp = String(r.emp); $('apb-emp').value = EO.emp; empInfo();
+        $('apb-attdate').value = r.date; $('apb-in').value = r.in || ''; $('apb-out').value = r.out || '';
+        $('apb-abstype').value = r.absenceType || 'full'; $('apb-abshours').value = r.absHours || 2; $('apb-leavetype').value = r.leaveType || 'paid';
+        $('apb-attreason').value = '';
+        EO.source = src === 'edit' ? 'دستی' : src; EO.editing = src === 'edit'; EO.editKey = String(r.emp) + '|' + r.date;
+        $('apb-edithint').style.display = EO.editing ? 'block' : 'none';
+        EO.status = r.status || 'present';
+        document.querySelectorAll('#apx-emp-ops [data-seg="st"] button').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-v') === EO.status); });
+        attShow();
+    }
+    // دستگاه
+    function devMap() {
+        var s = hr();
+        $('apb-devmap').innerHTML = employees().map(function (e) {
+            var v = s.devmap[String(e.id)] != null ? s.devmap[String(e.id)] : String(e.id);
+            return '<span>' + esc(e.name) + '</span><input data-emp="' + esc(e.id) + '" value="' + esc(v) + '" inputmode="numeric" aria-label="شمارهٔ ' + esc(e.name) + ' در دستگاه">';
+        }).join('') || '<span class="apb-hint">کارمندی ثبت نشده است.</span>';
+        devRender();
+    }
+    function mapSave() {
+        var s = hr(), seen = {}, dup = '';
+        $('apb-devmap').querySelectorAll('input[data-emp]').forEach(function (i) { var v = en(i.value).trim(); if (v) { if (seen[v]) dup = v; seen[v] = 1; } s.devmap[i.getAttribute('data-emp')] = v; });
+        if (dup) { err('apb-deverr', 'شمارهٔ «' + dup + '» برای دو کارمند تکرار شده است.'); return; }
+        wr(HKEY, s); err('apb-deverr', ''); toast('شماره‌های دستگاه ذخیره شد.');
+        if (EO.lastText) parseDevice(EO.lastText);
+    }
+    function empByDevice(code) {
+        var s = hr(), c = en(code).trim().replace(/^0+(?=\d)/, '');
+        var hit = employees().filter(function (e) { var v = s.devmap[String(e.id)] != null ? s.devmap[String(e.id)] : String(e.id); return en(v).trim().replace(/^0+(?=\d)/, '') === c; })[0];
+        return hit || null;
+    }
+    // CSV: employee_id,date,time,direction  یا  attlog (ZKTeco): «ID<TAB>YYYY-MM-DD HH:MM:SS<TAB>verify<TAB>state…»
+    function parseDevice(text) {
+        EO.lastText = text;
+        var lines = String(text || '').replace(/^﻿/, '').split(/\r?\n/), map = {}, bad = 0, unknown = {};
+        lines.forEach(function (ln) {
+            var L = String(ln).replace(/[۰-۹]/g, function (c) { return '۰۱۲۳۴۵۶۷۸۹'.indexOf(c); }).replace(/[٠-٩]/g, function (c) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(c); }).trim(); if (!L) return;
+            if (/^employee_id\s*,/i.test(L)) return;
+            var id, date, time, dir = '';
+            var mC = L.split(',').map(function (x) { return x.trim().replace(/^"|"$/g, ''); });
+            if (mC.length >= 3 && /\d/.test(mC[0]) && /\d{4}[-\/]\d{1,2}[-\/]\d{1,2}/.test(mC[1])) { id = mC[0]; date = mC[1]; time = mC[2]; dir = (mC[3] || '').toUpperCase(); }
+            else {
+                var m = L.match(/^(\S+)\s+(\d{4}[-\/]\d{1,2}[-\/]\d{1,2})\s+(\d{1,2}:\d{2})(?::\d{2})?(?:\s+(\d+))?(?:\s+(\d+))?/);
+                if (!m) { bad++; return; }
+                id = m[1]; date = m[2]; time = m[3]; var stt = m[5]; dir = stt === '0' ? 'IN' : stt === '1' ? 'OUT' : '';
+            }
+            var p = date.replace(/\//g, '-').split('-'), y = +p[0];
+            var jd = y < 1700 ? jNorm(date) : g2j(p[0] + '-' + pad(p[1]) + '-' + pad(p[2]));
+            if (!jValid(jd) || !isFinite(minutes(time.slice(0, 5)))) { bad++; return; }
+            var e = empByDevice(id); if (!e) { unknown[id] = 1; return; }
+            var key = e.id + '|' + jd;
+            if (!map[key]) map[key] = { emp: String(e.id), date: jd, ev: {} };
+            var t5 = time.length === 4 ? '0' + time : time.slice(0, 5);
+            map[key].ev[t5 + '|' + dir] = { time: t5, dir: dir };
+        });
+        EO.groups = Object.keys(map).map(function (k) {
+            var g = map[k], ev = Object.keys(g.ev).map(function (x) { return g.ev[x]; }).sort(function (a, b) { return a.time < b.time ? -1 : 1; });
+            var ins = ev.filter(function (x) { return x.dir === 'IN'; }), outs = ev.filter(function (x) { return x.dir === 'OUT'; });
+            var tin = ins.length ? ins[0].time : (ev.length ? ev[0].time : ''), tout = outs.length ? outs[outs.length - 1].time : (ev.length > 1 ? ev[ev.length - 1].time : '');
+            var valid = !!(tin && tout && tin < tout);
+            return { emp: g.emp, date: g.date, events: ev, in: tin, out: tout, valid: valid };
+        }).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+        var notes = [];
+        if (bad) notes.push(bad + ' سطرِ نامعتبر نادیده گرفته شد.');
+        var uk = Object.keys(unknown); if (uk.length) notes.push('شماره‌های بی‌کارمند در دستگاه: ' + uk.join('، ') + ' — شمارهٔ کارمندان را در بخشِ پایین تنظیم کنید.');
+        err('apb-deverr', notes.join(' '));
+        devRender();
+    }
+    function devRender() {
+        var el = $('apb-devrecs'); if (!el) return;
+        if (!EO.groups.length) { el.className = 'apb-empty'; el.textContent = 'هنوز اطلاعاتی دریافت نشده است.'; return; }
+        var all = attAll().rows;
+        el.className = ''; el.style.display = 'flex'; el.style.flexDirection = 'column'; el.style.gap = '8px';
+        el.innerHTML = EO.groups.map(function (g, i) {
+            var e = empById(g.emp), done = all.some(function (r) { return String(r.emp) === g.emp && r.date === g.date; });
+            return '<div class="apb-rec"><div class="top"><b>' + esc(e ? e.name : g.emp) + '</b><span class="apb-tag">' + (done ? 'ثبت شده' : g.valid ? 'آمادهٔ بررسی' : 'ناقص / نیازمندِ بررسی') + '</span></div>' +
+                '<div class="apb-hint">' + esc(g.date) + ' · ورود / خروج: <b dir="ltr">' + esc(g.in || '—') + ' / ' + esc(g.out || '—') + '</b></div>' +
+                '<div class="apb-hint">' + g.events.map(function (x) { return esc(x.time + ' ' + (x.dir === 'IN' ? 'ورود' : x.dir === 'OUT' ? 'خروج' : 'ثبت')); }).join(' | ') + '</div>' +
+                (done ? '' : '<div><button type="button" class="apb-ghost" data-review="' + i + '">بررسی و ثبتِ حاضری</button></div>') + '</div>';
+        }).join('');
+        el.querySelectorAll('[data-review]').forEach(function (b) { b.addEventListener('click', function () { var g = EO.groups[+b.getAttribute('data-review')]; openRecord({ emp: g.emp, date: g.date, in: g.in, out: g.out, status: 'present' }, 'دستگاهِ اثرِ انگشت'); }); });
+    }
+    function devFile(e) {
+        var f = e.target.files && e.target.files[0]; if (!f) return;
+        if (f.size > 5000000) { err('apb-deverr', 'فایل بیش از حد بزرگ است.'); e.target.value = ''; return; }
+        var rdr = new FileReader();
+        rdr.onload = function () { try { parseDevice(String(rdr.result || '')); } catch (x) { err('apb-deverr', x.message); } };
+        rdr.readAsText(f); e.target.value = '';
+    }
+    function devSample() {
+        var d = new Date(), iso = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+        var ids = employees().slice(0, 3).map(function (x) { var v = hr().devmap[String(x.id)]; return v != null && v !== '' ? v : String(x.id); });
+        if (!ids.length) ids = ['101'];
+        var t = 'employee_id,date,time,direction\n' + ids.map(function (id) { return id + ',' + iso + ',08:05,IN\n' + id + ',' + iso + ',16:00,OUT'; }).join('\n') + '\n';
+        try {
+            var url = URL.createObjectURL(new Blob(['﻿' + t], { type: 'text/csv' })), a = document.createElement('a');
+            a.href = url; a.download = 'APEX-Fingerprint-Sample.csv'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+        } catch (x) {}
+    }
+    // روزنامچه
+    function histRender() {
+        var el = $('apb-hrecs'), e = selEmp(); if (!el) return;
+        if (EO.hist === 'salary') {
+            var rows = hr().salary.filter(function (r) { return !e || String(r.emp) === String(e.id); }).slice().reverse();
+            el.innerHTML = rows.length ? rows.map(function (r) {
+                var em = empById(r.emp);
+                return '<div class="apb-rec"><div class="top"><b>' + esc(em ? em.name : r.emp) + '</b><span class="apb-tag">' + (r.date > jToday() ? 'در انتظارِ اجرا' : 'اجرا شده') + '</span></div>' +
+                    '<div class="apb-hint">تاریخِ اجرا: ' + esc(r.date) + '</div>' + line('معاشِ قبلی', fmt(r.old) + ' ' + (r.cur || base())) + line('معاشِ جدید', fmt(r.amount) + ' ' + (r.cur || base())) +
+                    '<div>' + esc(r.reason) + '</div><small class="apb-hint">زمانِ ثبت: ' + esc(r.stamp) + '</small></div>';
+            }).join('') : '<div class="apb-empty">هنوز تغییرِ معاش ثبت نشده است.</div>';
+        } else {
+            var A = attAll(), LB = { present: 'حاضر', absent: 'غیرحاضر', leave: 'رخصتی' };
+            var list = A.rows.filter(function (r) { return !e || String(r.emp) === String(e.id); }).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+            var tot = {}; list.forEach(function (r) { var k = r.date.slice(0, 7); tot[k] = (tot[k] || 0) + num(r.deduction); });
+            el.innerHTML = (Object.keys(tot).length ? '<div class="apb-sum">' + Object.keys(tot).sort().reverse().map(function (k) { return line('مجموعِ کسرِ پیشنهادیِ ماهِ ' + k, fmt(tot[k]) + ' ' + empCur(e)); }).join('') + '</div>' : '') +
+                (list.length ? list.map(function (r, i) {
+                    var em = empById(r.emp), vers = A.audit.filter(function (x) { return String(x.emp) === String(r.emp) && x.date === r.date; });
+                    return '<div class="apb-rec"><div class="top"><b>' + esc(em ? em.name : r.emp) + '</b><span class="apb-tag">' + LB[r.status] + '</span></div>' +
+                        '<div class="apb-hint">' + esc(r.date) + ' · ' + esc(r.source || 'دستی') + '</div>' +
+                        (r.status === 'present' ? line('ورود / خروج', r.in + ' / ' + r.out) : '') + line('کسرِ معاش', fmt(r.deduction) + ' ' + (r.cur || base()), 'apb-neg') +
+                        (r.reason ? '<div>' + esc(r.reason) + '</div>' : '') + '<small class="apb-hint">زمانِ ثبت: ' + esc(r.stamp) + '</small>' +
+                        (vers.length ? '<details><summary class="apb-hint">تاریخچهٔ اصلاحات (' + vers.length + ')</summary>' + vers.map(function (x) { return '<div class="apb-hint">' + LB[x.status] + ' · ' + fmt(x.deduction) + ' · ' + esc(x.reason || 'بدونِ توضیح') + ' · ' + esc(x.stamp) + '</div>'; }).join('') + '</details>' : '') +
+                        '<div><button type="button" class="apb-ghost" data-edit="' + i + '">اصلاحِ رکورد</button></div></div>';
+                }).join('') : '<div class="apb-empty">هنوز حاضری ثبت نشده است.</div>');
+            el.querySelectorAll('[data-edit]').forEach(function (b) { b.addEventListener('click', function () { openRecord(list[+b.getAttribute('data-edit')], 'edit'); }); });
+        }
+    }
+    // ⋮ کارت‌های کارمند → گزینه‌های تازه
+    function decorateEmployees() {
+        document.querySelectorAll('#employees-table .person-row-menu').forEach(function (menu) {
+            if (menu.querySelector('[data-apb]')) return;
+            var ed = menu.querySelector('button[onclick*="editEmployee("]'); if (!ed) return;
+            var m = (ed.getAttribute('onclick') || '').match(/editEmployee\(\s*['"]?([^'")]+)/); if (!m) return;
+            var id = m[1];
+            [['salary', 'fa-money-bill-trend-up', 'تغییرِ معاش'], ['attendance', 'fa-user-check', 'حاضری و غیرحاضری'], ['history', 'fa-clock-rotate-left', 'روزنامچه']].forEach(function (o) {
+                var b = document.createElement('button'); b.type = 'button'; b.setAttribute('data-apb', o[0]);
+                b.innerHTML = '<i class="fas ' + o[1] + '"></i> ' + o[2];
+                b.addEventListener('click', function (e) { e.stopPropagation(); try { menu.classList.remove('open', 'show'); } catch (_) {} openEmpOps(id, o[0]); });
+                menu.insertBefore(b, ed);
+            });
+        });
+    }
+    function wrapEmpList() {
+        var o = window.loadEmployeesList;
+        if (typeof o !== 'function' || o.__apb) return typeof o === 'function';
+        var w = function () { var r = o.apply(this, arguments); try { decorateEmployees(); } catch (e) {} return r; };
+        Object.keys(o).forEach(function (k) { try { w[k] = o[k]; } catch (e) {} });
+        w.__apb = true; window.loadEmployeesList = w;
+        return true;
+    }
+
+    function boot() {
+        var ok = installTab() & wrapEmpList();
+        try { decorateEmployees(); } catch (e) {}
+        return !!ok;
+    }
+    function start() {
+        if (!boot()) { var i = 0, t = setInterval(function () { if (boot() || ++i > 80) clearInterval(t); }, 400); }
+        setTimeout(function () { try { applyDueSalaries(); } catch (e) {} }, 4000);
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+    window.apexPartners = { open: openPartners, register: openRegister, tx: openTx, history: openHistory, state: pState };
+    window.apexEmpOps = { open: openEmpOps, parse: parseDevice, salaryAt: function (id, d) { var e = empById(id); return e ? salaryAt(e, d || jToday()) : null; }, applyDue: applyDueSalaries };
+})();

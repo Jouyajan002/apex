@@ -54,7 +54,9 @@
         'customProductCategories', 'customProductSubCategories', 'customProductUnits',
         'customPersonCategories', 'customExpenseCategories',
         'customExpenseCategoriesRemoved', 'customProductFields',
-        'apex-store-logo'
+        'apex-store-logo',
+        // (APEX 2.1.6) دفترِ شرکا و منابعِ انسانیِ کارمندان (تغییرِ معاش، قراردادِ کاری، شمارهٔ دستگاه)
+        'apex-partners', 'apex-emp-hr'
     ];
     var STORE_SETTINGS_TABLE = 'store_settings';
 
@@ -132,6 +134,8 @@
                 if (k && k.indexOf('customProductSubCategories_') === 0 && keys.indexOf(k) === -1) {
                     keys.push(k);
                 }
+                // (APEX 2.1.6) حاضریِ کارمندان — یک رکورد برای هر ماه (apex-att-YYYYMM)
+                if (k && /^apex-att-\d{6}$/.test(k) && keys.indexOf(k) === -1) keys.push(k);
             }
         } catch (e) {}
         return keys;
@@ -149,12 +153,14 @@
         //  (CurrencySystem اگر نباشند دوباره می‌سازدشان)، پس «حذف»شان بی‌معنا و گمراه‌کننده است.
         var base = ['customProductCategories', 'customProductSubCategories',
                     'customProductUnits', 'customPersonCategories', 'customExpenseCategories',
-                    'customExpenseCategoriesRemoved', 'customProductFields'];
+                    'customExpenseCategoriesRemoved', 'customProductFields',
+                    'apex-partners', 'apex-emp-hr'];   // (APEX 2.1.6) دادهٔ کاربر؛ با «حذف دیتابیس» پاک شود
         var out = base.slice();
         try {
             for (var i = 0; i < localStorage.length; i++) {
                 var k = localStorage.key(i);
                 if (k && k.indexOf('customProductSubCategories_') === 0 && out.indexOf(k) === -1) out.push(k);
+                if (k && /^apex-att-\d{6}$/.test(k) && out.indexOf(k) === -1) out.push(k);
             }
         } catch (e) {}
         return out;

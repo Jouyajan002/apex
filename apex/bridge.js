@@ -372,7 +372,10 @@
         'services-list': ['inventory.view'], 'meter-readings-list': ['inventory.view'],
         'persons-list': ['persons.view'], 'person-detail': ['persons.view'], 'person-transactions-list': ['persons.view'],
         'person-info-list': ['persons.view'],
-        'settings': ['settings.manage'], 'backup': ['settings.manage']
+        'settings': ['settings.manage'], 'backup': ['settings.manage'],
+        // (APEX 2.1.6) شرکا و مضاربت (امور مالی) + گزینه‌های کارمند
+        'apx-partners': ['finance.manage'], 'apx-partner-form': ['finance.manage'], 'apx-partner-tx': ['finance.manage'],
+        'apx-partner-hist': ['finance.manage'], 'apx-emp-ops': ['persons.manage']
     };
     // زیربخش‌های تنظیمات (ssbOpenSub) → صلاحیتِ لازم
     var SSB_PERMS = {
@@ -493,7 +496,8 @@
         'purchase-returns-list': ['v.preturn'], 'sales-returns-list': ['v.sreturn'], 'return-transactions': ['v.sreturn', 'v.preturn'], 'proforma-list': ['v.order'],
         'fx-list': ['c.fx', 'e.fx'], 'reports': ['v.reports'], 'financial': ['v.financial'],
         'employee-management': ['c.person', 'e.person'], 'employees-section': ['c.person', 'e.person'], 'employee-form': ['c.person'],
-        'emp-overtime-form': ['c.person', 'e.person'], 'emp-ot-form': ['c.person', 'e.person']
+        'emp-overtime-form': ['c.person', 'e.person'], 'emp-ot-form': ['c.person', 'e.person'],
+        'apx-emp-ops': ['c.person', 'e.person']
     };
     var SSB_GRANTS = { currency: ['c.currency', 'e.currency'], sarafi: ['c.fx', 'e.fx', 'c.currency'] };
     function secOk(id) {
