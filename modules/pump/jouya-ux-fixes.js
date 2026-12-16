@@ -2194,6 +2194,18 @@
         B + ' .bill-btn-cancel:not(#_x):hover,' + B + ' .bill-btn-print:not(#_x):hover{background:rgba(242,241,236,.08) !important;}',
         B + ' .pdc-badge:not(#_x),' + B + ' .pdc-badge:not(#_x) *{color:#11120F !important;}',
         B + ' .receipt-dest-tab.is-active:not(#_x),' + B + ' .receipt-dest-tab.is-active:not(#_x) *{color:#11120F !important;}',
+        // (2.1.9) فورم‌ها: بدونِ پنلِ رنگیِ پشتِ فیلدها؛ فقط قابِ خودِ فیلدها دیده می‌شود
+        B + ' .bill-layout:not(#_x):not(#_y){background:#11120F !important;background-color:#11120F !important;}',
+        B + ' .bill-items-box:not(#_x):not(#_y),' + B + ' .bill-actionbar:not(#_x):not(#_y),' + B + ' .bill-field:not(#_x):not(#_y),' + B + ' .bill-inline-field:not(#_x):not(#_y),' + B + ' .bill-receive-field:not(#_x):not(#_y),' + B + ' input.bill-inline-input:not(#_x):not(#_y),' + B + ' .ps-fields-cell:not(#_x):not(#_y){background:transparent !important;background-color:transparent !important;}',
+        // فیلدهایی که قاب نداشتند و فقط با رنگِ زمینه دیده می‌شدند، قابِ نازک می‌گیرند
+        B + ' .receipt-dest-pane > .bill-inline-field:not(#_x):not(#_y),' + B + ' .bill-inline-field--amount:not(#_x):not(#_y){border:1px solid rgba(255,255,255,.16) !important;border-radius:12px !important;}',
+        // فهرستِ بازشوِ select رنگِ خودش را از select می‌گیرد؛ پس زمینهٔ select هم‌رنگِ صفحه (نه شفاف) می‌ماند
+        B + ' select.bill-inline-input:not(#_x):not(#_y),' + B + ' select.mc-add-cur-select:not(#_x):not(#_y){background-color:#11120F !important;}',
+        // (2.1.9) دکمه‌های سه‌نقطه: بدونِ زمینه، نقطه‌ها سفید
+        [' .action-trigger-btn', ' .sales-card-kebab', ' .product-card-kebab', ' .person-card-kebab', ' .wh-dots', ' .fin-cb-kebab', ' .cbtx-kebab'].map(function (k) { return B + k + ':not(#_x):not(#_y)'; }).join(',') +
+            '{background:transparent !important;background-color:transparent !important;border-color:transparent !important;box-shadow:none !important;color:#FFFFFF !important;}',
+        [' .action-trigger-btn', ' .sales-card-kebab', ' .product-card-kebab', ' .person-card-kebab', ' .wh-dots', ' .fin-cb-kebab', ' .cbtx-kebab'].map(function (k) { return B + k + ':not(#_x):not(#_y) *'; }).join(',') +
+            '{color:#FFFFFF !important;fill:#FFFFFF !important;}',
         B + ' .receipt-dest-tab:not(#_x):not(.is-active){background:transparent !important;border-color:#34352F !important;color:#F2F1EC !important;}',
         B + ' .fin-cb-card .fin-cb-kebab:not(#_x){background:transparent !important;color:#F2F1EC !important;}',
         // فورم‌های بل
