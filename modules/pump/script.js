@@ -3207,7 +3207,7 @@ function __hbResetSectionScroll(sectionId) {
         if (!sec) return;
         // فقط فرم‌ها. لیست‌ها حافظهٔ اسکرولِ عمدیِ خودشان را دارند و نباید صفر شوند.
         if (typeof _jqIsFormSection === 'function' && !_jqIsFormSection(sectionId)) return;
-        var zero = function (el) { try { if (el) { el.scrollTop = 0; el.scrollLeft = 0; } } catch (e) {} };
+        var zero = function (el) { try { if (el) { if (el.scrollTop) el.scrollTop = 0; if (el.scrollLeft) el.scrollLeft = 0; } } catch (e) {} };   // (2.1.8) فقط در صورتِ نیاز
         zero(sec);
         var kids = sec.querySelectorAll('.bill-layout, .bill-body, .product-grid, .form-container, .section-body, .table-container, .modal-body, [data-scroll]');
         for (var i = 0; i < kids.length; i++) zero(kids[i]);
@@ -34233,10 +34233,21 @@ function applyNumberSystemToDocument() {
             }
         }
 
+        // (2.1.8) صفحه‌های پنهان (بخش‌هایی که نمایش داده نمی‌شوند) پیمایش نمی‌شوند؛ وقتی بخشی نمایان شود
+        // همین تابع پیش از رسمِ صفحه دوباره اجرا می‌شود. مقدارها فقط وقتی نوشته می‌شوند که واقعاً تغییر کنند.
+        const _hidSec = [];
+        try { document.querySelectorAll('section.section').forEach(function (sx) { if (getComputedStyle(sx).display === 'none') _hidSec.push(sx); }); } catch (e) {}
+        const _inHidden = function (el) { if (!_hidSec.length || !el || !el.closest) return false; var sx = el.closest('section.section'); return !!(sx && _hidSec.indexOf(sx) !== -1); };
         // 1) تبدیل تمام نودهای متنی در DOM (به‌جز script/style/input/textarea/select/option)
         // 🔴 رفع لرزش دراپ‌داون: نودهای متنی داخل .product-search-results و picker تاریخ را نادیده بگیر
-        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
             acceptNode: function(node) {
+                if (node.nodeType === 1) {
+                    if (_hidSec.length && _hidSec.indexOf(node) !== -1) return NodeFilter.FILTER_REJECT;
+                    var _tg = (node.tagName || '').toLowerCase();
+                    if (_tg === 'script' || _tg === 'style') return NodeFilter.FILTER_REJECT;
+                    return NodeFilter.FILTER_SKIP;
+                }
                 const p = node.parentElement;
                 if (!p) return NodeFilter.FILTER_REJECT;
                 const tag = (p.tagName || '').toLowerCase();
@@ -34256,7 +34267,7 @@ function applyNumberSystemToDocument() {
         let cur;
         while ((cur = walker.nextNode())) nodes.push(cur);
         nodes.forEach(function(n){
-            n.nodeValue = _convertDigitsInStr(n.nodeValue);
+            var _nv = _convertDigitsInStr(n.nodeValue); if (_nv !== n.nodeValue) n.nodeValue = _nv;
         });
 
         // 2) تبدیل مقادیر input ها — همه‌ی text input ها (شامل تاریخ، شماره بل، تعداد، قیمت)
@@ -34264,6 +34275,7 @@ function applyNumberSystemToDocument() {
         const inputs = document.querySelectorAll('input');
         inputs.forEach(function(inp) {
             try {
+                if (_inHidden(inp)) return;
                 const t = (inp.type || '').toLowerCase();
                 // ورودی‌هایی که نباید تبدیل شوند:
                 if (t === 'password' || t === 'email' || t === 'file' || t === 'checkbox' || t === 'radio' || t === 'hidden') return;
@@ -34279,36 +34291,39 @@ function applyNumberSystemToDocument() {
                 // اگر در حال تایپ کاربر هستیم (focused)، اصلاً دست نزن (تا caret به هم نخورد)
                 if (document.activeElement === inp) return;
 
-                inp.value = _convertDigitsInStr(val);
+                var _iv = _convertDigitsInStr(val); if (_iv !== val) inp.value = _iv;
             } catch(e) {}
         });
 
         // 3) تبدیل textarea ها
         document.querySelectorAll('textarea').forEach(function(ta) {
             try {
+                if (_inHidden(ta)) return;
                 const val = ta.value;
                 if (!val || !/[0-9۰-۹٠-٩]/.test(val)) return;
                 if (document.activeElement === ta) return;
-                ta.value = _convertDigitsInStr(val);
+                var _tv = _convertDigitsInStr(val); if (_tv !== val) ta.value = _tv;
             } catch(e) {}
         });
 
         // 4) تبدیل برچسب گزینه‌های select (فقط آن گزینه‌هایی که عدد دارند)
         document.querySelectorAll('select option').forEach(function(opt) {
             try {
+                if (_inHidden(opt)) return;
                 if (!opt.textContent || !/[0-9۰-۹٠-٩]/.test(opt.textContent)) return;
-                opt.textContent = _convertDigitsInStr(opt.textContent);
+                var _ov = _convertDigitsInStr(opt.textContent); if (_ov !== opt.textContent) opt.textContent = _ov;
             } catch(e) {}
         });
 
         // 5) تبدیل placeholder ها (فقط placeholder های نمایشی که عدد دارند)
         document.querySelectorAll('input[placeholder], textarea[placeholder]').forEach(function(el) {
             try {
+                if (_inHidden(el)) return;
                 if (!el.placeholder || !/[0-9۰-۹٠-٩]/.test(el.placeholder)) return;
                 if (!el.dataset._origPlaceholder) {
                     el.dataset._origPlaceholder = el.placeholder;
                 }
-                el.placeholder = _convertDigitsInStr(el.dataset._origPlaceholder);
+                var _pv = _convertDigitsInStr(el.dataset._origPlaceholder); if (_pv !== el.placeholder) el.placeholder = _pv;
             } catch(e) {}
         });
     } catch(e) { console.error('applyNumberSystemToDocument error:', e); }
@@ -41719,6 +41734,14 @@ function ndFitOneLine(el, avail, minRem, maxRem) {
     if (!el || !avail || avail < 20) return 0;
     var txt = (el.textContent || '').trim();
     if (!txt) { el.style.fontSize = ''; return 0; }
+    // (2.1.8) همان متن، همان عرض و همان حدود → همان نتیجه؛ دوباره اندازه‌گیری (چیدمانِ اجباری) نمی‌شود
+    var _fk = txt + '|' + avail + '|' + minRem + '|' + maxRem + '|' + (window.innerWidth || 0) + '|' + (window.innerHeight || 0) + '|' + (document.body ? document.body.className : '');
+    if (el.__apxFitKey === _fk && el.style.fontSize === el.__apxFitFs) return el.__apxFitRet;
+    var _r = _ndFitOneLineRaw(el, avail, minRem, maxRem);
+    el.__apxFitKey = _fk; el.__apxFitFs = el.style.fontSize; el.__apxFitRet = _r;
+    return _r;
+}
+function _ndFitOneLineRaw(el, avail, minRem, maxRem) {
     var pd = el.style.display, pw = el.style.width;
     el.style.display = 'inline-block';
     el.style.width = 'auto';

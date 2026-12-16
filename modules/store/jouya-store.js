@@ -306,6 +306,7 @@
         var w = waiters; waiters = [];
         for (var i = 0; i < w.length; i++) { try { w[i](true); } catch (e) {} }
     }
+    var RELAXED_KEYS = { 'jouya_sync_snapshot': true, 'jouya_sync_conflicts': true, 'apexps:jouya_sync_snapshot': true, 'apexps:jouya_sync_conflicts': true };
     function flush() {
         queued = false;
         if (inflight || !idb) return;
@@ -314,7 +315,11 @@
         var batch = queue;
         queue = Object.create(null); tqueue = [];
         var tx;
-        try { tx = idb.transaction(['kv', 'trans'], 'readwrite', { durability: 'strict' }); }
+        // (APEX 2.1.8) نوشتنی که فقط کلیدهای «بازسازی‌پذیرِ» سینک را دارد (snapshot/تعارض‌ها) بدونِ fsyncِ
+        // اجباری ثبت می‌شود تا دیسکِ کند (HDD) پس از هر ارسال درگیر نشود؛ دادهٔ برنامه همیشه strict می‌ماند.
+        var _dur = 'strict';
+        if (keys.length && !tdels.length && keys.every(function (k) { return RELAXED_KEYS[k] === true; })) _dur = 'relaxed';
+        try { tx = idb.transaction(['kv', 'trans'], 'readwrite', { durability: _dur }); }
         catch (e) { return fail(batch, tdels, e); }
         inflight = batch;
         var done = false;

@@ -89,7 +89,7 @@ async def role(b, mod, W=1300):
     await page.fill('#person-phone', '0700')
     await page.evaluate("() => document.querySelector('#personForm').requestSubmit()"); await page.wait_for_timeout(700)
     r = await page.evaluate("(id) => [window.__rpc.length, db.getPersons().find(p=>p.id==id)]", pid)
-    check(T + 'edit shows status; save w/o role change: no RPC, apexUser kept', s == 'فروشنده • ali.k • ۴۵ صلاحیت فعال' and r[0] == 0 and r[1]['phone'] == '0700' and r[1]['apexUser']['grants']['e.sale'] == 2, [s, r[0]])
+    check(T + 'edit shows status; save w/o role change: no RPC, apexUser kept', s.translate(str.maketrans('۰۱۲۳۴۵۶۷۸۹', '0123456789')) == 'فروشنده • ali.k • 45 صلاحیت فعال' and r[0] == 0 and r[1]['phone'] == '0700' and r[1]['apexUser']['grants']['e.sale'] == 2, [s, r[0]])
     # edit: change only roleName (local) → no RPC, saved
     await page.evaluate("(id) => showPersonForm(id)", pid); await page.wait_for_timeout(600)
     await page.click('#apx-role-link'); await page.wait_for_timeout(200)

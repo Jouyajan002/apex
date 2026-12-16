@@ -1400,7 +1400,11 @@
     function B() { return window.APEX_BRIDGE || null; }
     function ownerName() {
         var n = '';
-        try { var a = JSON.parse(localStorage.getItem('jouya_user_account') || 'null'); if (a && a.fullName) n = String(a.fullName).trim(); } catch (e) {}
+        // (APEX 2.1.8) نامِ حسابِ ذخیره‌شده روی دستگاه فقط وقتی که همان حسابِ واردشدهٔ فعلی باشد؛ پیش‌تر نامِ
+        // حسابِ دیگری که قبلاً روی همین دستگاه وارد شده بود (مثلاً فروشگاهِ دیگر) به‌عنوانِ «مالک» ثبت می‌شد.
+        var se = '';
+        try { var ss = JSON.parse(localStorage.getItem('jouya_sync_session') || 'null'); if (ss && ss.email) se = String(ss.email).trim().toLowerCase(); } catch (e) {}
+        try { var a = JSON.parse(localStorage.getItem('jouya_user_account') || 'null'); if (a && a.fullName && (!se || !a.email || String(a.email).trim().toLowerCase() === se)) n = String(a.fullName).trim(); } catch (e) {}
         if (!n) { try { var s = JSON.parse(localStorage.getItem('settings') || '{}') || {}; n = String(s.storeOwner || s.ownerName || '').trim(); } catch (e) {} }
         return n || 'مالک';
     }
@@ -1409,7 +1413,7 @@
         try { u = b && b.user ? b.user() : null; } catch (e) {}
         var role = (u && u.role) || 'owner';
         var name = (u && u.name) || '';
-        if (!name && role === 'owner') name = ownerName();
+        if (role === 'owner') name = ownerName();   // (2.1.8) مالکِ فروشگاه همیشه با نامِ مالکِ همین فروشگاه
         if (!name && u && u.login) { try { name = b.loginLabel(u.login); } catch (e) { name = u.login; } }
         return { userId: (u && u.userId) || null, name: name || '—', role: role, at: new Date().toISOString() };
     }
@@ -1469,7 +1473,9 @@
     function label(by) {
         if (!by) return ownerName() + ' (' + roleFa('owner') + ')';
         var r = roleFa(by.role);
-        return (by.name || '—') + (r ? ' (' + r + ')' : '');
+        // (2.1.8) رکوردهای «مالک» با نامِ مالکِ همین فروشگاه نشان داده می‌شوند (نامِ ذخیره‌شدهٔ قدیمی گاهی از حسابِ دیگری بود)
+        var nm = (by.role === 'owner') ? ownerName() : (by.name || '—');
+        return nm + (r ? ' (' + r + ')' : '');
     }
     function paint(userId, dtId, rec) {
         var u = document.getElementById(userId), t = document.getElementById(dtId);
@@ -2898,6 +2904,7 @@
         '.apb-hdr .list-header-filter > input[type=text]::placeholder{color:#94a3b8;}',
         '@media (max-width:768px){.apb-hdr .list-header-filter{padding:12px 14px;margin-left:-14px !important;margin-right:-14px !important;}}',
         '.apb-card{cursor:pointer;}',
+        '.person-row-menu button.apb-del,.person-row-menu button.apb-del i{color:#dc2626 !important;}',
         '.apb-hchips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-bottom:12px;}',
         '.apb-hchip{min-width:150px;border:1px solid var(--border-color,#cbd5e1);border-radius:12px;padding:6px 12px;display:flex;flex-direction:column;}',
         '.apb-hchip span{font-size:.72rem;color:var(--text-muted,#64748b);}.apb-hchip b{font-size:1.05rem;direction:ltr;text-align:right;color:var(--text-main,#0f172a);}.apb-hchip small{font-size:.7rem;font-weight:400;}',
@@ -3148,6 +3155,8 @@
             var cc = currentCapital(s, p.contract), share = (cc > 0 && p.status === 'active') ? (num(p.capital) / cc * 100) : 0;
             var menu = p.status === 'active' ? OPS.map(function (o) { return '<button type="button" data-op="' + o[0] + '" data-pid="' + p.id + '"><i class="fas ' + o[2] + '"></i> ' + o[1] + '</button>'; }).join('') : '';
             menu += '<button type="button" data-op="history" data-pid="' + p.id + '"><i class="fas fa-clock-rotate-left"></i> روزنامچه</button>';
+            menu += '<button type="button" data-op="edit" data-pid="' + p.id + '"><i class="fas fa-pen"></i> ویرایش</button>';
+            menu += '<button type="button" data-op="delete" data-pid="' + p.id + '" class="apb-del"><i class="fas fa-trash"></i> حذف</button>';
             return '<div class="apb-card" data-pcard="' + p.id + '"><div class="apb-head"><h4>' + esc(p.name) + '<span class="apb-pill ' + (p.status === 'active' ? 'on' : 'off') + '">' + (p.status === 'active' ? 'فعال' : 'ختم‌شده') + '</span></h4>' +
                 '<p>' + esc([nameOf(CONTRACTS, p.contract), nameOf(KINDS, p.kind), nameOf(ROLES, p.role)].filter(function (x) { return x; }).join(' · ') || '—') + '</p></div>' +
                 '<div class="apb-kv apb-k">سرمایهٔ فعلی<b>' + fmt(p.capital) + ' ' + esc(base()) + '</b></div>' +
@@ -3165,7 +3174,7 @@
                 e.stopPropagation();
                 try { document.querySelectorAll('.person-row-menu.open,.person-row-menu.show').forEach(function (m) { m.classList.remove('open', 'show'); }); } catch (_) {}
                 var op = b.getAttribute('data-op'), pid = b.getAttribute('data-pid');
-                if (op === 'history') openHistory(pid); else openTx(pid, op);
+                if (op === 'history') openHistory(pid); else if (op === 'edit') openEdit(pid); else if (op === 'delete') delPartner(pid); else openTx(pid, op);
             });
         });
     }
@@ -3209,7 +3218,7 @@
     }
     function winTitle() {
         var t = document.querySelector('#apx-partner-form .bill-header-title'); if (!t) return;
-        if (WIN.pane === 'reg') { t.textContent = 'ثبت شریک جدید'; return; }
+        if (WIN.pane === 'reg') { t.textContent = REG.edit ? 'ویرایش شریک' : 'ثبت شریک جدید'; return; }
         var p = txPartner();
         t.textContent = nameOf(OPS.map(function (o) { return [o[0], o[1]]; }), TX.op) + (p ? ' — ' + p.name : '');
     }
@@ -3297,7 +3306,8 @@
     }
     function openRegister() {
         if (!buildPartners() || !buildRegister()) return;
-        REG.rows = [newRow()];
+        REG.rows = [newRow()]; REG.edit = null;
+        try { $('apb-contract').disabled = false; $('apb-ptabs').querySelector('[data-p="reg"]').textContent = 'ثبت شریک جدید'; $('apb-ptabs').querySelector('[data-p="tx"]').style.display = ''; } catch (e) {}
         ['apb-name', 'apb-share', 'apb-note', 'apb-to'].forEach(function (id) { $(id).value = ''; });
         fillCustom('kind', ''); fillCustom('role', ''); fillCustom('contract', ''); fillCustom('period', '');
         $('apb-open').checked = true; $('apb-to').disabled = true; $('apb-from').value = jToday();
@@ -3315,6 +3325,7 @@
     }
     function saveRegister() {
         err('apb-regerr', '');
+        if (REG.edit) return saveEdit();
         try {
             var clean = function (v) { return v === '__add__' ? '' : (v || ''); };
             var s = pState(), name = $('apb-name').value.trim(), contract = clean($('apb-contract').value), kind = clean($('apb-kind').value), role = clean($('apb-role').value);
@@ -3359,6 +3370,123 @@
             toast('شریک و سرمایهٔ او ثبت شد.');
             openPartners();
         } catch (e) { err('apb-regerr', e.message || String(e)); }
+    }
+
+    // ---- (APEX 2.1.8) ویرایش و حذفِ شریک ----
+    // ویرایش: مشخصات و شرایط (نام، نوع، نقش، سهمِ مفاد، تاریخ‌ها، دوره، یادداشت). سرمایه فقط با عملیاتِ شریک
+    // تغییر می‌کند و قرارداد قفل است (تخصیص‌های سرمایهٔ موجود به آن وابسته‌اند).
+    function openEdit(pid) {
+        var s0 = pState(), p = s0.partners.filter(function (x) { return x.id === pid; })[0];
+        if (!p) { msg('خطا', 'این شریک پیدا نشد.'); return; }
+        openRegister();
+        REG.edit = pid; REG.rows = [];
+        $('apb-name').value = p.name || '';
+        fillCustom('kind', p.kind || ''); fillCustom('role', p.role || ''); fillCustom('contract', p.contract || ''); fillCustom('period', p.period || '');
+        $('apb-contract').disabled = true;
+        $('apb-share').value = (p.share == null ? '' : p.share);
+        $('apb-from').value = p.from || '';
+        $('apb-open').checked = !p.to; $('apb-to').disabled = !p.to; $('apb-to').value = p.to || '';
+        $('apb-note').value = p.note || '';
+        $('apb-capblock').style.display = 'none';
+        $('apb-regstamp').textContent = 'ثبت: ' + (p.created || '—') + (p.edited ? ' · آخرین ویرایش: ' + p.edited : '');
+        try { $('apb-ptabs').querySelector('[data-p="reg"]').textContent = 'ویرایش شریک'; $('apb-ptabs').querySelector('[data-p="tx"]').style.display = 'none'; } catch (e) {}
+        winTitle();
+        var keep = function () { try { $('apb-from').value = p.from || $('apb-from').value; $('apb-to').value = p.to || ''; } catch (e) {} };
+        setTimeout(keep, 0); setTimeout(keep, 450);
+    }
+    function saveEdit() {
+        try {
+            var clean = function (v) { return v === '__add__' ? '' : (v || ''); };
+            var s = pState(), p = s.partners.filter(function (x) { return x.id === REG.edit; })[0];
+            if (!p) throw new Error('این شریک پیدا نشد.');
+            var name = $('apb-name').value.trim(), kind = clean($('apb-kind').value), role = clean($('apb-role').value);
+            var share = num($('apb-share').value), from = jNorm($('apb-from').value), to = $('apb-open').checked ? '' : jNorm($('apb-to').value);
+            if (!name) throw new Error('نامِ شریک را وارد کنید.');
+            if (!jValid(from)) throw new Error('تاریخِ آغاز را به شکلِ ۱۴۰۵/۰۸/۲۵ وارد کنید.');
+            if (to && (!jValid(to) || to < from)) throw new Error('تاریخِ ختمِ معتبر انتخاب کنید.');
+            if (!$('apb-open').checked && !to) throw new Error('تاریخِ ختمِ معتبر انتخاب کنید.');
+            if (share < 0 || share > 100) throw new Error('سهم از مفاد باید بین ۰ تا ۱۰۰ باشد.');
+            var others = s.partners.filter(function (x) { return x.id !== p.id && x.contract === p.contract && x.status === 'active'; });
+            if (p.status === 'active' && others.some(function (x) { return x.name.toLowerCase() === name.toLowerCase(); })) throw new Error('شریکی با همین نام در همین قرارداد ثبت است.');
+            if (p.status === 'active' && others.reduce(function (a, x) { return a + num(x.share); }, 0) + share > 100.00001) throw new Error('مجموعِ درصدِ مفادِ شرکای این قرارداد نباید از ۱۰۰ بیشتر شود.');
+            var ch = [], set = function (k, v, label, show) { if (String(p[k] == null ? '' : p[k]) !== String(v)) { ch.push(label + ': ' + (show ? show(p[k]) : (p[k] || '—')) + ' ← ' + (show ? show(v) : (v || '—'))); p[k] = v; } };
+            var oldName = p.name;
+            set('name', name, 'نام'); set('kind', kind, 'نوع', function (v) { return v ? nameOf(KINDS, v) : '—'; }); set('role', role, 'نقش', function (v) { return v ? nameOf(ROLES, v) : '—'; });
+            set('share', share, 'سهم از مفاد', function (v) { return fmt(num(v)) + '٪'; }); set('from', from, 'از تاریخ'); set('to', to, 'تا تاریخ');
+            set('period', clean($('apb-period').value), 'دورهٔ تقسیم', function (v) { return v ? nameOf(PERIODS, v) : '—'; }); set('note', $('apb-note').value.trim(), 'یادداشت');
+            if (!ch.length) { toast('تغییری داده نشد.'); openPartners(); return; }
+            if (oldName !== name) s.history.forEach(function (h) { if (h.partnerId === p.id) h.partner = name; });
+            p.edited = stamp();
+            hist(s, p, 'edit', 0, 'ویرایش — ' + ch.join(' · '), jToday());
+            wr(PKEY, s);
+            try { if (typeof addChangelog === 'function') addChangelog('ویرایش', 'ویرایش شریک', { id: p.id, name: name, changes: ch }, 'ویرایشِ شریک ' + name + ': ' + ch.join('، ')); } catch (e) {}
+            REG.edit = null;
+            toast('مشخصاتِ شریک ویرایش شد.');
+            openPartners();
+        } catch (e) { err('apb-regerr', e.message || String(e)); }
+    }
+    // حذف: شریک و روزنامچه‌اش حذف و همهٔ اثرهای فیزیکیِ ثبت‌شده به نامِ او برگشت داده می‌شود (پول به/از خزانه،
+    // جنس به/از گدام، دارایی، سرمایهٔ مالکِ منتقل‌شده). اگر با شریکِ دیگری انتقالِ سهم داشته باشد، حذف انجام نمی‌شود
+    // تا حسابِ شریکِ دیگر به‌هم نخورد.
+    function delPlan(s, p) {
+        var logs = []; try { logs = JSON.parse(localStorage.getItem('cashboxTransactions') || '[]') || []; } catch (e) { logs = []; }
+        var trs = []; try { trs = (db.getTransfers && db.getTransfers()) || []; } catch (e) { trs = []; }
+        var H = s.history.filter(function (h) { return h.partnerId === p.id; });
+        var cross = H.some(function (h) { return h.op === 'transfer' || h.op === 'transferIn' || h.op === 'transferOut' || (h.op === 'initial' && h.detail && h.detail.source === 'existing' && h.detail.owner && h.detail.owner !== 'original'); });
+        var L = logs.filter(function (l) { return l && l.partnerRef === p.id; });
+        var T = trs.filter(function (t) { return t && t.partnerRef === p.id; });
+        return { H: H, L: L, T: T, cross: cross, logs: logs };
+    }
+    function delPartner(pid) {
+        var s = pState(), p = s.partners.filter(function (x) { return x.id === pid; })[0];
+        if (!p) { msg('خطا', 'این شریک پیدا نشد.'); return; }
+        var P = delPlan(s, p);
+        if (P.cross) { msg('حذف ممکن نیست', 'شریکِ «' + p.name + '» با شریکِ دیگری انتقالِ سهم/سرمایه دارد؛ حذفِ او حسابِ شریکِ دیگر را هم تغییر می‌دهد. ابتدا انتقال را با عملیاتِ شریک برگردانید.'); return; }
+        var lines = [];
+        P.L.forEach(function (l) { lines.push((l.type === 'deposit_external' ? 'خروج از خزانه: ' : 'ورود به خزانه: ') + fmt(num(l.amount)) + ' ' + (l.currency || '')); });
+        P.T.forEach(function (t) { (t.items || []).forEach(function (it) { lines.push((t.adj === 'in' ? 'کسر از گدام: ' : 'برگشت به گدام: ') + fmt(num(it.quantity)) + ' ' + (it.name || '')); }); });
+        var txt = 'شریکِ «' + p.name + '» و روزنامچهٔ او حذف می‌شود' + (lines.length ? ' و این اثرها برگشت داده می‌شوند:\n' + lines.join('\n') : '.') + '\nادامه می‌دهید؟';
+        var run = function () {
+            try {
+                var st = pState(), pp = st.partners.filter(function (x) { return x.id === pid; })[0]; if (!pp) return;
+                var Q = delPlan(st, pp); if (Q.cross) return;
+                // ۱) پول
+                var rm = {};
+                Q.L.forEach(function (l) { rm[l.id] = 1; var a = num(l.amount); if (a > 0 && l.cashboxId != null) db.updateCashboxBalance(parseInt(l.cashboxId, 10), a, l.type === 'deposit_external' ? 'out' : 'in', l.currency || undefined); });
+                if (Q.L.length) localStorage.setItem('cashboxTransactions', JSON.stringify(Q.logs.filter(function (l) { return !(l && rm[l.id]); })));
+                // ۲) جنس
+                Q.T.forEach(function (t) {
+                    (t.items || []).forEach(function (it) {
+                        var id = t.adj === 'in' ? it.destProductId : it.srcProductId, q = num(it.quantity);
+                        if (id != null && q && db.adjustProductStockById) db.adjustProductStockById(id, t.adj === 'in' ? -q : q);
+                    });
+                    if (db.deleteTransfer) db.deleteTransfer(t.id);
+                });
+                try { if (typeof _fifoProfitCache !== 'undefined' && _fifoProfitCache) { _fifoProfitCache.sig = null; _fifoProfitCache.maps = null; _fifoProfitCache.at = 0; } } catch (e) {}
+                // ۳) دارایی و سرمایه/تخصیصِ مالک
+                Q.H.forEach(function (h) {
+                    var r = h.detail; if (!r || !r.type) return;
+                    var sign = ({ initial: 1, increase: 1, decrease: -1, profit: -1, advance: -1, settle: -1 })[h.op]; if (!sign) return;
+                    if (r.source === 'existing' && h.op === 'initial') {
+                        var key = pp.contract + '|' + r.type + '|' + (r.type === 'money' ? r.cashbox + '|' + r.currency : r.type === 'goods' ? r.product : String(r.asset).trim());
+                        st.ownerAlloc[key] = r2(Math.max(0, num(st.ownerAlloc[key]) - needed(r)));
+                        if (r.owner === 'original') st.owners[pp.contract] = r2(num(st.owners[pp.contract]) + rowBase(r));
+                        return;
+                    }
+                    if (r.type === 'asset') { var k = String(r.asset).trim(); st.assets[k] = r2(num(st.assets[k]) - sign * rowBase(r)); }
+                });
+                st.partners = st.partners.filter(function (x) { return x.id !== pid; });
+                var removedHist = st.history.filter(function (h) { return h.partnerId === pid; });
+                st.history = st.history.filter(function (h) { return h.partnerId !== pid; });
+                wr(PKEY, st);
+                try { if (typeof addChangelog === 'function') addChangelog('حذف', 'حذف شریک', { partner: pp, history: removedHist }, 'حذفِ شریک ' + pp.name); } catch (e) {}
+                try { if (typeof loadCashboxes === 'function') loadCashboxes(); if (typeof finUpdateCashTotals === 'function') finUpdateCashTotals(); } catch (e) {}
+                try { window.dispatchEvent(new CustomEvent('jouya-data-change', { detail: { reason: 'partner-delete' } })); } catch (e) {}
+                toast('شریک حذف شد.');
+                openPartners();
+            } catch (e) { msg('خطا', 'حذفِ شریک انجام نشد: ' + (e && e.message)); }
+        };
+        if (typeof showStyledConfirm === 'function') showStyledConfirm('حذف شریک', txt, run); else if (confirm(txt)) run();
     }
 
     // ---- فرمِ عملیاتِ شریک ----
@@ -3450,12 +3578,12 @@
     }
 
     // ---- روزنامچهٔ شرکا ----
-    var HOP = { initial: 'سرمایهٔ ابتدایی', register: 'ثبتِ شریک', transferIn: 'دریافتِ سهم', transferOut: 'انتقالِ سرمایهٔ موجود', owner: 'سرمایهٔ مالک' };
+    var HOP = { initial: 'سرمایهٔ ابتدایی', register: 'ثبتِ شریک', transferIn: 'دریافتِ سهم', transferOut: 'انتقالِ سرمایهٔ موجود', owner: 'سرمایهٔ مالک', edit: 'ویرایشِ شریک' };
     // اثرِ هر عملیه روی حسابِ شریک (برای «ارزشِ خالص پس از معامله»)
     var HEFF = { initial: [1, 0, 0], increase: [1, 0, 0], decrease: [-1, 0, 0], allocate: [0, 1, 0], profit: [0, -1, 0], advance: [0, 0, 1],
         convert: [1, -1, 0], loss: [-1, 0, 0], transferIn: [1, 0, 0], transferOut: [-1, 0, 0] };
     var HTONE = { initial: 'in', increase: 'in', allocate: 'in', convert: 'in', transferIn: 'in', decrease: 'out', profit: 'out', advance: 'out', loss: 'out', transferOut: 'out', settle: 'out' };
-    var HICON = { initial: 'fa-sack-dollar', register: 'fa-file-signature', transferIn: 'fa-people-arrows', transferOut: 'fa-people-arrows', owner: 'fa-user-tie' };
+    var HICON = { initial: 'fa-sack-dollar', register: 'fa-file-signature', transferIn: 'fa-people-arrows', transferOut: 'fa-people-arrows', owner: 'fa-user-tie', edit: 'fa-pen' };
     function buildHistory() {
         if ($('apx-partner-hist')) return true;
         var anchor = $('employee-management'); if (!anchor) return false;
@@ -3956,7 +4084,7 @@
         setTimeout(function () { try { applyDueSalaries(); } catch (e) {} }, 4000);
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
-    window.apexPartners = { open: openPartners, register: openRegister, tx: openTx, history: openHistory, state: pState };
+    window.apexPartners = { open: openPartners, register: openRegister, tx: openTx, history: openHistory, state: pState, edit: openEdit, del: delPartner };
     window.apexEmpOps = { open: openEmpOps, parse: parseDevice, salaryAt: function (id, d) { var e = empById(id); return e ? salaryAt(e, d || jToday()) : null; }, applyDue: applyDueSalaries };
 })();
 
@@ -4146,4 +4274,69 @@
         '.apx-fxfix-all{background:transparent;border:1px solid #FF852F;color:inherit;border-radius:10px;padding:8px 14px;cursor:pointer;font-family:inherit}' +
         '.apx-fxfix-h label{display:flex;align-items:center;gap:6px;cursor:pointer}.apx-fxfix-ck{width:18px;height:18px;accent-color:#FF852F}';
     (document.head || document.documentElement).appendChild(css);
+})();
+
+// ════════════════════════════════════════════════════════════════════════════════
+//  (APEX 2.1.8) سبک‌سازیِ اجرا — بدونِ تغییر در داده، منطق یا خروجی
+//  • Intl.NumberFormat / Intl.DateTimeFormat: ساختنِ دوبارهٔ فرمت‌کننده برای هر عدد پرهزینه است (در
+//    رسمِ داشبورد و لیست‌ها هزاران بار). نمونه‌های یکسان (همان locale و همان تنظیمات) یک‌بار ساخته و
+//    دوباره به‌کار می‌روند؛ خروجی دقیقاً همان است.
+//  • نمودارها بدونِ انیمیشن رسم می‌شوند (همان نمودار، بی‌درنگ؛ بارِ CPU در دستگاه‌های ضعیف کم می‌شود).
+//  • تبدیلِ ارقام (فارسی/انگلیسی) فقط روی بخشِ نمایان انجام می‌شود و با نمایان‌شدنِ هر بخش، پیش از رسم
+//    دوباره اجرا می‌شود (در script.js).
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    'use strict';
+    if (typeof window === 'undefined' || window.__apx218perf) return;
+    window.__apx218perf = true;
+    // ── ۱) فرمت‌کننده‌های Intl ──
+    function cacheCtor(name) {
+        try {
+            var Orig = Intl[name];
+            if (typeof Orig !== 'function' || Orig.__apxCached) return;
+            var cache = Object.create(null), n = 0;
+            var W = function (locales, options) {
+                var key;
+                try { key = JSON.stringify([locales === undefined ? null : locales, options === undefined ? null : options]); } catch (e) { key = null; }
+                if (key != null && cache[key]) return cache[key];
+                var inst = new Orig(locales, options);
+                if (key != null && n < 200) { cache[key] = inst; n++; }
+                return inst;
+            };
+            W.prototype = Orig.prototype;
+            Object.getOwnPropertyNames(Orig).forEach(function (k) {
+                if (k === 'prototype' || k === 'length' || k === 'name' || k === 'caller' || k === 'arguments') return;
+                try { W[k] = Orig[k]; } catch (e) {}
+            });
+            W.__apxCached = true;
+            Intl[name] = W;
+        } catch (e) {}
+    }
+    cacheCtor('NumberFormat');
+    cacheCtor('DateTimeFormat');
+    // ── ۲) نمودار بدونِ انیمیشن ──
+    function chartDefaults() {
+        try { if (window.Chart && Chart.defaults && Chart.defaults.animation !== false) Chart.defaults.animation = false; return !!window.Chart; } catch (e) { return false; }
+    }
+    if (!chartDefaults()) { var ct = 0, iv = setInterval(function () { if (chartDefaults() || ++ct > 30) clearInterval(iv); }, 1000); }
+    // ── ۳) تبدیلِ ارقام فقط برای بخشِ نمایان: وقتی صفحه‌ای نمایان شد، پیش از رسم یک‌بار اجرا شود ──
+    function watchSections() {
+        if (!document.body || typeof MutationObserver === 'undefined') return false;
+        var was = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
+        new MutationObserver(function (ms) {
+            var hit = false;
+            for (var i = 0; i < ms.length; i++) {
+                var t = ms[i].target;
+                if (!t || t.tagName !== 'SECTION' || !t.classList || !t.classList.contains('section')) continue;
+                var on = t.classList.contains('active');
+                var before = was ? was.get(t) : undefined;
+                if (was) was.set(t, on);
+                if (on && before !== true) hit = true;   // فقط وقتی بخشی تازه نمایان شده است
+            }
+            if (hit) { try { if (typeof _ansSchedule === 'function') _ansSchedule(); } catch (e) {} }
+        }).observe(document.body, { attributes: true, attributeFilter: ['class'], subtree: true });
+        try { if (was) document.querySelectorAll('section.section').forEach(function (sx) { was.set(sx, sx.classList.contains('active')); }); } catch (e) {}
+        return true;
+    }
+    if (!watchSections()) document.addEventListener('DOMContentLoaded', watchSections);
 })();

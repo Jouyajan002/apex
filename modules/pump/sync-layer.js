@@ -648,11 +648,18 @@
     // snapshot به‌ازای هر جدول با «idِ محلیِ رکورد» کلید می‌خورد و record_idِ پایدارِ ابری را
     // نگه می‌دارد؛ پس رکوردی که دستگاهِ دیگر ساخته، هنگامِ ویرایش روی این دستگاه به همان
     // record_idِ اصلی push می‌شود (نه پیشوندِ این دستگاه) → نه حلقه، نه تکرار.
+    // (APEX 2.1.8) اگر نه خودِ مجموعه و نه snapshot از آخرین بررسی تغییر کرده و آن بررسی «بی‌تغییر» بود،
+    // نتیجه همان است و پیمایش/هش‌کردنِ همهٔ رکوردها (بارِ سنگینِ CPU در هر poll و هر ذخیره) لازم نیست.
+    var _dcMemo = {};
     function detectChanges() {
-        var snap = snapRead();
+        var snapRaw = LS_get(SNAP_KEY);
+        var snap = null;   // فقط وقتی لازم شد خوانده می‌شود
         var out = [];
         COLLECTIONS.forEach(function (col) {
+            var raw = LS_get(col.key), mm = _dcMemo[col.key];
+            if (mm && mm.raw === raw && mm.snap === snapRaw && mm.ws === workspaceId) return;
             var arr = readArray(col.key);
+            if (!snap) snap = snapRead();
             var prev = snap[col.table] || {};
             var curIds = {};
             var rows = [], metaByRid = {};
@@ -679,7 +686,8 @@
                     rows.push(delRowFor(rid)); metaByRid[rid] = { id: id, h: '_del', deleted: true };
                 }
             });
-            if (rows.length) out.push({ table: col.table, key: col.key, rows: rows, metaByRid: metaByRid });
+            if (rows.length) { out.push({ table: col.table, key: col.key, rows: rows, metaByRid: metaByRid }); delete _dcMemo[col.key]; }
+            else _dcMemo[col.key] = { raw: raw, snap: snapRaw, ws: workspaceId };
         });
         return out;
     }
@@ -1198,7 +1206,7 @@
                         if (byId[origId] != null) { arr.splice(byId[origId], 1); byId = reindex(arr, table); changed = true; appliedCount++; }
                     } else {
                         if (byId[origId] != null) { arr[byId[origId]] = r.data || {}; }
-                        else { arr.push(r.data || {}); byId = reindex(arr, table); }
+                        else { arr.push(r.data || {}); byId[idOf(arr[arr.length - 1], table)] = arr.length - 1; }   // (2.1.8) همان نتیجهٔ reindex، بدونِ پیمایشِ کلِ آرایه
                         changed = true; appliedCount++;
                     }
                     // record_idِ ابری را نگه دار تا ویرایش‌های بعدیِ این دستگاه به همان جا بروند.
