@@ -644,6 +644,7 @@
     // هنگامِ باز شدنِ برنامه بازنویسی می‌شوند) جای نسخه‌های تازهٔ دستگاه‌های دیگر را می‌گرفتند.
     // هیچ داده‌ای از دست نمی‌رود: تغییراتِ محلی بلافاصله پس از نخستین دریافت فرستاده می‌شوند.
     var _pulledOnce = false;
+    var PULL_PAGE = 1000, PULL_MAX_PAGES = 400, _pullPages = 0;   // (APEX 2.1.8) دریافتِ صفحه‌به‌صفحه تا پایان
     // snapshot به‌ازای هر جدول با «idِ محلیِ رکورد» کلید می‌خورد و record_idِ پایدارِ ابری را
     // نگه می‌دارد؛ پس رکوردی که دستگاهِ دیگر ساخته، هنگامِ ویرایش روی این دستگاه به همان
     // record_idِ اصلی push می‌شود (نه پیشوندِ این دستگاه) → نه حلقه، نه تکرار.
@@ -1061,12 +1062,14 @@
             var maxU = {};       // table -> بیشینهٔ updated_atِ همین جدول
             // جدول‌ها را «موازی» واکشی کن (نه پشتِ‌سرهم) — تأخیرِ pull ~۱×RTT می‌ماند.
             var rids = tridRead(), ridsMoved = false;
+            var fullTables = [];   // (APEX 2.1.8) جدول‌هایی که صفحهٔ کامل (۱۰۰۰) برگرداندند → دادهٔ بیشتری مانده
             return Promise.all(tables.map(function (table) {
                 var since = cursors[table] || EPOCH;
                 var after = (rids[table] && rids[table].t === since) ? rids[table].r : null;
-                return Sb.pullSince(table, workspaceId, since, 1000, after).then(function (recs) {
+                return Sb.pullSince(table, workspaceId, since, PULL_PAGE, after).then(function (recs) {
                     if (recs && recs.length) {
                         incoming[table] = recs;
+                        if (recs.length >= PULL_PAGE) fullTables.push(table);
                         var mx = since;
                         recs.forEach(function (r) { if (r.updated_at > mx) mx = r.updated_at; });
                         maxU[table] = mx;
@@ -1079,7 +1082,17 @@
             })).then(function () {
                 var applied = applyIncoming(incoming);
                 // (APEX 2.1.3) نخستین دریافتِ این نشست انجام شد → ارسالِ تغییراتِ محلی آزاد است
-                if (!_pulledOnce) { _pulledOnce = true; setTimeout(function () { try { pushNow(); } catch (e) {} }, 0); }
+                // (APEX 2.1.8) ریشهٔ «تکرارِ اجناس/معاملات در سرور»: پیش‌تر پس از «اولین صفحه» (حداکثر ۱۰۰۰ ردیف
+                // در هر جدول) ارسال آزاد می‌شد؛ رکوردهای محلی‌ای که ردیفِ ابری‌شان هنوز در صفحه‌های بعدی بود،
+                // «تازه» پنداشته و با پیشوندِ این دستگاه دوباره ساخته می‌شدند (دو ردیف برای یک جنس). اکنون تا
+                // همهٔ صفحه‌ها دریافت نشده‌اند، ارسال آزاد نمی‌شود و صفحهٔ بعد بی‌درنگ دریافت می‌شود.
+                if (fullTables.length) {
+                    _pullPages++;
+                    setTimeout(function () { try { pullNow({ only: fullTables }); } catch (e) {} }, 0);
+                } else {
+                    _pullPages = 0;
+                }
+                if (!_pulledOnce && (!fullTables.length || _pullPages > PULL_MAX_PAGES)) { _pulledOnce = true; setTimeout(function () { try { pushNow(); } catch (e) {} }, 0); }
                 // cursor فقط برای جدول‌هایی جلو می‌رود که واقعاً و بدونِ خطا واکشی شدند.
                 var moved = false;
                 Object.keys(maxU).forEach(function (t) {
@@ -1132,6 +1145,11 @@
                     // (مثلاً پس از Local-Only Wipe یا پاک‌شدنِ داده)، این «restore» است نه echo →
                     // باید به local هم نوشته شود تا داده‌ی همان دستگاه از Cloud بازگردد.
                     if (r.device_key === myDev) {
+                        // (APEX 2.1.8) پژواکِ قدیمی‌تر از آخرین نسخهٔ شناخته‌شده (مثلاً tombstoneِ «ارسال به سرور»
+                        // که پس از آپلودِ تازه برمی‌گردد) نباید snapshot را به ردیفِ کهنه برگرداند؛ وگرنه همان
+                        // ردیفِ کهنه دوباره زنده می‌شد و کنارِ ردیفِ تازه، یک جنس دو بار در سرور می‌ماند.
+                        var _kn = snap[table][origId];
+                        if (_kn && _kn.u && r.updated_at < _kn.u) return;
                         if (r.deleted_at || byId[origId] != null) {
                             snap[table][origId] = { rid: r.record_id, h: r.deleted_at ? '_del' : recHash(r.data), rev: r.revision, u: r.updated_at, deleted: !!r.deleted_at, mine: true };
                             return;
@@ -1144,6 +1162,16 @@
                     // حلِ تعارض: نسخهٔ دریافتی وقتی برنده است که از آخرین نسخهٔ شناخته‌شده جدیدتر باشد.
                     var known = snap[table][origId];
                     if (known && known.u && r.updated_at <= known.u) return;
+                    // (APEX 2.1.8) حذفِ «ردیفِ تکراری» نباید رکوردِ زنده را از دستگاه پاک کند:
+                    //  • ردیفِ ادغام‌شده (پاک‌سازیِ تکراری‌ها در سرور، نشانِ _apxDupOf): فقط نشانیِ ابریِ این رکورد
+                    //    به ردیفِ اصلی منتقل می‌شود؛ رکوردِ محلی دست نمی‌خورد.
+                    //  • tombstoneِ ردیفی غیر از ردیفِ شناخته‌شدهٔ زنده (مثلاً ردیفِ کهنهٔ دستگاهِ دیگر پس از «ارسال
+                    //    به سرور»): نادیده گرفته می‌شود؛ حذفِ واقعی همیشه روی همان ردیفِ شناخته‌شده می‌آید.
+                    if (r.deleted_at && r.data && r.data._apxDupOf) {
+                        if (known && known.rid === r.record_id) { known.rid = String(r.data._apxDupOf); snap[table][origId] = known; }
+                        return;
+                    }
+                    if (r.deleted_at && known && known.rid && !known.deleted && known.rid !== r.record_id) return;
 
                     // تشخیصِ تعارضِ مالی: اگر رکوردِ محلی «ویرایشِ همگام‌نشده» دارد (هَشِ فعلی‌اش با
                     // هَشِ snapshot فرق دارد) و نسخهٔ دریافتیِ برنده هم با محلی فرق دارد → این یک
@@ -1436,10 +1464,16 @@
     // ===========================================================================
     function buildRowsAll(col) {
         var arr = readArray(col.key), dk = shortDevice();
+        // (APEX 2.1.8) اگر رکورد قبلاً در ابر ردیف دارد، همان record_id استفاده شود (نه ردیفِ تازه با پیشوندِ
+        // این دستگاه) تا «ارسال به سرور» برای یک جنس/معامله ردیفِ دوم نسازد.
+        var known = (snapRead()[col.table]) || {};
         // رکوردهای بی‌شناسه (مثلِ ارزِ بدونِ کد) در مهاجرت هم نادیده گرفته می‌شوند تا از
         // همان ابتدا دادهٔ خراب در ابر seed نشود.
         return arr.filter(function (rec) { return !!idOf(rec, col.table); })
-            .map(function (rec) { return { workspace_id: workspaceId, record_id: makeRecordId(rec, col.table), data: rec, deleted_at: null, device_key: dk }; });
+            .map(function (rec) {
+                var k = known[idOf(rec, col.table)];
+                return { workspace_id: workspaceId, record_id: (k && k.rid) ? k.rid : makeRecordId(rec, col.table), data: rec, deleted_at: null, device_key: dk };
+            });
     }
     function buildStoreSettingsRows() {
         var dk = shortDevice(), rows = [];

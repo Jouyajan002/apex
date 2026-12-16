@@ -2155,7 +2155,7 @@
     css.id = 'apex-216-lists-css';
     css.textContent = [
         '.apx-lsec{--apx-in:#125bc1;--apx-out:#C51610;--apx-fx:#ac4900;--apx-sin:#288cff;--apx-sout:#FF2D20;--apx-sfx:#ff852f;--apx-snt:#94a3b8;--apx-tint:rgba(100,116,139,.08);}',
-        'body.dark-mode .apx-lsec{--apx-in:#75b7ff;--apx-out:#FF5548;--apx-fx:#ffad61;--apx-tint:rgba(255,255,255,.05);}',
+        'body.dark-mode .apx-lsec{--apx-in:#4CC38A;--apx-out:#F26B6B;--apx-fx:#FF852F;--apx-sin:#4CC38A;--apx-sout:#F26B6B;--apx-sfx:#FF852F;--apx-snt:#5A5A52;--apx-tint:rgba(242,241,236,.05);}',
         '.apx-lsec .list-header-filter .filter-icons-left,.apx-lsec .sort-menu,.apx-lsec .filter-menu,#cashbox-transactions-summary.apx-off{display:none !important;}',
         '.apx-lbar{max-width:1000px;margin:12px auto 10px;padding:0 12px;display:flex;flex-direction:column;gap:9px;box-sizing:border-box;}',
         '.apx-lbar *{box-sizing:border-box;}',
@@ -2529,8 +2529,9 @@
 })();
 
 // ════════════════════════════════════════════════════════════════════════════════
-//  (APEX 2.1.6) حالتِ تاریک — از نو، با الهام از حالتِ تاریکِ X (Lights out):
-//  زمینهٔ سیاهِ خالص، سطح‌ها #16181c، خط‌ها #2f3336، متن #e7e9ea، متنِ دوم #8b8f94، تأکید #1d9bf0.
+//  (APEX 2.1.8) حالتِ تاریک — پالتِ تازهٔ صاحبِ برنامه (گرم و خوانا):
+//  زمینه #11120F، کارت‌ها #1F201D، سرِ جدول #292927، خط‌ها #34352F، متن #F2F1EC، متنِ دوم #A3A29A،
+//  تأکیدِ نارنجی #FF852F (متنِ روی نارنجی تیره #11120F). رنگ‌های #192C43 و #401A19 به کار نمی‌روند.
 //  ۱) همهٔ قاعده‌های موجودِ «dark-mode» (CSSِ برنامه و استایل‌های تزریقی) در زمانِ اجرا به این
 //     پالت نگاشت می‌شوند (رنگ‌های معنایی مثل سبز/سرخ/زرد دست نمی‌خورند).
 //  ۲) یک لایهٔ تکمیلی برای سطح‌هایی که پیش‌تر در حالتِ تاریک رنگِ روشن داشتند.
@@ -2541,22 +2542,22 @@
     window.__apexXDark = true;
 
     var MAP = {
-        // زمینه‌های خیلی تیره → سیاه
-        '15,23,42': '0,0,0', '2,6,23': '0,0,0', '11,18,32': '0,0,0', '11,18,34': '0,0,0', '17,24,39': '0,0,0', '17,28,51': '0,0,0', '12,19,34': '0,0,0',
-        // سطح‌ها (کارت/پنل) → #16181c
-        '30,41,59': '22,24,28', '23,32,51': '22,24,28', '22,35,58': '22,24,28', '23,34,54': '22,24,28', '23,35,58': '22,24,28',
-        '22,32,50': '22,24,28', '26,38,64': '22,24,28', '22,38,61': '22,24,28', '31,41,55': '22,24,28', '30,58,95': '22,24,28',
-        // سطحِ برجسته/هاور → #202327
-        '39,52,73': '32,35,39', '38,52,74': '32,35,39', '37,51,71': '32,35,39', '34,52,82': '32,35,39', '43,58,82': '32,35,39', '45,74,122': '32,35,39', '55,65,81': '32,35,39',
-        // خط و حاشیه → #2f3336
-        '51,65,85': '47,51,54', '71,85,105': '62,65,68', '75,85,99': '62,65,68',
-        // متنِ دوم → #8b8f94
-        '148,163,184': '139,143,148', '133,149,171': '139,143,148', '147,180,222': '139,143,148', '100,116,139': '113,118,123', '156,163,175': '139,143,148',
-        // متنِ اصلی → #e7e9ea
-        '241,245,249': '231,233,234', '226,232,240': '231,233,234', '248,250,252': '231,233,234', '219,230,247': '231,233,234', '203,213,225': '196,199,202', '229,231,235': '231,233,234',
-        // آبی‌های تأکید → #1d9bf0
-        '59,130,246': '29,155,240', '37,99,235': '29,155,240', '96,165,250': '29,155,240', '147,197,253': '29,155,240', '191,219,254': '29,155,240', '99,102,241': '29,155,240',
-        '30,58,138': '0,52,87'
+        // زمینه‌های خیلی تیره → #11120F
+        '15,23,42': '17,18,15', '2,6,23': '17,18,15', '11,18,32': '17,18,15', '11,18,34': '17,18,15', '17,24,39': '17,18,15', '17,28,51': '17,18,15', '12,19,34': '17,18,15',
+        // سطح‌ها (کارت/پنل) → #1F201D
+        '30,41,59': '31,32,29', '23,32,51': '31,32,29', '22,35,58': '31,32,29', '23,34,54': '31,32,29', '23,35,58': '31,32,29',
+        '22,32,50': '31,32,29', '26,38,64': '31,32,29', '22,38,61': '31,32,29', '31,41,55': '31,32,29', '30,58,95': '31,32,29',
+        // سطحِ برجسته/هاور → #292927
+        '39,52,73': '41,41,39', '38,52,74': '41,41,39', '37,51,71': '41,41,39', '34,52,82': '41,41,39', '43,58,82': '41,41,39', '45,74,122': '41,41,39', '55,65,81': '41,41,39',
+        // خط و حاشیه → #34352F
+        '51,65,85': '52,53,48', '71,85,105': '66,67,61', '75,85,99': '66,67,61',
+        // متنِ دوم → #A3A29A
+        '148,163,184': '163,162,154', '133,149,171': '163,162,154', '147,180,222': '163,162,154', '100,116,139': '138,137,128', '156,163,175': '163,162,154',
+        // متنِ اصلی → #F2F1EC
+        '241,245,249': '242,241,236', '226,232,240': '242,241,236', '248,250,252': '242,241,236', '219,230,247': '242,241,236', '203,213,225': '214,212,204', '229,231,235': '242,241,236',
+        // آبی‌های تأکید → نارنجیِ #FF852F
+        '59,130,246': '255,133,47', '37,99,235': '255,133,47', '96,165,250': '255,133,47', '147,197,253': '255,133,47', '191,219,254': '255,133,47', '99,102,241': '255,133,47',
+        '30,58,138': '92,45,12'
     };
     function hex2rgb(h) {
         h = h.replace('#', '');
@@ -2575,6 +2576,15 @@
             return t ? 'rgb(' + t + ')' : m;
         });
         return out;
+    }
+    // (2.1.8) زمینهٔ نارنجی با متنِ سفید خوانا نیست (کنتراست ۲٫۶): متنِ روشنِ همان قاعده تیره (#11120F) می‌شود
+    function accentText(changes, st) {
+        var bg = changes.some(function (c) { return /^background/.test(c[0]) && /rgba?\(\s*255\s*,\s*133\s*,\s*47/.test(c[1]); });
+        if (!bg) return;
+        if (changes.some(function (c) { return c[0] === 'color'; })) return;
+        var t = trip(st.getPropertyValue('color') || ''); if (!t) return;
+        var q = t.split(',').map(Number); if ((0.2126 * q[0] + 0.7152 * q[1] + 0.0722 * q[2]) < 200) return;
+        changes.push(['color', 'rgb(17,18,15)', st.getPropertyPriority('color')]);
     }
     var done = typeof WeakSet !== 'undefined' ? new WeakSet() : null;
     function isDarkSel(s) { return /\bdark-mode\b/.test(s); }
@@ -2596,6 +2606,7 @@
             if (nv != null) changes.push([p, mapVal(nv), st.getPropertyPriority(p)]);
         });
         if (!changes.length) return 0;
+        accentText(changes, st);
         var parts = sel.split(',');
         var darkParts = parts.filter(function (s) { return isDarkSel(s); });
         if (darkParts.length === parts.length) {
@@ -2636,10 +2647,10 @@
             if (isText ? !SLATE_TXT[k] : !(NAVY[k] || (k === '30,41,59' && /^background/.test(prop)))) return m;
             hit = true;
             var t;
-            if (isText) t = '231,233,234';
-            else if (prop.indexOf('border') !== -1 || prop.indexOf('outline') !== -1 || prop === 'box-shadow') t = '47,51,54';
-            else if (/active|btn|fab|button|selected|badge|tab|chip|toggle|switch|primary|-on\b|checked/i.test(sel)) t = '29,155,240';
-            else t = '22,24,28';
+            if (isText) t = '242,241,236';
+            else if (prop.indexOf('border') !== -1 || prop.indexOf('outline') !== -1 || prop === 'box-shadow') t = '52,53,48';
+            else if (/active|btn|fab|button|selected|badge|tab|chip|toggle|switch|primary|-on\b|checked/i.test(sel)) t = '255,133,47';
+            else t = '31,32,29';
             return a ? 'rgba(' + t + a + ')' : 'rgb(' + t + ')';
         });
         return hit ? out : null;
@@ -2673,6 +2684,9 @@
             if (nv != null) decl.push(p + ':' + nv + (st.getPropertyPriority(p) ? ' !important' : ''));
         });
         if (!decl.length) return;
+        var _ch = decl.map(function (d) { var k = d.indexOf(':'); return [d.slice(0, k), d.slice(k + 1), '']; }), _n = _ch.length;
+        accentText(_ch, st);
+        if (_ch.length > _n) decl.push(_ch[_n][0] + ':' + _ch[_n][1] + (_ch[_n][2] ? ' !important' : ''));
         var ds = darkSel(sel); if (!ds) return;
         try { parent.insertRule(ds + '{' + decl.join(';') + '}', idx + 1); } catch (e) {}
     }
@@ -2700,69 +2714,70 @@
     var css = document.createElement('style');
     css.id = 'apex-216-xdark-css';
     css.textContent = [
-        B + '{--bg-body:#000;--bg-surface:#16181c;--bg-sidebar:#000;--bg-input:#000;--text-main:#e7e9ea;--text-muted:#8b8f94;--text-on-dark:#e7e9ea;--text-inverse:#0f1419;' +
-            '--border-color:#2f3336;--border-focus:#1d9bf0;--table-head-bg:#16181c;--table-head-text:#e7e9ea;--table-row-hover:rgba(231,233,234,.03);--table-border:#2f3336;' +
-            '--primary:#1d9bf0;--primary-gradient:linear-gradient(135deg,#1d9bf0 0%,#1a8cd8 100%);--info:#1d9bf0;--accent:#7856ff;' +
-            '--shadow-sm:none;--shadow-md:0 0 0 1px #2f3336;--shadow-lg:rgba(255,255,255,.2) 0 0 15px,rgba(255,255,255,.15) 0 0 3px 1px;--shadow-input:0 0 0 2px rgba(29,155,240,.35);' +
-            '--nd-bg:#000;--nd-card:#16181c;--nd-card-head:#16181c;--nd-border:#2f3336;--nd-text:#e7e9ea;--nd-text-soft:#8b8f94;--nd-shadow:none;--nd-donut-empty:#2f3336;' +
-            'background:#000 !important;color:#e7e9ea;color-scheme:dark;}',
-        'html:has(body.dark-mode){background:#000;color-scheme:dark;}',
+        B + '{--bg-body:#11120F;--bg-surface:#1F201D;--bg-sidebar:#11120F;--bg-input:#11120F;--text-main:#F2F1EC;--text-muted:#A3A29A;--text-on-dark:#F2F1EC;--text-inverse:#11120F;' +
+            '--border-color:#34352F;--border-focus:#FF852F;--table-head-bg:#292927;--table-head-text:#F2F1EC;--table-row-hover:rgba(242,241,236,.03);--table-border:#34352F;' +
+            '--primary:#FF852F;--primary-gradient:linear-gradient(135deg,#FF852F 0%,#E9741F 100%);--info:#FF852F;--accent:#FFB37A;' +
+            '--shadow-sm:none;--shadow-md:0 0 0 1px #34352F;--shadow-lg:0 8px 28px rgba(0,0,0,.55),0 0 0 1px #34352F;--shadow-input:0 0 0 2px rgba(255,133,47,.35);' +
+            '--nd-bg:#11120F;--nd-card:#1F201D;--nd-card-head:#1F201D;--nd-border:#34352F;--nd-text:#F2F1EC;--nd-text-soft:#A3A29A;--nd-shadow:none;--nd-donut-empty:#34352F;' +
+            'background:#11120F !important;color:#F2F1EC;color-scheme:dark;}',
+        'html:has(body.dark-mode){background:#11120F;color-scheme:dark;}',
         B + ' .main-content,' + B + ' .content,' + B + ' .section,' + B + ' main{background-color:transparent;}',
         // نوارهای بالا (سرتیترِ لیست/فورم)
-        B + ' .list-header-filter,' + B + ' .bill-header-bar,' + B + ' .section-header,' + B + ' .dash-topbar,' + B + ' .top-bar,' + B + ' .header-bar{background:rgba(0,0,0,.88) !important;border-bottom:1px solid #2f3336 !important;box-shadow:none !important;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);}',
+        B + ' .list-header-filter,' + B + ' .bill-header-bar,' + B + ' .section-header,' + B + ' .dash-topbar,' + B + ' .top-bar,' + B + ' .header-bar{background:rgba(17,18,15,.92) !important;border-bottom:1px solid #34352F !important;box-shadow:none !important;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);}',
         // سایدبار و نوارِ پایین
-        B + ' .sidebar,' + B + ' .settings-sidebar{background:#000 !important;border-left:1px solid #2f3336 !important;border-right:1px solid #2f3336 !important;}',
-        B + ' .bottom-nav,' + B + ' .mobile-bottom-nav,' + B + ' .bottom-navigation,' + B + ' nav.bottom-bar{background:rgba(0,0,0,.9) !important;border-top:1px solid #2f3336 !important;box-shadow:none !important;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);}',
+        B + ' .sidebar,' + B + ' .settings-sidebar{background:#11120F !important;border-left:1px solid #34352F !important;border-right:1px solid #34352F !important;}',
+        B + ' .bottom-nav,' + B + ' .mobile-bottom-nav,' + B + ' .bottom-navigation,' + B + ' nav.bottom-bar{background:rgba(17,18,15,.94) !important;border-top:1px solid #34352F !important;box-shadow:none !important;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);}',
         // ورودی‌ها
-        B + ' input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=range]),' + B + ' select,' + B + ' textarea{background-color:#000;color:#e7e9ea;border-color:#2f3336;}',
-        B + ' input:focus,' + B + ' select:focus,' + B + ' textarea:focus{border-color:#1d9bf0 !important;box-shadow:0 0 0 1px #1d9bf0 !important;}',
-        B + ' input::placeholder,' + B + ' textarea::placeholder{color:#71767b !important;opacity:1;}',
-        B + ' select option{background:#16181c;color:#e7e9ea;}',
-        B + ' .bill-field{background-color:#000 !important;border-color:#2f3336 !important;}',
+        B + ' input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=range]),' + B + ' select,' + B + ' textarea{background-color:#11120F;color:#F2F1EC;border-color:#34352F;}',
+        B + ' input:focus,' + B + ' select:focus,' + B + ' textarea:focus{border-color:#FF852F !important;box-shadow:0 0 0 1px #FF852F !important;}',
+        B + ' input::placeholder,' + B + ' textarea::placeholder{color:#8A897F !important;opacity:1;}',
+        B + ' select option{background:#1F201D;color:#F2F1EC;}',
+        B + ' .bill-field{background-color:#11120F !important;border-color:#34352F !important;}',
         B + ' .bill-field input,' + B + ' .bill-field select,' + B + ' .bill-field textarea{background:transparent !important;}',
         // کارت‌ها و سطح‌های عمومی
-        B + ' .card,' + B + ' .stat-card,' + B + ' .modal-content,' + B + ' .bill-layout,' + B + ' .form-container,' + B + ' .settings-card,' + B + ' .cash-box-card,' + B + ' .fin-cb-card,' + B + ' .person-card,' + B + ' .product-card,' + B + ' .sales-card,' + B + ' .filter-menu,' + B + ' .sort-menu{background-color:#16181c !important;border-color:#2f3336 !important;color:#e7e9ea;box-shadow:none !important;}',
+        B + ' .card,' + B + ' .stat-card,' + B + ' .modal-content,' + B + ' .bill-layout,' + B + ' .form-container,' + B + ' .settings-card,' + B + ' .cash-box-card,' + B + ' .fin-cb-card,' + B + ' .person-card,' + B + ' .product-card,' + B + ' .sales-card,' + B + ' .filter-menu,' + B + ' .sort-menu{background-color:#1F201D !important;border-color:#34352F !important;color:#F2F1EC;box-shadow:none !important;}',
         B + ' .apx-lsec .sales-card.apx-li{background:transparent !important;}',
-        B + ' .table-container,' + B + ' table{background-color:#000;border-color:#2f3336;}',
-        B + ' th{background-color:#16181c !important;color:#e7e9ea !important;border-color:#2f3336 !important;}',
-        B + ' td{border-color:#2f3336;}',
-        B + ' tbody tr:hover{background-color:rgba(231,233,234,.03);}',
+        B + ' .table-container,' + B + ' table{background-color:#11120F;border-color:#34352F;}',
+        B + ' th{background-color:#292927 !important;color:#F2F1EC !important;border-color:#34352F !important;}',
+        B + ' td{border-color:#34352F;}',
+        B + ' tbody tr:hover{background-color:rgba(242,241,236,.03);}',
         // منوها و پنجره‌های شناور (برخی رنگِ روشنِ inline دارند)
-        B + ' .floating-action-toolbar,' + B + ' .dropdown-menu,' + B + ' .context-menu,' + B + ' .apx-dc-menu{background:#000 !important;border:1px solid #2f3336 !important;box-shadow:rgba(255,255,255,.2) 0 0 15px,rgba(255,255,255,.15) 0 0 3px 1px !important;color:#e7e9ea !important;}',
-        B + ' .floating-action-toolbar button span{color:#e7e9ea !important;}',
-        B + ' .floating-action-toolbar button:hover{background:rgba(231,233,234,.06) !important;}',
-        B + ' .modal,' + B + ' .modal-overlay,' + B + ' .apex-modal-backdrop{background-color:rgba(91,112,131,.4);}',
-        B + ' .modal-content,' + B + ' .apex-dlg-card,' + B + ' .swal2-popup{background:#000 !important;border:1px solid #2f3336 !important;border-radius:16px;color:#e7e9ea !important;}',
+        B + ' .floating-action-toolbar,' + B + ' .dropdown-menu,' + B + ' .context-menu,' + B + ' .apx-dc-menu{background:#11120F !important;border:1px solid #34352F !important;box-shadow:0 8px 28px rgba(0,0,0,.55),0 0 0 1px #34352F !important;color:#F2F1EC !important;}',
+        B + ' .floating-action-toolbar button span{color:#F2F1EC !important;}',
+        B + ' .floating-action-toolbar button:hover{background:rgba(242,241,236,.06) !important;}',
+        B + ' .modal,' + B + ' .modal-overlay,' + B + ' .apex-modal-backdrop{background-color:rgba(0,0,0,.6);}',
+        B + ' .modal-content,' + B + ' .apex-dlg-card,' + B + ' .swal2-popup{background:#11120F !important;border:1px solid #34352F !important;border-radius:16px;color:#F2F1EC !important;}',
         // دکمه‌ها
-        B + ' .btn-primary,' + B + ' button.primary,' + B + ' .bill-btn-save{background:#1d9bf0 !important;border-color:#1d9bf0 !important;color:#fff !important;}',
-        B + ' .btn-primary:hover,' + B + ' .bill-btn-save:hover{background:#1a8cd8 !important;}',
-        B + ' .btn-secondary{background:transparent !important;border:1px solid #536471 !important;color:#e7e9ea !important;}',
-        B + ' a{color:#1d9bf0;}',
+        B + ' .btn-primary,' + B + ' button.primary,' + B + ' .bill-btn-save{background:#FF852F !important;border-color:#FF852F !important;color:#11120F !important;}',
+        B + ' .btn-primary:hover,' + B + ' .bill-btn-save:hover{background:#E9741F !important;}',
+        B + ' .btn-secondary{background:transparent !important;border:1px solid #5A5A52 !important;color:#F2F1EC !important;}',
+        B + ' a{color:#FF852F;}',
         // اسکرول‌بار
-        B + ' ::-webkit-scrollbar{width:10px;height:10px;}' + B + ' ::-webkit-scrollbar-track{background:#000;}' + B + ' ::-webkit-scrollbar-thumb{background:#2f3336;border-radius:8px;border:2px solid #000;}',
+        B + ' ::-webkit-scrollbar{width:10px;height:10px;}' + B + ' ::-webkit-scrollbar-track{background:#11120F;}' + B + ' ::-webkit-scrollbar-thumb{background:#34352F;border-radius:8px;border:2px solid #11120F;}',
         // لیست‌های تازهٔ 2.1.6
         B + ' .apx-lsec .table-container{background:transparent !important;border:0 !important;}',
-        B + ' .apx-lsec tr.sales-card-row{background:#16181c !important;border-color:#2f3336 !important;box-shadow:none !important;}',
-        B + ' .apx-lhead{background:#16181c;color:#8b8f94;}',
-        B + ' .apx-lsec{--apx-in:#1d9bf0;--apx-sin:#1d9bf0;--apx-out:#f4212e;--apx-sout:#f4212e;--apx-fx:#ff7a00;--apx-sfx:#ff7a00;--apx-snt:#536471;--apx-tint:rgba(231,233,234,.04);}',
+        B + ' .apx-lsec tr.sales-card-row{background:#1F201D !important;border-color:#34352F !important;box-shadow:none !important;}',
+        B + ' .apx-lhead{background:#292927;color:#A3A29A;}',
+        B + ' .apx-lsec{--apx-in:#4CC38A;--apx-sin:#4CC38A;--apx-out:#F26B6B;--apx-sout:#F26B6B;--apx-fx:#FF852F;--apx-sfx:#FF852F;--apx-snt:#5A5A52;--apx-tint:rgba(242,241,236,.04);}',
         // داشبورد
-        B + ' #dashboard .nd-card{background:#16181c !important;border-color:#2f3336 !important;}',
-        B + ' #dashboard .nd-card-head{background:#16181c !important;border-bottom-color:#2f3336 !important;}',
+        B + ' #dashboard .nd-card{background:#1F201D !important;border-color:#34352F !important;}',
+        B + ' #dashboard .nd-card-head{background:#1F201D !important;border-bottom-color:#34352F !important;}',
         // دکمه‌ها و کارت‌هایی که در حالتِ تاریک هم رنگِ روشن داشتند
-        B + ' .bill-pill:not(#_x):not(.bill-pill-active),' + B + ' .rp-cur-btn:not(#_x):not(.active),' + B + ' .fin-transfer-btn-new:not(#_x){background:transparent !important;border:1px solid #536471 !important;color:#e7e9ea !important;}',
-        B + ' .bill-pill:not(#_x):not(.bill-pill-active) i,' + B + ' .fin-transfer-btn-new:not(#_x) i{color:#1d9bf0 !important;}',
-        B + ' .bill-pill:not(#_x):not(.bill-pill-active):hover,' + B + ' .rp-cur-btn:not(#_x):not(.active):hover{background:rgba(231,233,234,.08) !important;}',
-        B + ' .wk-btn.active:not(#_x){background:#1d9bf0 !important;color:#fff !important;border-color:#1d9bf0 !important;}',
-        B + ' .cash-box-card.fin-cb-card.fin-cb-beige:not(#_x){background:#16181c !important;color:#e7e9ea !important;box-shadow:0 0 0 1px #2f3336, 5px -5px 0 0 #1d9bf0 !important;}',
-        B + ' .fin-cb-card.fin-cb-beige:not(#_x) .fin-cb-name,' + B + ' .fin-cb-card.fin-cb-beige:not(#_x) .fin-cb-kebab,' + B + ' .fin-cb-card.fin-cb-beige:not(#_x) *{color:#e7e9ea !important;}',
-        B + ' .cash-box-card.fin-cb-card.fin-cb-navy:not(#_x){background:#000 !important;color:#e7e9ea !important;box-shadow:0 0 0 1px #2f3336 !important;}',
-        B + ' .bottom-nav .nav-btn:not(#_x){color:#8b8f94 !important;}' + B + ' .bottom-nav .nav-btn:not(#_x) span{color:inherit !important;}',
-        B + ' .bottom-nav .nav-btn.active:not(#_x){background:#1d9bf0 !important;color:#fff !important;box-shadow:none !important;}',
-        B + ' .bill-btn-cancel:not(#_x),' + B + ' .bill-btn-print:not(#_x){background:transparent !important;border:1px solid #536471 !important;color:#e7e9ea !important;box-shadow:none !important;}',
-        B + ' .bill-btn-cancel:not(#_x):hover,' + B + ' .bill-btn-print:not(#_x):hover{background:rgba(231,233,234,.08) !important;}',
-        B + ' .pdc-badge:not(#_x),' + B + ' .pdc-badge:not(#_x) *{color:#fff !important;}',
-        B + ' .receipt-dest-tab:not(#_x):not(.is-active){background:transparent !important;border-color:#2f3336 !important;color:#e7e9ea !important;}',
-        B + ' .fin-cb-card .fin-cb-kebab:not(#_x){background:transparent !important;color:#e7e9ea !important;}',
+        B + ' .bill-pill:not(#_x):not(.bill-pill-active),' + B + ' .rp-cur-btn:not(#_x):not(.active),' + B + ' .fin-transfer-btn-new:not(#_x){background:transparent !important;border:1px solid #5A5A52 !important;color:#F2F1EC !important;}',
+        B + ' .bill-pill:not(#_x):not(.bill-pill-active) i,' + B + ' .fin-transfer-btn-new:not(#_x) i{color:#FF852F !important;}',
+        B + ' .bill-pill:not(#_x):not(.bill-pill-active):hover,' + B + ' .rp-cur-btn:not(#_x):not(.active):hover{background:rgba(242,241,236,.08) !important;}',
+        B + ' .wk-btn.active:not(#_x){background:#FF852F !important;color:#11120F !important;border-color:#FF852F !important;}',
+        B + ' .cash-box-card.fin-cb-card.fin-cb-beige:not(#_x){background:#1F201D !important;color:#F2F1EC !important;box-shadow:0 0 0 1px #34352F, 5px -5px 0 0 #FF852F !important;}',
+        B + ' .fin-cb-card.fin-cb-beige:not(#_x) .fin-cb-name,' + B + ' .fin-cb-card.fin-cb-beige:not(#_x) .fin-cb-kebab,' + B + ' .fin-cb-card.fin-cb-beige:not(#_x) *{color:#F2F1EC !important;}',
+        B + ' .cash-box-card.fin-cb-card.fin-cb-navy:not(#_x){background:#11120F !important;color:#F2F1EC !important;box-shadow:0 0 0 1px #34352F !important;}',
+        B + ' .bottom-nav .nav-btn:not(#_x){color:#A3A29A !important;}' + B + ' .bottom-nav .nav-btn:not(#_x) span{color:inherit !important;}',
+        B + ' .bottom-nav .nav-btn.active:not(#_x){background:#FF852F !important;color:#11120F !important;box-shadow:none !important;}',
+        B + ' .bill-btn-cancel:not(#_x),' + B + ' .bill-btn-print:not(#_x){background:transparent !important;border:1px solid #5A5A52 !important;color:#F2F1EC !important;box-shadow:none !important;}',
+        B + ' .bill-btn-cancel:not(#_x):hover,' + B + ' .bill-btn-print:not(#_x):hover{background:rgba(242,241,236,.08) !important;}',
+        B + ' .pdc-badge:not(#_x),' + B + ' .pdc-badge:not(#_x) *{color:#11120F !important;}',
+        B + ' .receipt-dest-tab.is-active:not(#_x),' + B + ' .receipt-dest-tab.is-active:not(#_x) *{color:#11120F !important;}',
+        B + ' .receipt-dest-tab:not(#_x):not(.is-active){background:transparent !important;border-color:#34352F !important;color:#F2F1EC !important;}',
+        B + ' .fin-cb-card .fin-cb-kebab:not(#_x){background:transparent !important;color:#F2F1EC !important;}',
         // فورم‌های بل
         B + ' .bill-more-panel,' + B + ' .bill-items-table,' + B + ' .bill-body{background-color:transparent;}'
     ].join('\n');
@@ -2888,7 +2903,7 @@
         '.apb-hchip span{font-size:.72rem;color:var(--text-muted,#64748b);}.apb-hchip b{font-size:1.05rem;direction:ltr;text-align:right;color:var(--text-main,#0f172a);}.apb-hchip small{font-size:.7rem;font-weight:400;}',
         '.apb-hrow{display:grid;grid-template-columns:34% 22% 20% minmax(0,1fr);align-items:center;min-height:86px;padding:8px 0;margin-bottom:10px;border:1px solid var(--border-color,#e2e8f0);border-radius:14px;background:var(--bg-surface,#fff);text-align:center;position:relative;overflow:hidden;--apb-st:#94a3b8;--apb-ac:var(--text-muted,#64748b);}',
         '.apb-hrow.apb-in{--apb-st:#288cff;--apb-ac:#125bc1;}.apb-hrow.apb-out{--apb-st:#FF2D20;--apb-ac:#C51610;}',
-        'body.dark-mode .apb-hrow.apb-in{--apb-st:#1d9bf0;--apb-ac:#1d9bf0;}body.dark-mode .apb-hrow.apb-out{--apb-st:#f4212e;--apb-ac:#f4212e;}',
+        'body.dark-mode .apb-hrow.apb-in{--apb-st:#4CC38A;--apb-ac:#4CC38A;}body.dark-mode .apb-hrow.apb-out{--apb-st:#F26B6B;--apb-ac:#F26B6B;}',
         '.apb-hrow > div{min-width:0;overflow-wrap:anywhere;display:flex;flex-direction:column;}',
         '.apb-hrow small{font-size:.72rem;color:var(--text-muted,#64748b);font-weight:400;margin-top:2px;}',
         '.apb-hrow .h1{position:relative;text-align:right;padding:4px 40px 4px 6px;align-self:stretch;justify-content:center;}',
@@ -3943,4 +3958,192 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
     window.apexPartners = { open: openPartners, register: openRegister, tx: openTx, history: openHistory, state: pState };
     window.apexEmpOps = { open: openEmpOps, parse: parseDevice, salaryAt: function (id, d) { var e = empById(id); return e ? salaryAt(e, d || jToday()) : null; }, applyDue: applyDueSalaries };
+})();
+
+// ════════════════════════════════════════════════════════════════════════════════
+//  (APEX 2.1.8) «اصلاحِ تبادلاتِ قبلی» — قاعدهٔ «آمد/رفت»
+//  تبادله‌هایی که پیش از 2.1.8 ثبت شده و اثرشان با قاعدهٔ «آمد = واردِ مقصد، رفت = خارج از مبدأ»
+//  نمی‌خواند (داخلِ خزانه، خزانه→خزانه، داخلِ حسابِ شخص، شخص→شخص) در «لیست تبادلات» با یک نوار نشان
+//  داده می‌شوند. کاربر فهرستِ «اکنون → پس از اصلاح» را می‌بیند و فقط مواردی که خودش انتخاب و تأیید کند اصلاح می‌شوند؛
+//  اصلاح همان «ویرایش و ثبتِ دوباره» است (اثرِ قبلی کامل برداشته و با قاعدهٔ درست ثبت می‌شود).
+//  تبادله‌های خزانه↔شخص دست نمی‌خورند.
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    'use strict';
+    if (window.__apx218fx) return; window.__apx218fx = true;
+    var isPump = function () { return typeof _fxSave === 'function'; };
+    var num = function (v) { var n = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isFinite(n) ? n : 0; };
+    var esc = function (s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
+    var fmt = function (v) { try { return (typeof formatNumber === 'function') ? formatNumber(Math.round(v * 100) / 100) : String(Math.round(v * 100) / 100); } catch (e) { return String(v); } };
+    var curL = function (c) { try { return (typeof getCurrencyLabel === 'function') ? getCurrencyLabel(c) : c; } catch (e) { return c; } };
+    var nameOf = function (k, id) {
+        try {
+            var L = k === 'cashbox' ? ((db.getCashboxes && db.getCashboxes()) || []) : ((db.getPersons && db.getPersons()) || []);
+            var x = L.find(function (q) { return String(q.id) === String(id); }); return x ? (x.name || '') : '';
+        } catch (e) { return ''; }
+    };
+    // رکوردهای تازه (غیرِ legacy) به یک شکلِ واحد
+    function records() {
+        var out = [];
+        try {
+            (_fxCollect() || []).forEach(function (r) {
+                if (!r || r.legacy) return;
+                if (isPump()) {
+                    if (!r.fxId || !r.srcKind || !r.srcId) return;
+                    var dk = (r.dstKind === 'cashbox' || r.dstKind === 'person') && r.dstId ? r.dstKind : null;
+                    out.push({ id: String(r.fxId), raw: r, srcK: r.srcKind, srcId: String(r.srcId), dstK: dk, dstId: dk ? String(r.dstId) : '',
+                        aCur: r.fromCur, A: num(r.amtA), bCur: r.toCur, B: num(r.amtB), date: r.date || '', created: r.created || '',
+                        rate: r.rate, op: r.op, notes: r.notes || '', flow: r.flow || 0 });
+                } else {
+                    if (!r.id || String(r.id).indexOf('fx_') !== 0 || !r.src || !r.a || !r.b) return;
+                    var d = (r.dst && r.dst.k && r.dst.id != null) ? r.dst : null;
+                    out.push({ id: String(r.id), raw: r, srcK: r.src.k, srcId: String(r.src.id), dstK: d ? d.k : null, dstId: d ? String(d.id) : '',
+                        aCur: r.a.cur, A: num(r.a.amt), bCur: r.b.cur, B: num(r.b.amt), date: r.date || '', created: r.createdAt || '',
+                        rate: r.rate, op: r.op, notes: r.notes || '', flow: r.flow || 0 });
+                }
+            });
+        } catch (e) {}
+        return out.filter(function (x) { return x.A > 0 && x.B > 0 && x.aCur && x.bCur && (!x.dstK || x.dstK === x.srcK); });
+    }
+    // اثرِ درست با قاعدهٔ «آمد/رفت» (خزانه: ورود+ ، شخص: باقیدار+): «آمد» واردِ مقصد (یا همان مبدأ)، «رفت» خارج از مبدأ
+    function expected(x) {
+        var dId = x.dstK ? x.dstId : x.srcId, box = (x.srcK === 'cashbox');
+        return [{ k: x.srcK, id: x.srcId, cur: x.bCur, amt: box ? -x.B : +x.B }, { k: x.srcK, id: dId, cur: x.aCur, amt: box ? +x.A : -x.A }];
+    }
+    function actual(x) {
+        try { return isPump() ? (_fxEffects(x.raw) || []) : (_fxEffects(x.id, null) || []); } catch (e) { return []; }
+    }
+    function sum(list) {
+        var m = {};
+        list.forEach(function (e) { var k = e.k + '|' + String(e.id) + '|' + e.cur; m[k] = (m[k] || 0) + num(e.amt); });
+        Object.keys(m).forEach(function (k) { if (Math.abs(m[k]) < 0.005) delete m[k]; });
+        return m;
+    }
+    function same(a, b) {
+        var ka = Object.keys(a), kb = Object.keys(b);
+        if (ka.length !== kb.length) return false;
+        return ka.every(function (k) { return b[k] != null && Math.abs(a[k] - b[k]) < 0.01; });
+    }
+    function pending() {
+        var out = [];
+        records().forEach(function (x) {
+            var act = actual(x); if (!act.length) return;   // سندهایش روی این دستگاه نیست
+            var e = expected(x);
+            if (!same(sum(act), sum(e))) out.push({ x: x, before: act, after: e });
+        });
+        return out;
+    }
+    function effTxt(list) {
+        return list.map(function (e) {
+            var a = num(e.amt), nm = nameOf(e.k, e.id) || (e.k === 'cashbox' ? 'خزانه' : 'شخص');
+            if (e.k === 'cashbox') return esc(nm) + ': ' + (a >= 0 ? 'ورود ' : 'خروج ') + fmt(Math.abs(a)) + ' ' + esc(curL(e.cur));
+            return esc(nm) + ': ' + (a >= 0 ? 'باقیدار ' : 'طلبکار ') + fmt(Math.abs(a)) + ' ' + esc(curL(e.cur));
+        }).join('<br>');
+    }
+    function applyOne(x) {
+        if (isPump()) {
+            var f = { srcKind: x.srcK, srcId: x.srcId, dstKind: x.dstK || 'none', dstId: x.dstK ? x.dstId : '',
+                fromCur: x.aCur, toCur: x.bCur, amtA: x.A, amtB: x.B, rate: num(x.rate), op: x.op || 'mul', date: x.date, notes: x.notes };
+            return !!_fxApplyRecord(f, { id: x.id, rec: x.raw, createdAt: x.created || '' }, true);
+        }
+        var g = { src: { k: x.srcK, id: x.srcId, name: nameOf(x.srcK, x.srcId) },
+            dst: x.dstK ? { k: x.dstK, id: x.dstId, name: nameOf(x.dstK, x.dstId) } : null,
+            a: { amt: x.A, cur: x.aCur }, b: { amt: x.B, cur: x.bCur }, rate: num(x.rate), op: x.op || 'multiply', date: x.date, notes: x.notes };
+        return !!_fxApplyRecord(g, { id: x.id, rec: null, createdAt: x.created || null }, true);
+    }
+    function refresh() {
+        try { if (isPump()) { if (typeof _fxRefreshAll === 'function') _fxRefreshAll(); if (typeof fxRender === 'function') fxRender(); }
+              else { if (typeof loadFxList === 'function') loadFxList(); if (typeof loadCashboxes === 'function') loadCashboxes(); if (typeof loadPersonsList === 'function') loadPersonsList(); if (typeof finUpdateCashTotals === 'function') finUpdateCashTotals(); } } catch (e) {}
+    }
+    function fixAll(ids) {
+        var P = pending(), ok = 0, bad = 0;
+        if (Array.isArray(ids)) P = P.filter(function (p) { return ids.indexOf(p.x.id) >= 0; });
+        if (!P.length) return;
+        P.forEach(function (p) { try { if (applyOne(p.x)) ok++; else bad++; } catch (e) { bad++; console.error('fx fix:', e); } });
+        try { if (typeof addChangelog === 'function') addChangelog('ویرایش', 'تبادله ارز', { fixed: ok, failed: bad, rule: 'آمد/رفت 2.1.8' }, 'اصلاحِ ' + ok + ' تبادلهٔ قبلی با قاعدهٔ «آمد/رفت»'); } catch (e) {}
+        close(); refresh();
+        try { showMessage(bad ? 'توجه' : 'موفقیت', ok + ' تبادله اصلاح شد' + (bad ? ('؛ ' + bad + ' تبادله اصلاح نشد (سندِ آن روی این دستگاه کامل نیست).') : '.')); } catch (e) {}
+    }
+    function close() { var o = document.getElementById('apx-fxfix'); if (o) o.remove(); }
+    function open() {
+        close();
+        var P = pending();
+        var rows = P.map(function (p) {
+            var x = p.x;
+            var sides = esc(nameOf(x.srcK, x.srcId) || '—') + (x.dstK ? (' ← ' + esc(nameOf(x.dstK, x.dstId) || '—')) : '');
+            return '<div class="apx-fxfix-row"><div class="apx-fxfix-h"><label><input type="checkbox" class="apx-fxfix-ck" value="' + esc(x.id) + '"> <b>' + sides + '</b></label><span>' + esc(x.date) + '</span></div>' +
+                '<div class="apx-fxfix-amt">آمد ' + fmt(x.A) + ' ' + esc(curL(x.aCur)) + ' — رفت ' + fmt(x.B) + ' ' + esc(curL(x.bCur)) + '</div>' +
+                '<div class="apx-fxfix-cmp"><div><small>اکنون</small>' + effTxt(p.before) + '</div><div><small>پس از اصلاح</small>' + effTxt(p.after) + '</div></div></div>';
+        }).join('');
+        var o = document.createElement('div'); o.id = 'apx-fxfix';
+        o.innerHTML = '<div class="apx-fxfix-card" role="dialog" aria-modal="true">' +
+            '<div class="apx-fxfix-top"><b>اصلاحِ تبادلاتِ قبلی (' + P.length + ')</b><button type="button" class="apx-fxfix-x" aria-label="بستن">&times;</button></div>' +
+            '<p class="apx-fxfix-note">این تبادله‌ها با قاعدهٔ «آمد = واردِ مقصد، رفت = خارج از مبدأ» ثبت نشده‌اند. هر کدام را که می‌خواهید اصلاح شود انتخاب کنید؛ اثرِ قبلیِ آن برداشته و با همان مبالغ، تاریخ و یادداشت دوباره ثبت می‌شود. مواردِ انتخاب‌نشده و معاملاتِ دیگر دست نمی‌خورند.</p>' +
+            '<div class="apx-fxfix-list">' + (rows || '<p>موردی برای اصلاح نیست.</p>') + '</div>' +
+            '<div class="apx-fxfix-btns"><button type="button" class="apx-fxfix-ok" disabled>اصلاحِ انتخاب‌شده‌ها</button><button type="button" class="apx-fxfix-all"' + (P.length ? '' : ' disabled') + '>انتخابِ همه</button><button type="button" class="apx-fxfix-cancel">بستن</button></div></div>';
+        document.body.appendChild(o);
+        o.querySelector('.apx-fxfix-x').onclick = close;
+        o.querySelector('.apx-fxfix-cancel').onclick = close;
+        o.addEventListener('click', function (e) { if (e.target === o) close(); });
+        var sel = function () { return [].map.call(o.querySelectorAll('.apx-fxfix-ck:checked'), function (c) { return c.value; }); };
+        var okBtn = o.querySelector('.apx-fxfix-ok');
+        var upd = function () { var n = sel().length; okBtn.disabled = !n; okBtn.textContent = n ? ('اصلاحِ ' + n + ' مورد') : 'اصلاحِ انتخاب‌شده‌ها'; };
+        [].forEach.call(o.querySelectorAll('.apx-fxfix-ck'), function (c) { c.onchange = upd; });
+        o.querySelector('.apx-fxfix-all').onclick = function () { [].forEach.call(o.querySelectorAll('.apx-fxfix-ck'), function (c) { c.checked = true; }); upd(); };
+        okBtn.onclick = function () {
+            var ids = sel(); if (!ids.length) return;
+            var msg = ids.length + ' تبادله با قاعدهٔ «آمد/رفت» دوباره ثبت می‌شود. ادامه می‌دهید؟';
+            var go = function () { fixAll(ids); };
+            if (typeof showStyledConfirm === 'function') showStyledConfirm('اصلاحِ تبادلات', msg, go);
+            else if (confirm(msg)) go();
+        };
+    }
+    function banner() {
+        var sec = document.getElementById('fx-list'); if (!sec) return;
+        var n = 0; try { n = pending().length; } catch (e) { n = 0; }
+        var b = document.getElementById('apx-fxfix-bar');
+        if (!n) { if (b) b.remove(); return; }
+        if (!b) {
+            b = document.createElement('div'); b.id = 'apx-fxfix-bar';
+            var head = sec.querySelector('.list-header-filter');
+            if (head && head.nextSibling) sec.insertBefore(b, head.nextSibling); else sec.appendChild(b);
+        }
+        b.innerHTML = '<i class="fas fa-triangle-exclamation"></i><span>' + n + ' تبادلهٔ قبلی با قاعدهٔ «آمد/رفت» هم‌خوان نیست.</span><button type="button">بررسی و اصلاح</button>';
+        b.querySelector('button').onclick = open;
+    }
+    window.apexFxFixPending = function () { try { return pending().map(function (p) { return { id: p.x.id, before: p.before, after: p.after }; }); } catch (e) { return []; } };
+    window.apexFxFixOpen = open;
+    window.apexFxFixAll = fixAll;
+    function wrap() {
+        var name = isPump() ? 'fxRender' : 'loadFxList';
+        var fn = window[name];
+        if (typeof fn !== 'function' || fn.__apx218) return !!(fn && fn.__apx218);
+        var w = function () { var r = fn.apply(this, arguments); try { banner(); } catch (e) {} return r; };
+        w.__apx218 = true; window[name] = w;
+        return true;
+    }
+    if (!wrap()) { var t = 0, iv = setInterval(function () { if (wrap() || ++t > 40) clearInterval(iv); }, 500); }
+    var css = document.createElement('style'); css.id = 'apex-218-fxfix-css';
+    css.textContent =
+        '#apx-fxfix-bar{display:flex;align-items:center;gap:10px;margin:8px clamp(0px,1.6vw,28px);padding:10px 14px;border-radius:12px;' +
+        'background:rgba(255,133,47,.12);border:1px solid rgba(255,133,47,.45);color:var(--text-main,#1e293b);font-size:14px}' +
+        '#apx-fxfix-bar i{color:#FF852F}#apx-fxfix-bar span{flex:1}' +
+        '#apx-fxfix-bar button,.apx-fxfix-ok{background:#FF852F;color:#11120F;border:0;border-radius:10px;padding:8px 14px;font-weight:700;cursor:pointer;font-family:inherit}' +
+        '#apx-fxfix{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:12px}' +
+        '.apx-fxfix-card{direction:rtl;background:var(--bg-surface,#fff);color:var(--text-main,#1e293b);border-radius:16px;width:min(640px,100%);max-height:90vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.35)}' +
+        '.apx-fxfix-top{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--border-color,#e2e8f0)}' +
+        '.apx-fxfix-x{background:none;border:0;font-size:24px;color:inherit;cursor:pointer}' +
+        '.apx-fxfix-note{margin:10px 16px;font-size:13px;color:var(--text-muted,#64748b);line-height:1.8}' +
+        '.apx-fxfix-list{overflow:auto;padding:0 16px;flex:1}' +
+        '.apx-fxfix-row{border:1px solid var(--border-color,#e2e8f0);border-radius:12px;padding:10px 12px;margin-bottom:10px}' +
+        '.apx-fxfix-h{display:flex;justify-content:space-between;gap:8px;font-size:14px}.apx-fxfix-h span{color:var(--text-muted,#64748b);font-size:12px}' +
+        '.apx-fxfix-amt{margin:6px 0;font-size:13px}' +
+        '.apx-fxfix-cmp{display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12.5px;line-height:1.8}' +
+        '.apx-fxfix-cmp>div{background:var(--bg-body,#f8fafc);border-radius:10px;padding:6px 8px}.apx-fxfix-cmp small{display:block;color:var(--text-muted,#64748b)}' +
+        '.apx-fxfix-btns{display:flex;gap:8px;padding:12px 16px;border-top:1px solid var(--border-color,#e2e8f0)}' +
+        '.apx-fxfix-cancel{background:transparent;border:1px solid var(--border-color,#cbd5e1);color:inherit;border-radius:10px;padding:8px 14px;cursor:pointer;font-family:inherit}' +
+        '.apx-fxfix-ok[disabled],.apx-fxfix-all[disabled]{opacity:.5;cursor:default}' +
+        '.apx-fxfix-all{background:transparent;border:1px solid #FF852F;color:inherit;border-radius:10px;padding:8px 14px;cursor:pointer;font-family:inherit}' +
+        '.apx-fxfix-h label{display:flex;align-items:center;gap:6px;cursor:pointer}.apx-fxfix-ck{width:18px;height:18px;accent-color:#FF852F}';
+    (document.head || document.documentElement).appendChild(css);
 })();

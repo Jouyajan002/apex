@@ -7295,13 +7295,13 @@ function buildPersonLedger(person, opts) {
             if (_fa) {
                 _apply(_fc, -_cs * _fa);
                 out.rows.push({ kind: 'tx', id: tx.id, date: tx.date || tx.createdAt || '', currency: _fc,
-                    label: 'تبدیل ارز رفت', type: 'صرافی', billNumber: '', amount: _fa, remaining: 0, effect: -_cs * _fa,
+                    label: (-_cs * _fa) < 0 ? 'تبدیل ارز آمد' : 'تبدیل ارز رفت', type: 'صرافی', billNumber: '', amount: _fa, remaining: 0, effect: -_cs * _fa,
                     balanceAfter: out.balances[_fc], rateUsed: _txStoredRate(tx), tx: opts.includeTx ? tx : undefined });
             }
             if (_ta) {
                 _apply(_tc, +_cs * _ta);
                 out.rows.push({ kind: 'tx', id: tx.id, date: tx.date || tx.createdAt || '', currency: _tc,
-                    label: 'تبدیل ارز آمد', type: 'صرافی', billNumber: '', amount: _ta, remaining: 0, effect: +_cs * _ta,
+                    label: (+_cs * _ta) < 0 ? 'تبدیل ارز آمد' : 'تبدیل ارز رفت', type: 'صرافی', billNumber: '', amount: _ta, remaining: 0, effect: +_cs * _ta,
                     balanceAfter: out.balances[_tc], rateUsed: _txStoredRate(tx), tx: opts.includeTx ? tx : undefined });
             }
             return;
@@ -21661,8 +21661,11 @@ function loadPersonTransactions(personId) {
             var _sfc = tx.fromCurrency || _sBaseCur, _stc = tx.toCurrency || _sBaseCur;
             var _sfa = parseFloat(tx.fromAmount || 0) || 0, _sta = parseFloat(tx.toAmount || 0) || 0;
             var _scs = (tx.convSign != null ? tx.convSign : 1);   // علامتِ حساب (طلبکار/بدهکار)
-            var _buildLegRow = function (legCur, legAmt, legTitle) {
-                _ptBal(legCur, legTitle === 'تبدیل ارز رفت' ? (-_scs * legAmt) : (+_scs * legAmt));
+            var _buildLegRow = function (legCur, legAmt, legSide) {
+                // (APEX 2.1.8) عنوانِ هر لِنگ از اثرِ واقعی‌اش: طلبکارشدنِ شخص = «آمد»، بدهکارشدن = «رفت»
+                var _legEff = legSide === 'from' ? (-_scs * legAmt) : (+_scs * legAmt);
+                var legTitle = _legEff < 0 ? 'تبدیل ارز آمد' : 'تبدیل ارز رفت';
+                _ptBal(legCur, _legEff);
                 var _cb = (balMap[legCur] || 0);
                 var _bcls = _cb > 0 ? 'is-remaining' : 'is-settled';
                 var _blab = _cb > 0 ? 'بدهکار' : (_cb < 0 ? 'طلبکار' : 'تسویه');
@@ -21684,8 +21687,8 @@ function loadPersonTransactions(personId) {
                 };
             };
             // «رفت» اول اعمال و ثبت می‌شود، سپس «آمد»؛ ترتیبِ درج طبیعی است تا پس از reverse سراسری «آمد» بالای «رفت» بماند
-            if (_sfa) _renderedRows.push(_buildLegRow(_sfc, _sfa, 'تبدیل ارز رفت'));
-            if (_sta) _renderedRows.push(_buildLegRow(_stc, _sta, 'تبدیل ارز آمد'));
+            if (_sfa) _renderedRows.push(_buildLegRow(_sfc, _sfa, 'from'));
+            if (_sta) _renderedRows.push(_buildLegRow(_stc, _sta, 'to'));
             return;
         }
 
@@ -46413,6 +46416,7 @@ function _fxPreviewProfit() {
     if (!(f.amtA > 0 && f.amtB > 0) || !f.fromCur || !f.toCur || f.fromCur === f.toCur) { out.value = ''; out.classList.remove('fx-loss', 'fx-gain'); return; }
     var _pcs = (f.srcKind === 'person' && f.dstKind === 'none' && f.srcId && typeof _ccPersonSign === 'function') ? _ccPersonSign(f.srcId, f.fromCur) : 1;
     var _pin = (f.srcKind === 'person' && f.dstKind === 'person') ? 'a' : ((f.srcKind === 'person' && f.dstKind === 'none') ? (_pcs < 0 ? 'a' : 'b') : 'b');
+    if (f.dstKind === 'none' || f.dstKind === f.srcKind) _pin = (f.srcKind === 'cashbox') ? 'a' : 'b';   // (APEX 2.1.8) قاعدهٔ «آمد/رفت»
     var res = _fxPnlRun({ exclude: (window.__fxEdit && window.__fxEdit.id) || null, extra: { fxId: '__preview__', date: f.date, fromCur: f.fromCur, amtA: f.amtA, toCur: f.toCur, amtB: f.amtB, storeIn: _pin } });
     var p = res.byId['__preview__'] || 0, base = _fxBase();
     out.value = (p >= 0 ? 'مفاد: ' : 'ضرر: ') + _fxFmt(Math.abs(p)) + ' ' + _fxCurLbl(base);
@@ -46420,15 +46424,9 @@ function _fxPreviewProfit() {
 }
 
 // ─────────────── ثبت ───────────────
-function _fxSave() {
-    var f = _fxReadForm();
-    var err = function (m) { try { showMessage('خطا', m); } catch (e) { alert(m); } };
-    if (!f.srcId) return err(f.srcKind === 'person' ? 'شخصِ مبدأ را انتخاب کنید.' : 'مبدأ را انتخاب کنید.');
-    if (!f.fromCur || !f.toCur) return err('لطفاً ارزِ «مبلغ آمد» و «مبلغ رفت» را انتخاب کنید.');
-    if (!(f.amtA > 0) || !(f.amtB > 0)) return err('«مبلغ آمد» و «مبلغ رفت» باید بزرگ‌تر از صفر باشند.');
-    if (f.dstKind !== 'none' && !f.dstId) return err(f.dstKind === 'person' ? 'شخصِ مقصد را انتخاب کنید.' : 'خزانهٔ مقصد را انتخاب کنید.');
-    if (f.dstKind === f.srcKind && String(f.dstId) === String(f.srcId)) return err('مبدأ و مقصد نباید یکی باشند.');
-    if (f.dstKind === 'none' && f.fromCur === f.toCur) return err('برای تبدیلِ داخلِ همان حساب باید دو ارزِ متفاوت انتخاب شود.');
+// (APEX 2.1.8) هستهٔ ثبتِ یک تبادله (فرم و «اصلاحِ تبادلاتِ قبلی» هر دو از همین استفاده می‌کنند)
+function _fxApplyRecord(f, edit, quiet) {
+    var _e = function (m) { if (!quiet) { try { showMessage('خطا', m); } catch (e) { alert(m); } } return false; };
     var boxes = (db.getCashboxes && db.getCashboxes()) || [], persons = (db.getPersons && db.getPersons()) || [];
     var nameOf = function (kind, id) {
         if (kind === 'cashbox') { var b = boxes.find(function (x) { return String(x.id) === String(id); }); return b ? b.name : ''; }
@@ -46436,22 +46434,28 @@ function _fxSave() {
         return '';
     };
     // (نوامبر ۲۰ — سند 1.6.10) ویرایش: اثرِ قبلی فقط همین‌جا (هنگامِ «ثبت») برداشته می‌شود
-    var ed = window.__fxEdit || null;
+    var ed = edit || null;
     var fxId = (ed && /^fx_/.test(String(ed.id))) ? String(ed.id) : ('fx_' + Date.now() + '_' + Math.floor(Math.random() * 1e6));
     if (ed) {
         var removed = false;
         try { removed = _fxRemoveEffects(ed.rec); } catch (e) { removed = false; }
-        if (!removed) return err('سندِ قبلیِ این تبادله پیدا نشد؛ ویرایش انجام نشد.');
+        if (!removed) return _e('سندِ قبلیِ این تبادله پیدا نشد؛ ویرایش انجام نشد.');
     }
     var dt = f.date || ((typeof _nowJalaliDateTime === 'function') ? _nowJalaliDateTime() : '');
     // (APEX 2.1.5 — تصمیمِ صاحبِ برنامه) «مبلغ آمد» (A) از مبدأ کسر و «مبلغ رفت» (B) به مقصد افزوده می‌شود؛
     // مقصدِ خالی یعنی همان مبدأ (همان قاعدهٔ پیش از v1.6.10). داخلِ حسابِ شخص ماهیتِ مانده (طلبکار/بدهکار)
     // در ارزِ «آمد» حفظ می‌شود. سندهای تازه fxFlow=2 دارند؛ سندهای v1.6.10 (fxFlow=1) دست نمی‌خورند.
     var S = f.srcKind, D = f.dstKind;
-    var cs = (S === 'person' && D === 'none' && typeof _ccPersonSign === 'function') ? _ccPersonSign(f.srcId, f.fromCur) : 1;
+    // (APEX 2.1.8 — قاعدهٔ «آمد/رفت»، به درخواستِ صاحبِ برنامه) «مبلغ آمد» (A) واردِ حساب/خزانهٔ مقصد می‌شود و
+    // «مبلغ رفت» (B) از حساب/خزانهٔ مبدأ خارج می‌شود (مقصدِ خالی = همان مبدأ)؛ بدونِ وابستگی به ماهیتِ طلبکار/بدهکار:
+    //   • داخلِ خزانه: +A ، −B                    • خزانه → خزانه: مبدأ −B ، مقصد +A
+    //   • داخلِ حسابِ شخص: طلبکار A ، باقیدار B   • شخص → شخص: مبدأ باقیدار B ، مقصد طلبکار A
+    //   (خزانه ↔ شخص همان قاعدهٔ 2.1.5 می‌ماند.) سندهای تازه fxFlow=3 دارند.
+    var cs = 1;
+    var _fixed = (D === 'none' || D === S);
     // سمتِ فروشگاه برای مفاد/ضرر: کدام مبلغ را «گرفته» است
-    var storeIn = (S === 'person' && D === 'person') ? 'a' : ((S === 'person' && D === 'none') ? (cs < 0 ? 'a' : 'b') : 'b');
-    var meta = { fxId: fxId, fxNew: true, fxFlow: 2, fxStoreIn: storeIn, fxFrom: f.fromCur, fxAmtA: f.amtA, fxTo: f.toCur, fxAmtB: f.amtB, fxRate: f.rate, fxOp: f.op,
+    var storeIn = _fixed ? (S === 'cashbox' ? 'a' : 'b') : 'b';
+    var meta = { fxId: fxId, fxNew: true, fxFlow: 3, fxStoreIn: storeIn, fxFrom: f.fromCur, fxAmtA: f.amtA, fxTo: f.toCur, fxAmtB: f.amtB, fxRate: f.rate, fxOp: f.op,
         fxSrcKind: f.srcKind, fxSrcId: String(f.srcId), fxSrcName: nameOf(f.srcKind, f.srcId),
         fxDstKind: f.dstKind, fxDstId: String(f.dstId || ''), fxDstName: nameOf(f.dstKind, f.dstId), fxDate: dt };
     if (ed && ed.createdAt) meta.fxCreatedAt = ed.createdAt;
@@ -46473,19 +46477,19 @@ function _fxSave() {
     var A = f.amtA, B = f.amtB, cA = f.fromCur, cB = f.toCur;
     try {
         if (S === 'cashbox' && D === 'none') {
-            boxLog(f.srcId, 'out', A, cA, 'تبادله ارز داخل خزانه: ' + label, null, null, true);
-            boxLog(f.srcId, 'in', B, cB, 'تبادله ارز داخل خزانه: ' + label, null, null, true);
+            boxLog(f.srcId, 'in', A, cA, 'تبادله ارز داخل خزانه: ' + label, null, null, true);
+            boxLog(f.srcId, 'out', B, cB, 'تبادله ارز داخل خزانه: ' + label, null, null, true);
         } else if (S === 'cashbox' && D === 'cashbox') {
-            boxLog(f.srcId, 'out', A, cA, 'تبادله ارز به خزانه ' + meta.fxDstName + ' (' + label + ')', parseInt(f.dstId), meta.fxDstName, true);
-            boxLog(f.dstId, 'in', B, cB, 'تبادله ارز از خزانه ' + meta.fxSrcName + ' (' + label + ')', parseInt(f.srcId), meta.fxSrcName, true);
+            boxLog(f.srcId, 'out', B, cB, 'تبادله ارز به خزانه ' + meta.fxDstName + ' (' + label + ')', parseInt(f.dstId), meta.fxDstName, true);
+            boxLog(f.dstId, 'in', A, cA, 'تبادله ارز از خزانه ' + meta.fxSrcName + ' (' + label + ')', parseInt(f.srcId), meta.fxSrcName, true);
         } else if (S === 'person' && D === 'none') {
-            personLeg(f.srcId, { currency: cA, fromCurrency: cA, fromAmount: A, toCurrency: cB, toAmount: B, convSign: cs,
+            personLeg(f.srcId, { currency: cA, fromCurrency: cA, fromAmount: A, toCurrency: cB, toAmount: B, convSign: 1,
                 description: 'تبادله ارز داخل حساب شخص: ' + label });
         } else if (S === 'person' && D === 'person') {
-            personLeg(f.srcId, { currency: cA, fromCurrency: cA, fromAmount: A, toCurrency: cA, toAmount: 0, convGroup: fxId, convSign: -1,
-                description: 'تبادله ارز بین اشخاص (مبدأ): کسرِ ' + _fxFmt(A) + ' ' + _fxCurLbl(cA) });
-            personLeg(f.dstId, { currency: cB, fromCurrency: cB, fromAmount: 0, toCurrency: cB, toAmount: B, convGroup: fxId, convSign: -1,
-                description: 'تبادله ارز بین اشخاص (مقصد): افزودنِ ' + _fxFmt(B) + ' ' + _fxCurLbl(cB) });
+            personLeg(f.srcId, { currency: cB, fromCurrency: cB, fromAmount: 0, toCurrency: cB, toAmount: B, convGroup: fxId, convSign: 1,
+                description: 'تبادله ارز بین اشخاص (مبدأ): رفت ' + _fxFmt(B) + ' ' + _fxCurLbl(cB) });
+            personLeg(f.dstId, { currency: cA, fromCurrency: cA, fromAmount: A, toCurrency: cA, toAmount: 0, convGroup: fxId, convSign: 1,
+                description: 'تبادله ارز بین اشخاص (مقصد): آمد ' + _fxFmt(A) + ' ' + _fxCurLbl(cA) });
         } else if (S === 'cashbox' && D === 'person') {
             boxLog(f.srcId, 'out', A, cA, 'تبادله ارز به شخص ' + meta.fxDstName + ' (' + label + ')');
             personLeg(f.dstId, { currency: cB, fromCurrency: cB, fromAmount: 0, toCurrency: cB, toAmount: B,
@@ -46494,11 +46498,25 @@ function _fxSave() {
             personLeg(f.srcId, { currency: cA, fromCurrency: cA, fromAmount: A, toCurrency: cA, toAmount: 0,
                 description: 'تبادله ارز به خزانه ' + meta.fxDstName + ': ' + label });
             boxLog(f.dstId, 'in', B, cB, 'تبادله ارز از شخص ' + meta.fxSrcName + ' (' + label + ')');
-        } else { return err('ترکیبِ مبدأ و مقصد نامعتبر است.'); }
+        } else { return _e('ترکیبِ مبدأ و مقصد نامعتبر است.'); }
     } catch (e) {
         console.error('fx save error:', e);
-        return err('ثبتِ تبادله با خطا مواجه شد.');
+        return _e('ثبتِ تبادله با خطا مواجه شد.');
     }
+    return { fxId: fxId, meta: meta, label: label, ed: ed };
+}
+function _fxSave() {
+    var f = _fxReadForm();
+    var err = function (m) { try { showMessage('خطا', m); } catch (e) { alert(m); } };
+    if (!f.srcId) return err(f.srcKind === 'person' ? 'شخصِ مبدأ را انتخاب کنید.' : 'مبدأ را انتخاب کنید.');
+    if (!f.fromCur || !f.toCur) return err('لطفاً ارزِ «مبلغ آمد» و «مبلغ رفت» را انتخاب کنید.');
+    if (!(f.amtA > 0) || !(f.amtB > 0)) return err('«مبلغ آمد» و «مبلغ رفت» باید بزرگ‌تر از صفر باشند.');
+    if (f.dstKind !== 'none' && !f.dstId) return err(f.dstKind === 'person' ? 'شخصِ مقصد را انتخاب کنید.' : 'خزانهٔ مقصد را انتخاب کنید.');
+    if (f.dstKind === f.srcKind && String(f.dstId) === String(f.srcId)) return err('مبدأ و مقصد نباید یکی باشند.');
+    if (f.dstKind === 'none' && f.fromCur === f.toCur) return err('برای تبدیلِ داخلِ همان حساب باید دو ارزِ متفاوت انتخاب شود.');
+    var _res = _fxApplyRecord(f, window.__fxEdit || null);
+    if (!_res) return;
+    var ed = _res.ed, meta = _res.meta, label = _res.label;
     window.__fxEdit = null;
     try { if (typeof addChangelog === 'function') addChangelog(ed ? 'ویرایش' : 'ثبت', 'تبادله ارز', meta, 'تبادله ارز: ' + label); } catch (e) {}
     _fxRefreshAll();
