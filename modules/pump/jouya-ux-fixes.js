@@ -1564,6 +1564,114 @@
         return cell(inner, 'apx-' + dir, { d: dt.k, t: sub, k: cat });
     }
 
+    // ════════════════ (2.1.11) لیست‌های دیگر: تبدیلِ کارتِ قدیمی به همین چیدمان ════════════════
+    // فقط ظاهرِ ردیفی که خودِ برنامه ساخته عوض می‌شود: متن‌ها همان متن‌های کارت‌اند؛ دکمهٔ سه‌نقطه (با همان
+    // رویدادها) جابه‌جا می‌شود و کلیکِ ردیف (روی tr) دست نمی‌خورد.
+    var ST_IN = ['فروش', 'دریافت', 'برگشت از خرید', 'برگشت خرید'];
+    var ST_OUT = ['خرید', 'پرداخت', 'برگشت از فروش', 'برگشت فروش', 'مصرف'];
+    function storeTone(t) {
+        t = String(t || '');
+        if (/تبدیل|صرافی|تبادله/.test(t)) return 'fx';
+        if (ST_IN.indexOf(t) !== -1) return 'in';
+        if (ST_OUT.indexOf(t) !== -1) return 'out';
+        return 'nt';
+    }
+    function lv(t) { t = String(t || '').replace(/\s+/g, ' ').trim(); var i = t.indexOf(':'); return i === -1 ? ['', t] : [t.slice(0, i).trim(), t.slice(i + 1).trim()]; }
+    function blank(v) { v = String(v == null ? '' : v).trim(); return !v || v === '-' || v === '—' || v === '---' || v === 'ندارد'; }
+    function curCode(sym) { sym = String(sym || '').trim(); return sym === '$' ? 'USD' : (sym === '؋' ? 'AFN' : sym); }
+    function money(v) {   // «(AFN)7,400» یا «7,400 افغانی» → {n, cur}
+        v = String(v || '').trim();
+        var m = v.match(/^\(([^)]*)\)\s*(.*)$/); if (m) return { n: m[2].trim(), cur: curCode(m[1]) };
+        m = v.match(/^([\d.,٬۰-۹\-−]+)\s+(.+)$/); if (m) return { n: m[1], cur: m[2].trim() };
+        return { n: v, cur: '' };
+    }
+    var BILL_KEYS = /^(بل نمبر|شماره خرید|شماره رسید|شماره پرداخت|شماره برگشت|شماره سفارش|نمبر|مرجع|شماره)$/;
+    var DATE_KEYS = /^(زمان|تاریخ)$/;
+    function genInner(o) {
+        var dt = splitDT(o.date), tone = o.tone || storeTone(o.type);
+        var am = money(o.amount);
+        var st = o.status || {}, stHtml;
+        if (st.num != null && st.num !== '') stHtml = '<bdi>' + esc(st.num) + '</bdi><small class="apx-' + (st.cls || 'z') + '">' + esc(st.label || '') + '</small>';
+        else if (st.label) stHtml = '<b class="apx-st apx-' + (st.cls || 'z') + '">' + esc(st.label) + '</b>';
+        else stHtml = '<small>—</small>';
+        var inner =
+            '<div class="apx-c1"><span class="apx-ic">' + (o.icon || '<i class="fas fa-receipt"></i>') + '</span><b class="apx-ty">' + esc(o.type || '—') + '</b>' +
+                (o.party ? '<span class="apx-party">' + esc(o.party) + '</span>' : '') + '</div>' +
+            '<div class="apx-c2"><span class="apx-bill">' + esc(billTxt(o.bill)) + '</span><small class="apx-day">' + esc(dt.d) + '</small>' + (dt.t ? '<small class="apx-tm">' + esc(dt.t) + '</small>' : '') + '</div>' +
+            '<div class="apx-c3"><bdi>' + esc(blank(am.n) ? '—' : am.n) + '</bdi>' + (am.cur ? '<small>' + esc(/^[A-Z]{3}$/.test(am.cur) ? curName(am.cur) : am.cur) + '</small>' : '') + '</div>' +
+            '<div class="apx-c4">' + stHtml + '</div>' +
+            '<div class="apx-c5"></div>';
+        return { html: cell(inner, 'apx-' + tone, { d: dt.k, t: o.type || '', cur: am.cur }), extras: o.extras || [] };
+    }
+    function mount(tr, built, actions) {
+        tr.innerHTML = built.html;
+        var c5 = tr.querySelector('.apx-c5');
+        if (c5 && actions) actions.forEach(function (b) { c5.appendChild(b); });
+        var ex = (built.extras || []).filter(function (x) { return !blank(x[1]); });
+        if (ex.length) {
+            var sub = document.createElement('div'); sub.className = 'apx-lsub2';
+            sub.innerHTML = ex.map(function (x) { return '<span>' + (x[0] ? '<b>' + esc(x[0]) + ':</b> ' : '') + esc(x[1]) + '</span>'; }).join('');
+            tr.querySelector('.apx-lc').appendChild(sub);
+        }
+        tr.setAttribute('data-apx-conv', '1');
+    }
+    // کارتِ «sales-card» (فروش، خرید، دریافت، پرداخت، فهرست معاملات، تغییرات، برگشت‌ها در پمپ)
+    function convA(tr, L) {
+        var card = tr.querySelector('.sales-card'); if (!card || card.classList.contains('apx-li')) return;
+        if (!card.querySelector('.sales-card-main')) return;
+        var icon = (card.querySelector('.sales-card-icon') || {}).innerHTML || '';
+        var name = ((card.querySelector('.sales-card-name') || {}).textContent || '').trim();
+        var meta = [], used = {};
+        var items = card.querySelectorAll('.sales-card-meta .sales-card-meta-item');
+        if (items.length) items.forEach(function (it) {
+            var lb = it.querySelector('.sales-meta-label'), va = it.querySelector('.sales-meta-val');
+            if (lb) meta.push([(lb.textContent || '').replace(/:\s*$/, '').trim(), ((va || it).textContent || '').replace(lb.textContent, '').trim()]);
+            else meta.push(['', (it.textContent || '').trim()]);
+        });
+        else { var mm = card.querySelector('.sales-card-meta'); if (mm) [].forEach.call(mm.children, function (k) { meta.push(lv(k.textContent)); }); }
+        function take(re) { for (var i = 0; i < meta.length; i++) if (!used[i] && re.test(meta[i][0])) { used[i] = 1; return meta[i][1]; } return ''; }
+        var type = take(/^نوع$/), bill = take(BILL_KEYS), date = take(DATE_KEYS);
+        var amEl = card.querySelector('.sales-card-amount'), am = amEl ? lv(amEl.textContent) : ['', ''];
+        if (!type) type = L.dtype || am[0] || name;
+        var party = (L.nameIsType ? '' : name); if (blank(party)) party = '';
+        if (L.nameIsType) type = name || type;
+        var stEl = card.querySelector('.sales-card-remaining'), status = {};
+        if (stEl) {
+            var cls = stEl.classList.contains('is-remaining') ? 'out' : (stEl.classList.contains('is-overpaid') ? 'in' : 'z');
+            var a = lv(stEl.textContent), lbl = a[0], val = a[1];
+            if (lbl === 'وضعیت' && val.indexOf(':') !== -1) { var b = lv(val); lbl = b[0]; val = b[1]; cls = 'out'; }
+            var mv = money(val);
+            if (/[\d۰-۹]/.test(mv.n) && !/[^\d.,٬۰-۹\-−\s]/.test(mv.n)) status = { num: mv.n, label: lbl || 'وضعیت', cls: cls };
+            else status = { label: val || lbl, cls: cls };
+            if (L.nameIsType && lbl && !blank(val) && !status.num) { status = { label: val, cls: 'z' }; }
+        }
+        var extras = meta.filter(function (x, i) { return !used[i]; });
+        var acts = [].slice.call(card.querySelectorAll('.sales-card-actions .sales-card-kebab, .sales-card-actions .action-trigger-btn'));
+        mount(tr, genInner({ icon: icon, type: type, party: party, bill: bill, date: date, amount: am[1], status: status, extras: extras, tone: L.tone }), acts);
+    }
+    // کارتِ «apex-rl-card» (برگشت‌ها و سفارش‌ها در فروشگاه)
+    function convB(tr, L) {
+        var card = tr.querySelector('.apex-rl-card'); if (!card) return;
+        var icon = (card.querySelector('.person-card-avatar') || {}).innerHTML || '';
+        var name = ((card.querySelector('.person-card-name') || {}).textContent || '').trim();
+        var badge = card.querySelector('.apex-rl-badge');
+        var f = [].map.call(card.querySelectorAll('.person-card-balance'), function (x) { return lv(x.textContent); }), used = {};
+        function take(re) { for (var i = 0; i < f.length; i++) if (!used[i] && re.test(f[i][0])) { used[i] = 1; return f[i][1]; } return ''; }
+        var bill = take(BILL_KEYS), date = take(DATE_KEYS), amount = take(/مبلغ/);
+        var status = badge ? { label: (badge.textContent || '').trim(), cls: badge.classList.contains('is-ok') ? 'in' : 'out' } : {};
+        var extras = f.filter(function (x, i) { return !used[i]; });
+        var acts = [].slice.call(card.querySelectorAll('.person-card-actions .action-trigger-btn, .person-card-actions button'));
+        tr.className = 'sales-card-row';
+        mount(tr, genInner({ icon: icon, type: L.dtype || name, party: blank(name) ? '' : name, bill: bill, date: date, amount: amount, status: status, extras: extras, tone: L.tone }), acts);
+    }
+    function convertRows(L) {
+        if (!L.tbody) return;
+        [].forEach.call(L.tbody.querySelectorAll(':scope > tr'), function (tr) {
+            if (tr.getAttribute('data-apx-conv')) return;
+            try { if (tr.querySelector('.apex-rl-card')) convB(tr, L); else if (tr.classList.contains('sales-card-row')) convA(tr, L); } catch (e) { try { console.warn('apex list conv:', e); } catch (_) {} }
+        });
+    }
+
     window._ptxSalesCardHtml = ptxCard;
     window._cbtxSalesCardHtml = cbtxCard;
     window._inoutSalesCardHtml = inoutCard;
@@ -1653,6 +1761,12 @@
         '.apx-lsub{display:grid;grid-template-columns:22% 40% 38%;align-items:center;text-align:center;font-size:12px;margin:0 10px 8px 36px;padding:5px 0;border-radius:8px;background:var(--apx-tint);color:var(--text-main,#0f172a);}',
         '.apx-lsub span{font-weight:400;}.apx-lsub b{font-weight:700;}',
         '.apx-lempty{padding:22px;text-align:center;color:var(--text-muted,#64748b);font-size:13px;}',
+        '#transactions-list .apx-li,#sales-list .apx-li,#purchases-list .apx-li,#receipts-list .apx-li,#payments-list .apx-li,#sales-returns-list .apx-li,#purchase-returns-list .apx-li,#changelog-list .apx-li,#proforma-list .apx-li{grid-template-columns:27% 22% 22% minmax(0,1fr) 30px;}',
+        '.apx-li .apx-st{font-size:12.5px;}',
+        '.apx-li .apx-party{display:block;white-space:normal !important;overflow-wrap:anywhere;line-height:1.35;}',
+        '.apx-li .apx-c1 .apx-ty{white-space:normal !important;}',
+        '.apx-lsub2{display:flex;flex-wrap:wrap;gap:4px 14px;justify-content:center;font-size:11.5px;margin:0 10px 8px 36px;padding:5px 8px;border-radius:8px;background:var(--apx-tint);color:var(--text-main,#0f172a);font-weight:400;}',
+        '.apx-lsub2 b{font-weight:700;color:var(--text-muted,#64748b);}',
         '@media (max-width:600px){',
         '  .apx-lbar{padding:0 6px;margin-top:8px;}',
         '  .apx-lnav button{flex:1 1 auto;padding:0 6px;font-size:12px;}',
@@ -1665,10 +1779,12 @@
         '  #person-transactions-list .apx-li,#person-transactions-list .apx-lhead{grid-template-columns:25% 22% 23% minmax(0,1fr) 22px;}',
         '  #cashbox-transactions-list .apx-li,#cashbox-transactions-list .apx-lhead{grid-template-columns:30% 23% 21% minmax(0,1fr) 22px;}',
         '  #product-inout-list .apx-li,#product-inout-list .apx-lhead{grid-template-columns:29% 21% 14% 17% minmax(0,1fr) 22px;}',
+        '  #transactions-list .apx-li,#sales-list .apx-li,#purchases-list .apx-li,#receipts-list .apx-li,#payments-list .apx-li,#sales-returns-list .apx-li,#purchase-returns-list .apx-li,#changelog-list .apx-li,#proforma-list .apx-li{grid-template-columns:27% 22% 22% minmax(0,1fr) 22px;}',
+        '  .apx-lsub2{font-size:10.5px;margin-left:6px;margin-right:30px;}',
         '  .apx-lhead{font-size:11px;}.apx-lsub{font-size:11px;margin-left:6px;margin-right:30px;}',
         '  .apx-cbsum .apx-sl{font-size:13px;}.apx-cbsum{flex-basis:100%;}',
         '}'
-    ].join('\n').replace(/\.apx-lsec/g, ':is(#person-transactions-list,#cashbox-transactions-list,#product-inout-list).apx-lsec');
+    ].join('\n').replace(/\.apx-lsec/g, ':is(#person-transactions-list,#cashbox-transactions-list,#product-inout-list,#transactions-list,#sales-list,#purchases-list,#receipts-list,#payments-list,#sales-returns-list,#purchase-returns-list,#changelog-list,#proforma-list).apx-lsec');
     (document.head || document.documentElement).appendChild(css);
 
     // ════════════════ موتورِ مشترکِ فیلتر/ترتیب ════════════════
@@ -1692,7 +1808,17 @@
             head: ['نوع معامله<br>نام طرف', '#نمبر بل<br>تاریخ', 'مقدار', 'قیمت فی واحد', 'موجودی', ''],
             key: function () { return String(window._currentInoutProductId == null ? '' : window._currentInoutProductId); },
             flow: [['inc', 'ورود', 'apx-fin'], ['out', 'خروج', 'apx-fout'], ['rp', 'برگشت خرید', 'apx-fout'], ['rs', 'برگشت فروش', 'apx-fin']]
-        }
+        },
+        // (2.1.11) لیست‌های دیگر — همان کارت و همان فیلترها
+        txall: { sec: 'transactions-list', table: 'transactions-table', search: 'global-search-transactions', conv: true, types: true, curs: true, key: function () { return ''; } },
+        sales: { sec: 'sales-list', table: 'sales-list-table', search: 'global-search-sales-list', conv: true, dtype: 'فروش', curs: true, key: function () { return ''; } },
+        purch: { sec: 'purchases-list', table: 'purchases-list-table', search: 'global-search-purchases-list', conv: true, dtype: 'خرید', curs: true, key: function () { return ''; } },
+        recv: { sec: 'receipts-list', table: 'receipts-list-table', search: 'global-search-receipts-list', conv: true, dtype: 'دریافت', curs: true, key: function () { return ''; } },
+        pay: { sec: 'payments-list', table: 'payments-list-table', search: 'global-search-payments-list', conv: true, dtype: 'پرداخت', curs: true, key: function () { return ''; } },
+        sret: { sec: 'sales-returns-list', table: 'sales-returns-list-table', search: 'global-search-sales-returns-list', conv: true, dtype: 'برگشت از فروش', curs: true, key: function () { return ''; } },
+        pret: { sec: 'purchase-returns-list', table: 'purchase-returns-list-table', search: 'global-search-purchase-returns-list', conv: true, dtype: 'برگشت از خرید', curs: true, key: function () { return ''; } },
+        orders: { sec: 'proforma-list', table: 'proforma-list-table', search: 'global-search-proforma-list', conv: true, dtype: 'سفارش', tone: 'nt', curs: true, key: function () { return ''; } },
+        changes: { sec: 'changelog-list', table: 'changelog-list-table', search: 'global-search-changelog-list', conv: true, nameIsType: true, tone: 'nt', types: true, noun: 'مورد', key: function () { return ''; } }
     };
     function freshState(L) {
         var st = { mode: 0, lo: 0, hi: Infinity, asc: false, q: '', type: '', cur: '', off: {} };
@@ -1718,6 +1844,9 @@
             '<button type="button" class="apx-sortbtn" aria-label="تغییرِ ترتیبِ تاریخ" title="تغییرِ ترتیبِ تاریخ (جدید/قدیم)"><i class="fas fa-arrow-down-wide-short"></i> تاریخ</button></div>';
         h += '<form class="apx-ldate" hidden><input class="apx-from" placeholder="1405/08/01" aria-label="از تاریخ شمسی" autocomplete="off"><span>تا</span><input class="apx-to" placeholder="1405/09/30" aria-label="تا تاریخ شمسی" autocomplete="off"><button type="submit">اعمال</button></form><div class="apx-lmsg" role="status"></div>';
         if (name === 'cash') h += '<div class="apx-lrow">' + selHtml() + '</div>';
+        if (L.conv && (L.types || L.curs)) h += '<div class="apx-lrow"><span class="apx-lsel">' +
+            (L.types ? '<select data-s="type" aria-label="نوع"><option value="">همه</option></select>' : '') +
+            (L.curs ? '<select data-s="cur" aria-label="ارز"><option value="">همه ارزها</option></select>' : '') + '</span></div>';
         if (L.flow) h += '<div class="apx-lflow">' + L.flow.map(function (f) { return '<button type="button" class="' + f[2] + '" data-f="' + f[0] + '" aria-pressed="true"><span class="apx-ck"><i class="fas fa-check"></i></span>' + f[1] + '</button>'; }).join('') + '<span class="apx-lcount"></span></div>';
         else h += '<div class="apx-lflow"><span class="apx-lcount"></span></div>';
         bar.innerHTML = h;
@@ -1787,6 +1916,7 @@
         // ورود به شخص/خزانه/جنسِ دیگر → فیلترها از نو
         var k = L.key();
         if (k !== L.lastKey) { L.lastKey = k; resetUi(name); }
+        if (L.conv) convertRows(L);
         var rs = rows(L), n = 0;
         if (L.q && L.st.q !== L.q.value) L.st.q = L.q.value;
         rs.forEach(function (r) { if (!r.hasAttribute('data-apx-i')) r.setAttribute('data-apx-i', String(n)); n++; });
@@ -1832,7 +1962,7 @@
                 if (!v || seen[v]) return; seen[v] = 1; opts.push(v);
             });
             var cur = s.value;
-            var first = which === 'type' ? 'همه معاملات' : 'همه ارزها';
+            var first = which === 'type' ? (s.options[0] && s.options[0].value === '' ? s.options[0].text : 'همه معاملات') : 'همه ارزها';
             s.innerHTML = '<option value="">' + first + '</option>' + opts.map(function (v) {
                 var lbl = (which === 'cur' && /^[A-Z]{3}$/.test(v)) ? (curName(v) + ' (' + v + ')') : v;
                 return '<option value="' + esc(v) + '">' + esc(lbl) + '</option>';
@@ -1858,11 +1988,11 @@
             if (ok) shown++;
         });
         var c = L.bar.querySelector('.apx-lcount');
-        if (c) c.textContent = total ? (shown + ' از ' + total + ' معامله') : '';
+        if (c) c.textContent = total ? (shown + ' از ' + total + ' ' + (L.noun || 'معامله')) : '';
         var em = L.tbody && L.tbody.parentNode && L.tbody.parentNode.parentNode ? L.tbody.parentNode.parentNode.querySelector('.apx-lempty') : null;
         if (total && !shown) {
             if (!em) { em = document.createElement('div'); em.className = 'apx-lempty'; L.tbody.parentNode.parentNode.appendChild(em); }
-            em.textContent = 'در این فیلتر معامله‌ای پیدا نشد.';
+            em.textContent = 'در این فیلتر ' + (L.noun ? L.noun + 'ی' : 'معامله‌ای') + ' پیدا نشد.';
         } else if (em) em.remove();
         if (name === 'cash') cashSummary(L);
     }
@@ -2201,6 +2331,30 @@
         B + ' .receipt-dest-pane > .bill-inline-field:not(#_x):not(#_y),' + B + ' .bill-inline-field--amount:not(#_x):not(#_y){border:1px solid rgba(255,255,255,.16) !important;border-radius:12px !important;}',
         // فهرستِ بازشوِ select رنگِ خودش را از select می‌گیرد؛ پس زمینهٔ select هم‌رنگِ صفحه (نه شفاف) می‌ماند
         B + ' select.bill-inline-input:not(#_x):not(#_y),' + B + ' select.mc-add-cur-select:not(#_x):not(#_y){background-color:#11120F !important;}',
+        // (2.1.11) نوارِ جستجوی سرِ همهٔ لیست‌ها (برگشت‌ها و سفارش‌ها سفید مانده بودند)
+        B + ' .list-header-filter input[type=text]:not(#_x):not(#_y),' + B + ' .list-header-filter input[type=search]:not(#_x):not(#_y){background:#1F201D !important;color:#F2F1EC !important;border-color:#34352F !important;}',
+        B + ' #persons-table th:not(#_x),' + B + ' #returns-table th:not(#_x),' + B + ' #expenses-table th:not(#_x){background:#292927 !important;color:#F2F1EC !important;border-color:#34352F !important;}',
+        // (2.1.11) منوی دانلودِ گزارش (PDF/Excel)
+        B + ' .rp-dl-menu:not(#_x){background:#1F201D !important;border:1px solid #34352F !important;box-shadow:0 10px 28px rgba(0,0,0,.55) !important;}',
+        B + ' .rp-dl-menu:not(#_x) button{color:#F2F1EC !important;background:transparent !important;}',
+        B + ' .rp-dl-menu:not(#_x) button:hover{background:#292927 !important;}',
+        B + ' .rp-dl-menu:not(#_x) button i.fa-file-pdf{color:#F26B6B !important;}' + B + ' .rp-dl-menu:not(#_x) button i.fa-file-excel{color:#4CC38A !important;}',
+        // (2.1.11) کارتِ «خلاصه معاملات» داشبورد
+        B + ' .day-summary-overlay:not(#_x){background:rgba(0,0,0,.6) !important;}',
+        B + ' .day-summary-card:not(#_x){background:#1F201D !important;background-image:none !important;border:1px solid #34352F !important;box-shadow:0 18px 50px rgba(0,0,0,.6) !important;}',
+        B + ' .day-summary-card:not(#_x) .dsc-row{background:#292927 !important;border:1px solid #34352F !important;}',
+        B + ' .day-summary-card:not(#_x) .dsc-row-sep{border-top:2px solid #3D3E38 !important;}',
+        B + ' .day-summary-card:not(#_x) .dsc-title,' + B + ' .day-summary-card:not(#_x) .dsc-name,' + B + ' .day-summary-card:not(#_x) .dsc-val{color:#F2F1EC !important;}',
+        B + ' .day-summary-card:not(#_x) .dsc-title-icon{color:#FF852F !important;}',
+        B + ' .day-summary-card:not(#_x) .dsc-unit-badge{color:#A3A29A !important;}',
+        B + ' .day-summary-card:not(#_x) .dsc-toggle{background:#292927 !important;color:#F2F1EC !important;border:1px solid #34352F !important;}',
+        // (2.1.11) دکمه‌های پنجرهٔ پیام/تأیید
+        B + ' .btn-secondary:not(#_x):not(#_y){background:#292927 !important;background-image:none !important;color:#F2F1EC !important;border:1px solid #34352F !important;}',
+        B + ' .btn-danger:not(#_x):not(#_y){background:#DC2626 !important;background-image:none !important;color:#FFFFFF !important;border-color:#DC2626 !important;}',
+        // (2.1.11) کلیدِ روشن/خاموشِ سایدبار، دکمهٔ فیلترِ «تسلیم‌دهی»، دکمهٔ اصلیِ سایدبار
+        B + ' .ssb-toggle-pill:not(.active):not(#_x){background:#34352F !important;}',
+        B + ' .filter-icon-btn:not(#_x):not(#_y){background:#292927 !important;color:#F2F1EC !important;border-color:#34352F !important;}',
+        B + ' .ssb-btn-primary:not(#_x):not(#_y),' + B + ' .ssb-btn-primary:not(#_x):not(#_y) *{color:#11120F !important;}',
         // (2.1.9) دکمه‌های سه‌نقطه: بدونِ زمینه، نقطه‌ها سفید
         [' .action-trigger-btn', ' .sales-card-kebab', ' .product-card-kebab', ' .person-card-kebab', ' .wh-dots', ' .fin-cb-kebab', ' .cbtx-kebab'].map(function (k) { return B + k + ':not(#_x):not(#_y)'; }).join(',') +
             '{background:transparent !important;background-color:transparent !important;border-color:transparent !important;box-shadow:none !important;color:#FFFFFF !important;}',
@@ -3763,4 +3917,360 @@
         return true;
     }
     if (!watchSections()) document.addEventListener('DOMContentLoaded', watchSections);
+})();
+
+// ════════════════════════════════════════════════════════════════════════════════
+//  (APEX 2.1.11) چند اصلاحِ ظاهری
+//  • سرِ داشبورد: دکمهٔ ⋮ و دکمه‌های کنارِ آن هرگز فشرده/پنهان نمی‌شوند؛ تاریخ و ساعت در صفحه‌های باریک
+//    کوتاه می‌شود (…) تا جا برای دکمه‌ها بماند.
+//  • سایدبارِ تنظیمات: آیکن‌های «زبان» و «حالت تاریک» فقط در فهرستِ اصلی؛ داخلِ زیرصفحه‌ها پنهان.
+//  • حالتِ تاریک: دکمهٔ انتخابِ فایل (لوگو و …) هم‌رنگِ برنامه.
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    'use strict';
+    if (window.__apx219ui) return; window.__apx219ui = true;
+    var css = document.createElement('style'); css.id = 'apex-219-ui-css';
+    css.textContent =
+        '.dash-topbar{min-width:0;}' +
+        '.dash-topbar .dash-topbar-left,.dash-topbar .dash-topbar-right{flex-shrink:0;}' +
+        '.dash-topbar .dash-topbar-left > button,.dash-topbar .dash-topbar-right > button{flex-shrink:0;min-width:28px;justify-content:center;}' +
+        '.dash-topbar #apx-dc-kebab{min-width:28px !important;padding-left:6px !important;padding-right:6px !important;}' +
+        '.dash-topbar .dash-topbar-datetime{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;}' +
+        '#settings-sidebar.apx-ssb-in-sub .ssb-top-tools{display:none !important;}' +
+        'body.dark-mode input[type=file]::file-selector-button{background:#292927;color:#F2F1EC;border:1px solid #34352F;border-radius:8px;padding:6px 12px;margin-inline-end:8px;font-family:inherit;cursor:pointer;}' +
+        'body.dark-mode input[type=file]{color:#A3A29A;}';
+    (document.head || document.documentElement).appendChild(css);
+    function watchSidebar() {
+        var sb = document.getElementById('settings-sidebar'), back = document.getElementById('ssb-back-btn');
+        if (!sb || !back || typeof MutationObserver === 'undefined') return false;
+        var sync = function () { var sub = back.classList.contains('visible'); sb.classList.toggle('apx-ssb-in-sub', sub); };
+        new MutationObserver(sync).observe(back, { attributes: true, attributeFilter: ['class'] });
+        sync();
+        return true;
+    }
+    if (!watchSidebar()) { var t = 0, iv = setInterval(function () { if (watchSidebar() || ++t > 40) clearInterval(iv); }, 500); }
+})();
+
+// ════════════════════════════════════════════════════════════════════════════════
+//  (APEX 2.1.11) «تاریخ سررسید» در فورم‌های فروش، خرید، دریافت و پرداخت + یادآوری در «مرکز اعلانات»
+//  • یک فیلدِ اختیاری؛ روی خودِ معامله به‌نامِ dueDate ذخیره می‌شود (هیچ محاسبه‌ای عوض نمی‌شود).
+//    در فورمِ پرداخت نامش «آخرین مهلت پرداخت» است.
+//  • با همگام‌سازی به همهٔ کاربرانِ همین حساب می‌رسد؛ هر دستگاه یادآوری را خودش از داده می‌سازد.
+//  • از روزِ سررسید، یادآوری در «مرکز اعلانات» دیده می‌شود و نقطهٔ قرمزِ زنگ روشن می‌گردد؛
+//    هر دو روز یک‌بار دوباره روشن می‌شود تا وقتی بل تسویه شود (فروش/خرید) یا کاربر «بستن» بزند.
+//  • کلیک روی یادآوری همان فورم را در حالتِ ویرایش باز می‌کند.
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    'use strict';
+    if (window.__apx2111due) return; window.__apx2111due = true;
+
+    var FORMS = [
+        { key: 'sales',    sec: 'sales-form',    form: 'salesForm',    type: 'فروش',   anchor: 'sales-notes',         label: 'تاریخ سررسید (اختیاری)',        title: 'سررسیدِ فروش' },
+        { key: 'purchase', sec: 'purchase-form', form: 'purchaseForm', type: 'خرید',   anchor: 'purchase-notes',      label: 'تاریخ سررسید (اختیاری)',        title: 'سررسیدِ خرید' },
+        { key: 'receipt',  sec: 'receipt-form',  form: 'receiptForm',  type: 'دریافت', anchor: 'receipt-description', label: 'تاریخ سررسید (اختیاری)',        title: 'سررسیدِ دریافت' },
+        { key: 'payment',  sec: 'payment-form',  form: 'paymentForm',  type: 'پرداخت', anchor: 'payment-description', label: 'آخرین مهلت پرداخت (اختیاری)', title: 'آخرین مهلتِ پرداخت' }
+    ];
+    var SEEN_KEY = 'apx_due_seen_v1', HIDE_KEY = 'apx_due_hidden_v1', REPEAT = 2;
+
+    function en(s) { try { return (typeof toEnglishDigits === 'function') ? toEnglishDigits(String(s)) : String(s); } catch (e) { return String(s); } }
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function fieldId(f) { return 'apx-due-' + f.key; }
+    function byType(t) { for (var i = 0; i < FORMS.length; i++) if (FORMS[i].type === t) return FORMS[i]; return null; }
+    function lsGet(k) { try { return JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (e) { return {}; } }
+    function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+
+    // ── تاریخ: «1405/10/01» (شمسی) یا «2026/12/22» (میلادی) → شمارهٔ روز ──
+    function dayNo(s) {
+        var m = en(s || '').trim().match(/(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})/);
+        if (!m) return null;
+        var y = +m[1], mo = +m[2], d = +m[3], g;
+        if (y < 1700) { if (typeof jalaliToGregorian !== 'function') return null; g = jalaliToGregorian(y, mo, d); }
+        else g = [y, mo, d];
+        if (!g || !g[0]) return null;
+        return Math.round(Date.UTC(g[0], g[1] - 1, g[2]) / 86400000);
+    }
+    function todayNo() { var n = new Date(); return Math.round(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) / 86400000); }
+    function dateOnly(s) { var m = en(s || '').match(/\d{4}[\/\-.]\d{1,2}[\/\-.]\d{1,2}/); return m ? m[0] : String(s || '').trim(); }
+
+    // ── فیلد در فورم ──
+    function mountField(f) {
+        if (document.getElementById(fieldId(f))) return;
+        var anchor = document.getElementById(f.anchor);
+        if (!anchor) return;
+        var box = anchor.closest('.bill-field-textarea') || anchor.parentNode;
+        var panel = box.closest('.bill-more-panel');
+        var before = box;
+        if (panel) {   // پنلِ «اطلاعات بیشتر» گاهی بسته است؛ فیلد بیرون و پیش از آن می‌نشیند تا همیشه دیده شود
+            before = panel;
+            var prev = panel.previousElementSibling;
+            if (prev && prev.classList && prev.classList.contains('bill-more-toggle')) before = prev;
+        }
+        var wrap = document.createElement('div');
+        wrap.className = 'bill-field bill-field-icononly apx-due-wrap';
+        wrap.id = fieldId(f) + '-wrap';
+        wrap.innerHTML = '<i class="fas fa-hourglass-half bill-field-icon bill-field-icon-btn" role="button" tabindex="0" title="انتخاب تاریخ"></i>' +
+            '<input type="text" id="' + fieldId(f) + '" class="apx-due-input" data-no-default="1" inputmode="numeric" placeholder="' + esc(f.label) + '" autocomplete="off">' +
+            '<button type="button" class="apx-due-clear" title="پاک کردن" aria-label="پاک کردن"><i class="fas fa-times"></i></button>';
+        before.parentNode.insertBefore(wrap, before);
+        var inp = wrap.querySelector('input');
+        wrap.querySelector('.bill-field-icon').addEventListener('click', function () {
+            var fn = (typeof openDateOnlyCalendarPicker === 'function') ? openDateOnlyCalendarPicker : (typeof openDualCalendarPicker === 'function' ? openDualCalendarPicker : null);
+            if (fn) fn(fieldId(f), this);
+            try {   // عنوانِ تقویم: «تاریخ سررسید» / «آخرین مهلت پرداخت» به‌جای «تاریخ انقضا»
+                var ov = document.getElementById('_date_only_cal_overlay');
+                if (ov) [].forEach.call(ov.querySelectorAll('span'), function (sp) {
+                    if (sp.children.length <= 1 && /تاریخ انقضا/.test(sp.textContent)) sp.lastChild.textContent = ' انتخاب ' + (f.key === 'payment' ? 'آخرین مهلت پرداخت' : 'تاریخ سررسید');
+                });
+            } catch (e) {}
+        });
+        wrap.querySelector('.apx-due-clear').addEventListener('click', function () { inp.value = ''; inp.dataset.touched = '1'; syncClear(wrap, inp); });
+        var mark = function () { inp.dataset.touched = '1'; syncClear(wrap, inp); };
+        inp.addEventListener('input', mark); inp.addEventListener('change', mark);
+        syncClear(wrap, inp);
+    }
+    function syncClear(wrap, inp) { wrap.classList.toggle('has-val', !!String(inp.value || '').trim()); }
+    function setField(f, v) {
+        var inp = document.getElementById(fieldId(f)); if (!inp) return;
+        inp.value = v ? dateOnly(v) : ''; delete inp.dataset.touched;
+        syncClear(inp.parentNode, inp);
+    }
+    function mountAll() { FORMS.forEach(mountField); }
+
+    function secVisible(id) {
+        var s = document.getElementById(id);
+        if (!s) return false;
+        if (s.classList.contains('active')) return true;
+        try { return !!(s.offsetParent || s.getClientRects().length); } catch (e) { return false; }
+    }
+
+    // ── ذخیره: فقط اولین معاملهٔ هم‌نوعِ فورمِ باز در همان کلیک (لِنگِ اصلی) ──
+    var busy = {};
+    function hookDb() {
+        if (typeof db === 'undefined' || !db || typeof db.saveTransaction !== 'function') return false;
+        if (db.saveTransaction.__apxDue) return true;
+        var orig = db.saveTransaction;
+        var wrapped = function (tx) {
+            try {
+                var f = tx && byType(tx.type);
+                if (f && !busy[f.key] && secVisible(f.sec)) {
+                    var inp = document.getElementById(fieldId(f));
+                    if (inp) {
+                        busy[f.key] = true;
+                        setTimeout(function () { busy[f.key] = false; }, 0);
+                        var v = dateOnly(en(inp.value || '')).trim();
+                        if (v) tx.dueDate = v;
+                        else if (inp.dataset.touched === '1') tx.dueDate = '';
+                    }
+                }
+            } catch (e) {}
+            return orig.apply(this, arguments);
+        };
+        wrapped.__apxDue = true;
+        db.saveTransaction = wrapped;
+        return true;
+    }
+
+    // ── ویرایش: مقدارِ ذخیره‌شده در فیلد؛ ریستِ فورم: خالی ──
+    function hookFns() {
+        if (typeof window.editTransaction === 'function' && !window.editTransaction.__apxDue) {
+            var oe = window.editTransaction;
+            window.editTransaction = function (id) {
+                var r = oe.apply(this, arguments);
+                try {
+                    var tx = (db.getTransactions() || []).find(function (t) { return t.id == id; });
+                    var f = tx && byType(tx.type);
+                    if (f) {
+                        var due = tx.dueDate || '';
+                        [0, 450, 900].forEach(function (ms) {
+                            setTimeout(function () {
+                                var inp = document.getElementById(fieldId(f));
+                                if (inp && inp.dataset.touched !== '1') setField(f, due);
+                            }, ms);
+                        });
+                    }
+                } catch (e) {}
+                return r;
+            };
+            window.editTransaction.__apxDue = true;
+        }
+        [['resetSalesForm', 'sales'], ['resetPurchaseForm', 'purchase'], ['resetReceiptForm', 'receipt'], ['resetPaymentForm', 'payment']].forEach(function (p) {
+            var fn = window[p[0]];
+            if (typeof fn !== 'function' || fn.__apxDue) return;
+            var w = function () {
+                var r = fn.apply(this, arguments);
+                try { for (var i = 0; i < FORMS.length; i++) if (FORMS[i].key === p[1]) setField(FORMS[i], ''); } catch (e) {}
+                return r;
+            };
+            w.__apxDue = true;
+            window[p[0]] = w;
+        });
+    }
+
+    // ── یادآوری‌ها ──
+    function reminders() {
+        var out = [];
+        if (typeof db === 'undefined' || !db || !db.getTransactions) return out;
+        var txs; try { txs = db.getTransactions() || []; } catch (e) { return out; }
+        var today = todayNo(), hidden = lsGet(HIDE_KEY);
+        txs.forEach(function (tx) {
+            if (!tx || !tx.dueDate) return;
+            var f = byType(tx.type); if (!f) return;
+            if (tx.deleted || tx.isDeleted || tx.status === 'لغو شده') return;
+            var dn = dayNo(tx.dueDate); if (dn == null || dn > today) return;
+            var rem = null;
+            if (f.key === 'sales' || f.key === 'purchase') {
+                try { rem = (typeof calculateTxRemaining === 'function') ? calculateTxRemaining(tx) : null; } catch (e) { rem = null; }
+                if (rem != null && rem <= 0.005) return;
+            }
+            var hk = tx.id + '|' + dateOnly(tx.dueDate);
+            if (hidden[hk]) return;
+            out.push({ tx: tx, f: f, late: today - dn, slot: Math.floor((today - dn) / REPEAT), rem: rem, key: hk });
+        });
+        out.sort(function (a, b) { return b.late - a.late; });
+        return out;
+    }
+    function hasNew() {
+        var seen = lsGet(SEEN_KEY), list = reminders();
+        for (var i = 0; i < list.length; i++) { var s = seen[list[i].key]; if (s == null || s < list[i].slot) return true; }
+        return false;
+    }
+    function markSeen(list) {
+        var seen = lsGet(SEEN_KEY), keep = {};
+        list.forEach(function (r) { keep[r.key] = Math.max(r.slot, seen[r.key] == null ? -1 : seen[r.key]); });
+        lsSet(SEEN_KEY, keep);
+    }
+
+    var lastSrv = false, origBadge = null;
+    function hookBadge() {
+        if (typeof window.jouyaAnnSetBadge !== 'function' || window.jouyaAnnSetBadge.__apxDue) return;
+        origBadge = window.jouyaAnnSetBadge;
+        var w = function (show) { lastSrv = !!show; var d = false; try { d = hasNew(); } catch (e) {} return origBadge.call(this, lastSrv || d); };
+        w.__apxDue = true;
+        window.jouyaAnnSetBadge = w;
+    }
+    function refreshBadge() { try { if (origBadge) origBadge(lastSrv || hasNew()); } catch (e) {} }
+
+    function curName(c) {
+        try { var x = (typeof CurrencySystem !== 'undefined' && CurrencySystem.getCurrency) ? CurrencySystem.getCurrency(c) : null; return (x && (x.nameLocal || x.name)) || c || ''; } catch (e) { return c || ''; }
+    }
+    function num(n) { try { return (typeof formatNumber === 'function') ? formatNumber(n) : String(n); } catch (e) { return String(n); } }
+    function party(tx) { return tx.customerName || tx.personName || tx.supplierName || tx.payeeName || ''; }
+
+    function render(box) {
+        var list = reminders();
+        if (!list.length) { box.innerHTML = ''; box.style.display = 'none'; return; }
+        var seen = lsGet(SEEN_KEY);
+        box.style.display = '';
+        var h = '<div class="apx-due-head"><i class="fas fa-hourglass-half"></i><span>یادآوریِ سررسیدها</span><b>' + num(list.length) + '</b></div>';
+        list.forEach(function (r) {
+            var tx = r.tx, isNew = (seen[r.key] == null || seen[r.key] < r.slot);
+            var when = r.late === 0 ? 'امروز سررسید است' : (num(r.late) + ' روز از سررسید گذشته');
+            var amt = (r.rem != null) ? ('باقی: ' + num(Math.round(r.rem * 100) / 100)) : ('مبلغ: ' + num(parseFloat(tx.amount || tx.totalAmount || 0)));
+            var bill = tx.billNumber || tx.reference || '';
+            h += '<article class="apx-due-card t-' + r.f.key + (isNew ? ' is-new' : '') + '" data-id="' + esc(tx.id) + '" tabindex="0" role="button">' +
+                '<div class="apx-due-ico"><i class="fas fa-calendar-day"></i></div>' +
+                '<div class="apx-due-main">' +
+                    '<div class="apx-due-top"><b>' + esc(r.f.title) + '</b>' + (bill ? '<span class="apx-due-bill">' + esc(bill) + '</span>' : '') + (isNew ? '<span class="apx-due-new">جدید</span>' : '') + '</div>' +
+                    (party(tx) ? '<div class="apx-due-party">' + esc(party(tx)) + '</div>' : '') +
+                    '<div class="apx-due-meta"><span class="apx-due-when' + (r.late > 0 ? ' late' : '') + '"><i class="far fa-clock"></i> ' + esc(when) + ' — ' + esc(dateOnly(tx.dueDate)) + '</span>' +
+                    '<span class="apx-due-amt">' + esc(amt) + ' ' + esc(curName(tx.currency)) + '</span></div>' +
+                '</div>' +
+                '<button type="button" class="apx-due-x" data-key="' + esc(r.key) + '" title="بستنِ این یادآوری"><i class="fas fa-times"></i></button>' +
+            '</article>';
+        });
+        box.innerHTML = h;
+        markSeen(list);
+        refreshBadge();
+    }
+    function closeCenter() {
+        try { if (typeof _apexOvlClose === 'function') { if (document.getElementById('apex-ann-ovl')) _apexOvlClose('apex-ann-ovl', true); if (document.getElementById('apex-notif')) _apexOvlClose('apex-notif'); } } catch (e) {}
+        ['apex-ann-ovl', 'apex-notif'].forEach(function (id) { var o = document.getElementById(id); if (o && o.parentNode) o.parentNode.removeChild(o); });
+    }
+    function attachBox() {
+        var list = document.getElementById('apex-nt-list') || document.getElementById('aan-list');
+        if (!list || document.getElementById('apx-due-box')) return;
+        var box = document.createElement('div'); box.id = 'apx-due-box'; box.className = 'apx-due-box';
+        list.parentNode.insertBefore(box, list);
+        box.addEventListener('click', function (ev) {
+            var x = ev.target.closest('.apx-due-x');
+            if (x) {
+                ev.stopPropagation();
+                var hd = lsGet(HIDE_KEY); hd[x.getAttribute('data-key')] = 1; lsSet(HIDE_KEY, hd);
+                render(box); return;
+            }
+            var c = ev.target.closest('.apx-due-card'); if (!c) return;
+            var id = c.getAttribute('data-id');
+            closeCenter();
+            setTimeout(function () {
+                try { if (typeof editTransaction === 'function') editTransaction(isNaN(+id) ? id : +id); else if (typeof viewTransaction === 'function') viewTransaction(id); } catch (e) {}
+            }, 60);
+        });
+        box.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && ev.target.classList.contains('apx-due-card')) ev.target.click(); });
+        render(box);
+    }
+    function hookCenter() {
+        ['apexNotifOpen', 'apexAnnOpen'].forEach(function (n) {
+            var fn = window[n];
+            if (typeof fn !== 'function' || fn.__apxDue) return;
+            var w = function () { var r = fn.apply(this, arguments); try { attachBox(); } catch (e) {} return r; };
+            w.__apxDue = true;
+            window[n] = w;
+        });
+    }
+
+    var css = document.createElement('style'); css.id = 'apex-2111-due-css';
+    css.textContent =
+        '.apx-due-wrap{position:relative;}' +
+        '.apx-due-wrap .apx-due-clear{display:none;position:absolute;left:8px;top:50%;transform:translateY(-50%);border:0;background:transparent;color:#94a3b8;cursor:pointer;padding:4px 6px;font-size:12px;}' +
+        '.apx-due-wrap.has-val .apx-due-clear{display:block;}' +
+        '.apx-due-wrap.has-val input{padding-left:28px !important;}' +
+        '#sales-form.apex-order-mode .apx-due-wrap{display:none !important;}' +
+        '.apx-due-box{display:flex;flex-direction:column;gap:8px;margin:0 0 14px;}' +
+        '.apx-due-head{display:flex;align-items:center;gap:8px;font-weight:800;font-size:13.5px;color:#0f172a;padding:2px 4px;}' +
+        '.apx-due-head i{color:#ea580c;}' +
+        '.apx-due-head b{margin-inline-start:auto;background:#ea580c;color:#fff;border-radius:999px;font-size:11px;padding:1px 8px;}' +
+        '.apx-due-card{position:relative;display:flex;gap:10px;align-items:flex-start;background:#fff;border:1px solid #e2e8f0;border-inline-start:4px solid #ea580c;border-radius:12px;padding:10px 12px;cursor:pointer;text-align:right;}' +
+        '.apx-due-card:hover{box-shadow:0 2px 10px rgba(15,23,42,.08);}' +
+        '.apx-due-card.t-purchase,.apx-due-card.t-payment{border-inline-start-color:#dc2626;}' +
+        '.apx-due-card.t-sales,.apx-due-card.t-receipt{border-inline-start-color:#16a34a;}' +
+        '.apx-due-ico{flex:0 0 34px;height:34px;border-radius:10px;background:#fff7ed;color:#ea580c;display:flex;align-items:center;justify-content:center;}' +
+        '.apx-due-main{flex:1 1 auto;min-width:0;}' +
+        '.apx-due-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;color:#0f172a;}' +
+        '.apx-due-bill{font-size:11.5px;color:#64748b;background:#f1f5f9;border-radius:6px;padding:1px 6px;}' +
+        '.apx-due-new{font-size:10.5px;color:#fff;background:#dc2626;border-radius:999px;padding:1px 7px;}' +
+        '.apx-due-party{font-size:12.5px;color:#334155;margin-top:2px;overflow-wrap:anywhere;}' +
+        '.apx-due-meta{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:4px;font-size:11.5px;color:#64748b;}' +
+        '.apx-due-when.late{color:#dc2626;font-weight:700;}' +
+        '.apx-due-amt{font-weight:700;color:#0f172a;}' +
+        '.apx-due-x{flex:0 0 auto;border:0;background:transparent;color:#94a3b8;cursor:pointer;padding:2px 6px;font-size:13px;}' +
+        'body.dark-mode .apx-due-head{color:#F2F1EC;}' +
+        'body.dark-mode .apx-due-head i{color:#FF852F;}' +
+        'body.dark-mode .apx-due-head b{background:#FF852F;color:#11120F;}' +
+        'body.dark-mode .apx-due-card{background:#1F201D;border-color:#34352F;}' +
+        'body.dark-mode .apx-due-card.t-sales,body.dark-mode .apx-due-card.t-receipt{border-inline-start-color:#4CC38A;}' +
+        'body.dark-mode .apx-due-card.t-purchase,body.dark-mode .apx-due-card.t-payment{border-inline-start-color:#F26B6B;}' +
+        'body.dark-mode .apx-due-ico{background:#292927;color:#FF852F;}' +
+        'body.dark-mode .apx-due-top,body.dark-mode .apx-due-amt{color:#F2F1EC;}' +
+        'body.dark-mode .apx-due-party{color:#E4E3DD;}' +
+        'body.dark-mode .apx-due-meta,body.dark-mode .apx-due-x,body.dark-mode .apx-due-wrap .apx-due-clear{color:#A3A29A;}' +
+        'body.dark-mode .apx-due-bill{background:#292927;color:#A3A29A;}' +
+        'body.dark-mode .apx-due-when.late{color:#F26B6B;}';
+    (document.head || document.documentElement).appendChild(css);
+
+    function boot() {
+        mountAll(); hookFns(); hookCenter(); hookBadge();
+        var okDb = hookDb();
+        refreshBadge();
+        return okDb;
+    }
+    var tries = 0;
+    (function retry() {
+        var ok = false; try { ok = boot(); } catch (e) {}
+        if (!ok && ++tries < 60) setTimeout(retry, 500);
+    })();
+    // فورم‌ها گاهی بعداً ساخته/بازسازی می‌شوند؛ و سررسیدها با گذشتِ روز و همگام‌سازی تازه می‌شوند
+    setInterval(function () { try { boot(); } catch (e) {} }, 60000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) { try { refreshBadge(); } catch (e) {} } });
+    window.addEventListener('focus', function () { try { mountAll(); refreshBadge(); } catch (e) {} });
+    window.__apxDue = { reminders: reminders, hasNew: hasNew, dayNo: dayNo, refreshBadge: refreshBadge, mountAll: mountAll };
 })();

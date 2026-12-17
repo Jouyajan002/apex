@@ -166,7 +166,7 @@ async def enforce(b, mod):
     await sec('sales-list'); await page.wait_for_timeout(600)
     cnt = await page.evaluate("() => document.querySelectorAll('#sales-list .apx-row, #sales-list .transaction-item, #sales-list .bill-row, #sales-list li, #sales-list tr').length")
     txt = await page.evaluate("() => document.getElementById('sales-list').innerText")
-    check(T + 'sales list «ثبت خود» shows only own (1 of 2)', txt.count('بل نمبر') == 1, [cnt, txt[:200]])
+    check(T + 'sales list «ثبت خود» shows only own (1 of 2)', (await page.evaluate("() => [].filter.call(document.querySelectorAll('#sales-list-table tbody > tr'), r => r.querySelector('.sales-card') && r.getClientRects().length).length")) == 1, [cnt, txt[:200]])
     n = await page.evaluate("() => db.getTransactions().length")
     check(T + 'db getters intact after list', n == r['total'], [n, r['total']])
     e = await page.evaluate("""(r) => { var hit = []; var o1 = window.editTransaction.__apexOrig; 
@@ -181,7 +181,7 @@ async def enforce(b, mod):
     a = [await sec('purchase-form'), await sec('reports'), await sec('settings')]
     await sec('sales-list'); await page.wait_for_timeout(600)
     txt = await page.evaluate("() => document.getElementById('sales-list').innerText")
-    check(T + 'owner: no grant limits, all sections, full list', o == [None, False] and a == [True, True, True] and txt.count('بل نمبر') == 2, [o, a, txt.count('بل نمبر')])
+    check(T + 'owner: no grant limits, all sections, full list', o == [None, False] and a == [True, True, True] and (await page.evaluate("() => [].filter.call(document.querySelectorAll('#sales-list-table tbody > tr'), r => r.querySelector('.sales-card') && r.getClientRects().length).length")) == 2, [o, a])
     check(T + 'no page errors', not errs, errs)
     await ctx.close()
 
