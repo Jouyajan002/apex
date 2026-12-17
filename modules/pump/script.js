@@ -14106,6 +14106,19 @@ function __openPrintPreview(rawHtml, opts) {
     return w;
 }
 
+// (APEX 2.1.13) نشانیِ پنجرهٔ چاپ نسبت به ریشهٔ برنامه. در برنامهٔ APEX ماژول در modules/<id>/ است و
+//  Tauri نشانیِ نسبیِ پنجرهٔ تازه را از ریشه می‌خواند (نه از <base>)؛ پس «print-window.html» به ریشه
+//  می‌رفت، آن‌جا نبود و خودِ برنامه در پنجرهٔ چاپ باز می‌شد و چیزی چاپ نمی‌شد. حالا پوشهٔ ماژول هم
+//  در نشانی می‌آید. اگر ماژول در ریشه باشد، همان «print-window.html» قبلی می‌ماند.
+function __hbPrintWinPath() {
+    try {
+        var p = new URL('.', document.baseURI || location.href).pathname || '/';
+        p = p.replace(/^\/+/, '');
+        if (p && !/\/$/.test(p)) p += '/';
+        return p + 'print-window.html';
+    } catch (e) { return 'print-window.html'; }
+}
+
 // =============================================================================
 //  __hbOpenTauriPrintWindow — پنجرهٔ چاپِ جداگانه (فقط نسخهٔ نصبیِ ویندوز / Tauri)
 //  ---------------------------------------------------------------------------
@@ -14168,12 +14181,12 @@ function __hbOpenTauriPrintWindow(docHtml, title, opts) {
         var open = function () {
             try {
                 var w = SYS ? new WVW(LABEL, {
-                    url: 'print-window.html?sys=1&t=' + encodeURIComponent(tok),
+                    url: __hbPrintWinPath() + '?sys=1&t=' + encodeURIComponent(tok),
                     title: 'چاپ' + (title ? (' — ' + title) : ''),
                     width: 1, height: 1, x: 0, y: 0, visible: false, decorations: false,
                     resizable: false, skipTaskbar: true, focus: false
                 }) : new WVW(LABEL, {
-                    url: 'print-window.html?t=' + encodeURIComponent(tok),
+                    url: __hbPrintWinPath() + '?t=' + encodeURIComponent(tok),
                     title: 'چاپ' + (title ? (' — ' + title) : ''),
                     width: 980,
                     height: 720,

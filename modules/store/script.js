@@ -14399,6 +14399,19 @@ function __openPrintPreview(rawHtml, opts) {
     return w;
 }
 
+// (APEX 2.1.13) نشانیِ پنجرهٔ چاپ نسبت به ریشهٔ برنامه. در برنامهٔ APEX ماژول در modules/<id>/ است و
+//  Tauri نشانیِ نسبیِ پنجرهٔ تازه را از ریشه می‌خواند (نه از <base>)؛ پس «print-window.html» به ریشه
+//  می‌رفت، آن‌جا نبود و خودِ برنامه در پنجرهٔ چاپ باز می‌شد و چیزی چاپ نمی‌شد. حالا پوشهٔ ماژول هم
+//  در نشانی می‌آید. اگر ماژول در ریشه باشد، همان «print-window.html» قبلی می‌ماند.
+function __hbPrintWinPath() {
+    try {
+        var p = new URL('.', document.baseURI || location.href).pathname || '/';
+        p = p.replace(/^\/+/, '');
+        if (p && !/\/$/.test(p)) p += '/';
+        return p + 'print-window.html';
+    } catch (e) { return 'print-window.html'; }
+}
+
 // =============================================================================
 //  __hbOpenTauriPrintWindow — پنجرهٔ چاپِ جداگانه (فقط نسخهٔ نصبیِ ویندوز / Tauri)
 //  ---------------------------------------------------------------------------
@@ -14439,7 +14452,9 @@ function __hbOpenTauriPrintWindow(docHtml, title, opts) {
             var _hm = _sh.match(/<head[^>]*>/i);
             _payload = _hm ? _sh.replace(_hm[0], _hm[0] + _mt) : (_mt + _sh);
         }
+        var _gotReady = false;
         T.event.listen(EV_READY, function () {
+            _gotReady = true;
             try { T.event.emit(EV_HTML, _payload); } catch (e) {}
         }).then(function (un) {
             _un = un;
@@ -14453,6 +14468,15 @@ function __hbOpenTauriPrintWindow(docHtml, title, opts) {
         var _sys = !!(opts && opts.system);
         if (_sys && opts && typeof opts.onFallback === 'function') {
             var _unFb = null, _fbDone = false;
+            // (APEX 2.1.13) نگهبان: اگر پنجرهٔ چاپ در ۸ ثانیه «آماده‌ام» نگفت (صفحه‌اش باز نشد)،
+            //  پنجرهٔ واسط بسته و چاپ از همان پیش‌نمایشِ داخلِ برنامه انجام می‌شود تا چاپ هرگز گیر نکند.
+            setTimeout(function () {
+                if (_gotReady || _fbDone) return;
+                _fbDone = true;
+                try { console.warn('[hb-print] پنجرهٔ چاپ آماده نشد؛ چاپ از پیش‌نمایش'); } catch (_) {}
+                try { __hbCloseTauriPrintWindow(); } catch (e) {}
+                try { opts.onFallback(); } catch (e) {}
+            }, 8000);
             T.event.listen('hb-print-fallback-' + tok, function () {
                 if (_fbDone) return; _fbDone = true;
                 try { opts.onFallback(); } catch (e) {}
@@ -14463,7 +14487,7 @@ function __hbOpenTauriPrintWindow(docHtml, title, opts) {
         }
         var _wopts = _sys ? {
             // sys=1 → صفحهٔ واسط روی صفحه‌نمایش کاملاً نامرئی و بی‌اثر روی کلیک می‌شود (فقط چاپ دیده می‌شود)
-            url: 'print-window.html?t=' + encodeURIComponent(tok) + '&sys=1',
+            url: __hbPrintWinPath() + '?t=' + encodeURIComponent(tok) + '&sys=1',
             title: 'چاپ' + (title ? (' — ' + title) : ''),
             width: 1,
             height: 1,
@@ -14475,7 +14499,7 @@ function __hbOpenTauriPrintWindow(docHtml, title, opts) {
             shadow: false,
             focus: true
         } : {
-            url: 'print-window.html?t=' + encodeURIComponent(tok),
+            url: __hbPrintWinPath() + '?t=' + encodeURIComponent(tok),
             title: 'چاپ' + (title ? (' — ' + title) : ''),
             width: 980,
             height: 720,
