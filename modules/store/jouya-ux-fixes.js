@@ -4577,7 +4577,17 @@
         if (!g || !g[0]) return null;
         return Math.round(Date.UTC(g[0], g[1] - 1, g[2]) / 86400000);
     }
-    function todayNo() { var n = new Date(); return Math.round(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) / 86400000); }
+    function todayNo() { var n = afNow(); return Math.round(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) / 86400000); }
+    function dueVal(s) { return en(s || '').replace(/\s+/g, ' ').trim(); }
+    // ساعتِ سررسید به دقیقه (اختیاری؛ «3:05:00 PM» یا «15:05»)
+    function dueMin(s) {
+        var m = en(s || '').match(/\d{4}[\/\-.]\d{1,2}[\/\-.]\d{1,2}\s+(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])?/);
+        if (!m) return null;
+        var h = +m[1], mi = +m[2], ap = (m[3] || '').toUpperCase();
+        if (ap === 'PM' && h < 12) h += 12; if (ap === 'AM' && h === 12) h = 0;
+        return (h > 23 || mi > 59) ? null : h * 60 + mi;
+    }
+    function afNow() { try { return (typeof _getAfghNow === 'function') ? _getAfghNow() : new Date(); } catch (e) { return new Date(); } }
     function dateOnly(s) { var m = en(s || '').match(/\d{4}[\/\-.]\d{1,2}[\/\-.]\d{1,2}/); return m ? m[0] : String(s || '').trim(); }
 
     // ── فیلد در فورم ──
@@ -4597,19 +4607,13 @@
         wrap.className = 'bill-field bill-field-icononly apx-due-wrap';
         wrap.id = fieldId(f) + '-wrap';
         wrap.innerHTML = '<i class="fas fa-hourglass-half bill-field-icon bill-field-icon-btn" role="button" tabindex="0" title="انتخاب تاریخ"></i>' +
-            '<input type="text" id="' + fieldId(f) + '" class="apx-due-input" data-no-default="1" inputmode="numeric" placeholder="' + esc(f.label) + '" autocomplete="off">' +
+            '<input type="text" id="' + fieldId(f) + '" class="apx-due-input" data-no-default="1" placeholder="' + esc(f.label) + '" autocomplete="off">' +
             '<button type="button" class="apx-due-clear" title="پاک کردن" aria-label="پاک کردن"><i class="fas fa-times"></i></button>';
         before.parentNode.insertBefore(wrap, before);
         var inp = wrap.querySelector('input');
         wrap.querySelector('.bill-field-icon').addEventListener('click', function () {
-            var fn = (typeof openDateOnlyCalendarPicker === 'function') ? openDateOnlyCalendarPicker : (typeof openDualCalendarPicker === 'function' ? openDualCalendarPicker : null);
-            if (fn) fn(fieldId(f), this);
-            try {   // عنوانِ تقویم: «تاریخ سررسید» / «آخرین مهلت پرداخت» به‌جای «تاریخ انقضا»
-                var ov = document.getElementById('_date_only_cal_overlay');
-                if (ov) [].forEach.call(ov.querySelectorAll('span'), function (sp) {
-                    if (sp.children.length <= 1 && /تاریخ انقضا/.test(sp.textContent)) sp.lastChild.textContent = ' انتخاب ' + (f.key === 'payment' ? 'آخرین مهلت پرداخت' : 'تاریخ سررسید');
-                });
-            } catch (e) {}
+            // (2.1.12) همان تقویمِ «تاریخ و ساعت» که دیگر فیلدهای تاریخ دارند
+            if (typeof openDualCalendarPicker === 'function') openDualCalendarPicker(fieldId(f), this);
         });
         wrap.querySelector('.apx-due-clear').addEventListener('click', function () { inp.value = ''; inp.dataset.touched = '1'; syncClear(wrap, inp); });
         var mark = function () { inp.dataset.touched = '1'; syncClear(wrap, inp); };
@@ -4619,7 +4623,7 @@
     function syncClear(wrap, inp) { wrap.classList.toggle('has-val', !!String(inp.value || '').trim()); }
     function setField(f, v) {
         var inp = document.getElementById(fieldId(f)); if (!inp) return;
-        inp.value = v ? dateOnly(v) : ''; delete inp.dataset.touched;
+        inp.value = v ? dueVal(v) : ''; delete inp.dataset.touched;
         syncClear(inp.parentNode, inp);
     }
     function mountAll() { FORMS.forEach(mountField); }
@@ -4645,7 +4649,7 @@
                     if (inp) {
                         busy[f.key] = true;
                         setTimeout(function () { busy[f.key] = false; }, 0);
-                        var v = dateOnly(en(inp.value || '')).trim();
+                        var v = dueVal(inp.value);
                         if (v) tx.dueDate = v;
                         else if (inp.dataset.touched === '1') tx.dueDate = '';
                     }
@@ -4705,6 +4709,10 @@
             var f = byType(tx.type); if (!f) return;
             if (tx.deleted || tx.isDeleted || tx.status === 'لغو شده') return;
             var dn = dayNo(tx.dueDate); if (dn == null || dn > today) return;
+            if (dn === today) {   // روزِ سررسید: اگر ساعت داده شده، از همان ساعت به بعد
+                var dm = dueMin(tx.dueDate), nw = afNow();
+                if (dm != null && nw.getHours() * 60 + nw.getMinutes() < dm) return;
+            }
             var rem = null;
             if (f.key === 'sales' || f.key === 'purchase') {
                 try { rem = (typeof calculateTxRemaining === 'function') ? calculateTxRemaining(tx) : null; } catch (e) { rem = null; }
@@ -4760,7 +4768,7 @@
                 '<div class="apx-due-main">' +
                     '<div class="apx-due-top"><b>' + esc(r.f.title) + '</b>' + (bill ? '<span class="apx-due-bill">' + esc(bill) + '</span>' : '') + (isNew ? '<span class="apx-due-new">جدید</span>' : '') + '</div>' +
                     (party(tx) ? '<div class="apx-due-party">' + esc(party(tx)) + '</div>' : '') +
-                    '<div class="apx-due-meta"><span class="apx-due-when' + (r.late > 0 ? ' late' : '') + '"><i class="far fa-clock"></i> ' + esc(when) + ' — ' + esc(dateOnly(tx.dueDate)) + '</span>' +
+                    '<div class="apx-due-meta"><span class="apx-due-when' + (r.late > 0 ? ' late' : '') + '"><i class="far fa-clock"></i> ' + esc(when) + ' — ' + esc(dueVal(tx.dueDate)) + '</span>' +
                     '<span class="apx-due-amt">' + esc(amt) + ' ' + esc(curName(tx.currency)) + '</span></div>' +
                 '</div>' +
                 '<button type="button" class="apx-due-x" data-key="' + esc(r.key) + '" title="بستنِ این یادآوری"><i class="fas fa-times"></i></button>' +
@@ -4860,5 +4868,226 @@
     setInterval(function () { try { boot(); } catch (e) {} }, 60000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) { try { refreshBadge(); } catch (e) {} } });
     window.addEventListener('focus', function () { try { mountAll(); refreshBadge(); } catch (e) {} });
-    window.__apxDue = { reminders: reminders, hasNew: hasNew, dayNo: dayNo, refreshBadge: refreshBadge, mountAll: mountAll };
+    window.__apxDue = { dueMin: dueMin, reminders: reminders, hasNew: hasNew, dayNo: dayNo, refreshBadge: refreshBadge, mountAll: mountAll };
+})();
+
+// ════════════════════════════════════════════════════════════════════════════════
+//  (APEX 2.1.12) تقویمِ «تاریخ و ساعت»: انتخابِ دستیِ ساعت و دقیقه + رنگِ هماهنگ با حالتِ روشن/تاریک
+//  • تقویمِ اصلی (openDualCalendarPicker) که همهٔ فیلدهای تاریخ از آن استفاده می‌کنند، حالا
+//    به‌جای نمایشِ فقط «ساعت ثبت»، ساعت/دقیقه/AM-PM را قابلِ تایپ و انتخاب می‌کند.
+//    تا کاربر ساعت را عوض نکرده، رفتار مثل قبل است (ساعتِ همان لحظه ثبت می‌شود).
+//  • «تأیید ساعت» فقط ساعتِ فیلد را عوض می‌کند و تاریخِ موجود را نگه می‌دارد.
+//  • رنگ‌ها: حالت روشن سرمه‌ایِ سرِ صفحه؛ حالت تاریک همان پالتِ تاریکِ برنامه.
+//  • سرِ داشبورد: تاریخ و ساعت کنارِ آیکن‌های اعلان (نه وسط).
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    'use strict';
+    if (window.__apx2112dtp) return; window.__apx2112dtp = true;
+
+    var ST = null;   // وضعیتِ ساعتِ تقویمِ باز
+    function pad(n) { return String(n).padStart(2, '0'); }
+    function en(s) { try { return (typeof toEnglishDigits === 'function') ? toEnglishDigits(String(s)) : String(s); } catch (e) { return String(s); } }
+    function now() { try { return (typeof _getAfghNow === 'function') ? _getAfghNow() : new Date(); } catch (e) { return new Date(); } }
+    function fromDate(d) { var h = d.getHours(); return { h: (h % 12) || 12, m: d.getMinutes(), s: d.getSeconds(), ap: h >= 12 ? 'PM' : 'AM' }; }
+    function timeStr(t, withSec) { return t.h + ':' + pad(t.m) + ':' + pad(withSec ? t.s : 0) + ' ' + t.ap; }
+    function curTime() { return ST && ST.touched ? timeStr(ST.t, false) : timeStr(fromDate(now()), true); }
+
+    function readUI() {
+        if (!ST || !ST.box) return;
+        var h = parseInt(en(ST.box.querySelector('.apx-dt-h').value), 10);
+        var m = parseInt(en(ST.box.querySelector('.apx-dt-m').value), 10);
+        if (isNaN(h)) h = ST.t.h; if (isNaN(m)) m = ST.t.m;
+        h = Math.min(12, Math.max(1, h)); m = Math.min(59, Math.max(0, m));
+        ST.t.h = h; ST.t.m = m;
+    }
+    function paintUI() {
+        if (!ST || !ST.box) return;
+        var hi = ST.box.querySelector('.apx-dt-h'), mi = ST.box.querySelector('.apx-dt-m');
+        if (document.activeElement !== hi) hi.value = ST.t.h;
+        if (document.activeElement !== mi) mi.value = pad(ST.t.m);
+        [].forEach.call(ST.box.querySelectorAll('.apx-dt-ap'), function (b) { b.classList.toggle('on', b.getAttribute('data-ap') === ST.t.ap); });
+        ST.box.querySelector('.apx-dt-live').style.display = ST.touched ? 'none' : '';
+    }
+    function touch() { if (!ST) return; readUI(); ST.touched = true; paintUI(); }
+
+    function enhance(targetId) {
+        var ov = document.getElementById('_dual_cal_overlay');
+        if (!ov || ov.__apx) return;
+        ov.__apx = true;
+        var box = ov.firstElementChild; if (!box) return;
+        box.classList.add('apx-dcal');
+        var kids = box.children;
+        if (kids[0]) kids[0].classList.add('apx-dcal-hdr');
+        var tabs = kids[2];
+        if (tabs) {
+            tabs.classList.add('apx-dcal-tabs');
+            var tb = tabs.querySelectorAll('button');
+            var mark = function (i) { [].forEach.call(tb, function (b, j) { b.classList.toggle('on', j === i); }); };
+            [].forEach.call(tb, function (b, i) { b.addEventListener('click', function () { mark(i); }); });
+            mark(0);
+        }
+        ST = { id: targetId, touched: false, t: fromDate(now()), box: box };
+        var bar = kids[1];
+        if (bar) {
+            bar.className = 'apx-dt-bar';
+            bar.removeAttribute('style');
+            bar.innerHTML =
+                '<i class="fas fa-clock apx-dt-ic"></i><span class="apx-dt-lbl">ساعت:</span>' +
+                '<input class="apx-dt-h" type="number" inputmode="numeric" min="1" max="12" step="1" aria-label="ساعت">' +
+                '<span class="apx-dt-colon">:</span>' +
+                '<input class="apx-dt-m" type="number" inputmode="numeric" min="0" max="59" step="1" aria-label="دقیقه">' +
+                '<span class="apx-dt-aps"><button type="button" class="apx-dt-ap" data-ap="AM">AM</button><button type="button" class="apx-dt-ap" data-ap="PM">PM</button></span>' +
+                '<span class="apx-dt-live" title="تا ساعت را عوض نکنید، ساعتِ همین لحظه ثبت می‌شود">اکنون</span>' +
+                '<span class="apx-dt-acts"><button type="button" class="apx-dt-now" title="ساعتِ همین لحظه"><i class="fas fa-redo-alt"></i></button>' +
+                '<button type="button" class="apx-dt-ok" title="فقط ساعتِ فیلد را عوض کن و تاریخ را نگه دار"><i class="fas fa-check"></i> تأیید ساعت</button></span>';
+            var hi = bar.querySelector('.apx-dt-h'), mi = bar.querySelector('.apx-dt-m');
+            [hi, mi].forEach(function (el) {
+                el.addEventListener('input', touch);
+                el.addEventListener('change', function () { touch(); paintUI(); });
+                el.addEventListener('focus', function () { try { el.select(); } catch (e) {} });
+                el.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); bar.querySelector('.apx-dt-ok').click(); } });
+            });
+            [].forEach.call(bar.querySelectorAll('.apx-dt-ap'), function (b) {
+                b.addEventListener('click', function () { readUI(); ST.t.ap = b.getAttribute('data-ap'); ST.touched = true; paintUI(); });
+            });
+            bar.querySelector('.apx-dt-now').addEventListener('click', function () { ST.touched = false; ST.t = fromDate(now()); paintUI(); });
+            bar.querySelector('.apx-dt-ok').addEventListener('click', function () {
+                readUI();
+                var inp = document.getElementById(ST.id); if (!inp) return;
+                var dm = en(inp.value || '').match(/\d{4}\/\d{1,2}\/\d{1,2}/);
+                var d = dm ? dm[0] : ((typeof PersianDate === 'function') ? new PersianDate(now()).format('YYYY/MM/DD') : '');
+                inp.value = d + ' ' + curTime();
+                inp.dispatchEvent(new Event('change', { bubbles: true }));
+                ov.remove();
+            });
+            paintUI();
+            var tick = setInterval(function () {
+                if (!document.body.contains(ov)) { clearInterval(tick); if (ST && ST.box === box) ST = null; return; }
+                if (!ST.touched) { ST.t = fromDate(now()); paintUI(); }
+            }, 1000);
+        }
+    }
+
+    // نوارِ ساعت تقویم را کمی بلندتر کرده؛ اگر پایینِ صفحه جا نیست، بالای فیلد باز شود
+    function place(anchor) {
+        var ov = document.getElementById('_dual_cal_overlay'); if (!ov || !anchor) return;
+        var box = ov.firstElementChild; if (!box) return;
+        var H = box.scrollHeight, r = box.getBoundingClientRect(), a = anchor.getBoundingClientRect(), vh = window.innerHeight;
+        if (r.top + H <= vh - 8) return;
+        var up = a.top - H - 4;
+        if (up >= 4) { box.style.top = up + 'px'; box.style.maxHeight = (vh - up - 8) + 'px'; }
+        else if (vh - a.bottom < a.top) { box.style.top = '4px'; box.style.maxHeight = Math.max(200, a.top - 8) + 'px'; }
+    }
+    function hook() {
+        var o = window.openDualCalendarPicker;
+        if (typeof o === 'function' && !o.__apx2112) {
+            var w = function (id) {
+                var had = !!document.getElementById('_dual_cal_overlay');
+                var r = o.apply(this, arguments);
+                if (!had) { try { enhance(id); place(arguments[1] || document.getElementById(id)); } catch (e) {} }
+                return r;
+            };
+            w.__apx2112 = true;
+            window.openDualCalendarPicker = w;
+        }
+        var s = window.selectDualCalDate;
+        if (typeof s === 'function' && !s.__apx2112) {
+            var w2 = function (btn, mode, id) {
+                // تا ساعت دستی عوض نشده: دقیقاً رفتارِ قبلی
+                if (!ST || !ST.touched || ST.id !== id) return s.apply(this, arguments);
+                readUI();
+                var inp = document.getElementById(id); if (!inp) return;
+                var y, m, d;
+                if (mode === 'shamsi') { y = btn.getAttribute('data-sh-y'); m = btn.getAttribute('data-sh-m'); d = btn.getAttribute('data-sh-d'); }
+                else {
+                    y = btn.getAttribute('data-mi-y'); m = btn.getAttribute('data-mi-m'); d = btn.getAttribute('data-mi-d');
+                    if (typeof gregorianToJalali === 'function') { var j = gregorianToJalali(parseInt(y, 10), parseInt(m, 10), parseInt(d, 10)); y = j[0]; m = j[1]; d = j[2]; }
+                }
+                inp.value = y + '/' + pad(m) + '/' + pad(d) + ' ' + curTime();
+                inp.dispatchEvent(new Event('change', { bubbles: true }));
+                var ov = document.getElementById('_dual_cal_overlay'); if (ov) ov.remove();
+            };
+            w2.__apx2112 = true;
+            window.selectDualCalDate = w2;
+        }
+        return typeof o === 'function';
+    }
+
+    var N = '#1E3A5F', I = ':not(#_x)';
+    var B = 'body.dark-mode ';
+    var css = document.createElement('style'); css.id = 'apex-2112-dtp-css';
+    css.textContent = [
+        // ── روشن ──
+        '.apx-dcal' + I + '{border-color:#E2E8F0 !important;border-radius:14px !important;box-shadow:0 10px 30px rgba(15,23,42,.18) !important;}',
+        '.apx-dcal .apx-dcal-hdr' + I + '{background:' + N + ' !important;}',
+        '.apx-dcal .apx-dcal-hdr button' + I + '{background:rgba(255,255,255,.16) !important;}',
+        '.apx-dcal .apx-dcal-tabs' + I + '{border-bottom:1px solid #E2E8F0 !important;}',
+        '.apx-dcal .apx-dcal-tabs button' + I + '{background:#fff !important;color:#64748B !important;font-weight:600 !important;border-bottom:2px solid transparent !important;}',
+        '.apx-dcal .apx-dcal-tabs button.on' + I + '{background:#EEF2F7 !important;color:' + N + ' !important;font-weight:800 !important;border-bottom-color:' + N + ' !important;}',
+        '.apx-dcal select' + I + '{background:#fff !important;color:#1E293B !important;border:1px solid #CBD5E1 !important;}',
+        '.apx-dcal [data-sh-d]' + I + ',.apx-dcal [data-mi-d]' + I + '{background:#F8FAFC !important;border-color:#E2E8F0 !important;color:#1E293B !important;}',
+        '.apx-dcal [data-sh-d]:hover' + I + ',.apx-dcal [data-mi-d]:hover' + I + '{background:#E8EEF6 !important;border-color:' + N + ' !important;color:' + N + ' !important;}',
+        '.apx-dcal ._dcal_today' + I + ',.apx-dcal ._dcal_today:hover' + I + '{background:' + N + ' !important;border-color:' + N + ' !important;color:#fff !important;}',
+        '.apx-dt-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 12px;background:#F1F5F9;border-bottom:1px solid #E2E8F0;font-size:.8rem;color:#475569;}',
+        '.apx-dt-ic{color:' + N + ';}',
+        '.apx-dt-bar input{width:46px;height:30px;padding:0 4px;text-align:center;border:1px solid #CBD5E1;border-radius:8px;background:#fff;color:#1E293B;font:inherit;font-weight:700;direction:ltr;-moz-appearance:textfield;}',
+        '.apx-dt-bar input::-webkit-outer-spin-button,.apx-dt-bar input::-webkit-inner-spin-button{opacity:1;}',
+        '.apx-dt-bar input:focus{outline:none;border-color:' + N + ';box-shadow:0 0 0 2px rgba(30,58,95,.15);}',
+        '.apx-dt-colon{font-weight:800;color:#1E293B;}',
+        '.apx-dt-aps{display:inline-flex;border:1px solid #CBD5E1;border-radius:8px;overflow:hidden;direction:ltr;}',
+        '.apx-dt-ap{border:0;background:#fff;color:#64748B;padding:0 8px;height:28px;font:inherit;font-size:.74rem;font-weight:700;cursor:pointer;}',
+        '.apx-dt-ap.on{background:' + N + ';color:#fff;}',
+        '.apx-dt-live{font-size:.7rem;color:#16A34A;background:#DCFCE7;border-radius:999px;padding:1px 7px;}',
+        '.apx-dt-acts{display:inline-flex;gap:6px;margin-inline-start:auto;}',
+        '.apx-dt-now,.apx-dt-ok{border:1px solid #CBD5E1;background:#fff;color:' + N + ';border-radius:8px;height:28px;padding:0 8px;font:inherit;font-size:.74rem;font-weight:700;cursor:pointer;white-space:nowrap;}',
+        '.apx-dt-ok{background:' + N + ';border-color:' + N + ';color:#fff;}',
+        // ── تاریک ──
+        B + '.apx-dcal' + I + '{background:#1F201D !important;border-color:#34352F !important;box-shadow:0 10px 30px rgba(0,0,0,.55) !important;}',
+        B + '.apx-dcal .apx-dcal-hdr' + I + '{background:#292927 !important;color:#F2F1EC !important;border-bottom:1px solid #34352F !important;}',
+        B + '.apx-dcal .apx-dcal-hdr i' + I + '{color:#FF852F !important;}',
+        B + '.apx-dcal .apx-dcal-hdr button' + I + '{background:#34352F !important;color:#F2F1EC !important;}',
+        B + '.apx-dcal .apx-dcal-hdr button i' + I + '{color:#F2F1EC !important;}',
+        B + '.apx-dcal .apx-dcal-tabs' + I + '{border-bottom-color:#34352F !important;}',
+        B + '.apx-dcal .apx-dcal-tabs button' + I + '{background:#1F201D !important;color:#A3A29A !important;}',
+        B + '.apx-dcal .apx-dcal-tabs button.on' + I + '{background:#292927 !important;color:#FF852F !important;border-bottom-color:#FF852F !important;}',
+        B + '.apx-dcal label' + I + '{color:#A3A29A !important;}',
+        B + '.apx-dcal select' + I + '{background:#11120F !important;color:#F2F1EC !important;border-color:#34352F !important;}',
+        B + '.apx-dcal [data-sh-d]' + I + ',' + B + '.apx-dcal [data-mi-d]' + I + '{background:#292927 !important;border-color:#34352F !important;color:#F2F1EC !important;}',
+        B + '.apx-dcal [data-sh-d]:hover' + I + ',' + B + '.apx-dcal [data-mi-d]:hover' + I + '{background:#34352F !important;border-color:#FF852F !important;color:#FF852F !important;}',
+        B + '.apx-dcal ._dcal_today' + I + ',' + B + '.apx-dcal ._dcal_today:hover' + I + '{background:#FF852F !important;border-color:#FF852F !important;color:#11120F !important;}',
+        B + '.apx-dt-bar{background:#292927;border-bottom-color:#34352F;color:#A3A29A;}',
+        B + '.apx-dt-ic{color:#FF852F;}',
+        B + '.apx-dt-bar input{background:#11120F;border-color:#34352F;color:#F2F1EC;color-scheme:dark;}',
+        B + '.apx-dt-bar input:focus{border-color:#FF852F;box-shadow:0 0 0 2px rgba(255,133,47,.2);}',
+        B + '.apx-dt-colon{color:#F2F1EC;}',
+        B + '.apx-dt-aps{border-color:#34352F;}',
+        B + '.apx-dt-ap{background:#11120F;color:#A3A29A;}',
+        B + '.apx-dt-ap.on{background:#FF852F;color:#11120F;}',
+        B + '.apx-dt-live{background:#192C24;color:#4CC38A;}',
+        B + '.apx-dt-now{background:#11120F;border-color:#34352F;color:#F2F1EC;}',
+        B + '.apx-dt-ok{background:#FF852F;border-color:#FF852F;color:#11120F;}',
+        // تقویمِ «تاریخ انقضا» در حالت تاریک (در حالت روشن کهربایی می‌ماند)
+        B + '#_date_only_cal_overlay > div' + I + '{background:#1F201D !important;border-color:#34352F !important;}',
+        B + '#_date_only_cal_overlay > div > div:first-child' + I + '{background:#292927 !important;color:#F2F1EC !important;}',
+        B + '#_date_only_cal_overlay > div > div:first-child i' + I + '{color:#FF852F !important;}',
+        B + '#_date_only_cal_overlay > div > div:first-child button' + I + '{background:#34352F !important;}',
+        B + '#_date_only_cal_overlay > div > div:first-child button i' + I + '{color:#F2F1EC !important;}',
+        B + '#_date_only_cal_overlay > div > div:nth-child(2)' + I + '{border-bottom-color:#34352F !important;}',
+        B + '#_date_only_cal_overlay > div > div:nth-child(2) button' + I + '{background:#1F201D !important;color:#A3A29A !important;}',
+        B + '#_date_only_cal_overlay label' + I + '{color:#A3A29A !important;}',
+        B + '#_date_only_cal_overlay select' + I + '{background:#11120F !important;color:#F2F1EC !important;border-color:#34352F !important;}',
+        B + '#_date_only_cal_overlay button[onclick*="select"]' + I + '{background:#292927 !important;border-color:#34352F !important;color:#F2F1EC !important;}',
+        B + '#_date_only_cal_overlay button[onclick*="select"]:hover' + I + '{border-color:#FF852F !important;color:#FF852F !important;}',
+        // ── سرِ داشبورد: تاریخ/ساعت کنارِ آیکن‌های اعلان ──
+        '#dash-topbar .dash-topbar-datetime' + I + '{text-align:end !important;padding-inline-end:10px !important;padding-inline-start:8px !important;}',
+        // موبایل: جا کم است؛ به‌جای بریدنِ ساعت، متن در دو سطرِ کوچک کنارِ آیکن‌ها می‌شکند
+        '@media (max-width:640px){#dash-topbar .dash-topbar-datetime' + I + '{white-space:normal !important;overflow:hidden !important;text-overflow:clip !important;display:-webkit-box !important;-webkit-box-orient:vertical !important;-webkit-line-clamp:2 !important;line-height:1.3 !important;font-size:10.5px !important;padding-inline-end:6px !important;max-height:2.7em !important;}}',
+        '@media (max-width:360px){#dash-topbar .dash-topbar-datetime' + I + '{-webkit-line-clamp:3 !important;font-size:9.5px !important;line-height:1.2 !important;max-height:3.6em !important;}}'
+    ].join('\n');
+    (document.head || document.documentElement).appendChild(css);
+
+    var tries = 0;
+    (function retry() { var ok = false; try { ok = hook(); } catch (e) {} if (!ok && ++tries < 60) setTimeout(retry, 500); })();
+    setInterval(function () { try { hook(); } catch (e) {} }, 60000);
+    window.__apxDtp = { state: function () { return ST; } };
 })();
