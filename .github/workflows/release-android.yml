@@ -99,6 +99,7 @@ jobs:
           npm install --no-audit --no-fund \
             @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/browser@6 @capacitor/app@6 \
             @capacitor/share@6 @capacitor/filesystem@6 @capacitor-community/file-opener@6 \
+            @aparajita/capacitor-biometric-auth@8 \
             javascript-obfuscator@4
 
       - name: پیکربندیِ Capacitor
@@ -216,6 +217,7 @@ jobs:
           grep -q "capacitor-filesystem" "$SETTINGS" || MISSING="$MISSING @capacitor/filesystem"
           grep -q "capacitor-app" "$SETTINGS"        || MISSING="$MISSING @capacitor/app"
           grep -q "file-opener" "$SETTINGS"          || MISSING="$MISSING @capacitor-community/file-opener"
+          grep -q "biometric-auth" "$SETTINGS"       || MISSING="$MISSING @aparajita/capacitor-biometric-auth"
           if [ -n "$MISSING" ]; then echo "::error::افزونه‌های ثبت‌نشده:$MISSING"; exit 1; fi
           echo "✓ افزونه‌ها درست ثبت شده‌اند."
 

@@ -4634,7 +4634,7 @@
     }
 
     // ── لایهٔ ۱: دکمه‌های ثبت/ذخیره/حذف ──
-    var FREE_ZONE = '#apx-ro-dlg, #auth-screen-overlay, #apex-root, .apx-ov, #apex-license-lock, #apex-lic-lock, #apx-guest-bar, #jouya-pp-overlay, .jouya-pp-bar, #app-lock-screen, .app-lock-screen, #apx-lock';
+    var FREE_ZONE = '#apx-ro-dlg, #auth-screen-overlay, #apex-root, .apx-ov, #apex-license-lock, #apex-lic-lock, #apx-guest-bar, #jouya-pp-overlay, .jouya-pp-bar, #app-lock-screen, .app-lock-screen, #apx-lock, #app-lock-overlay, #apx-lk-dlg';
     var WRITE_CALL = /\b(save|submit|delete|remove|confirm|import|restore|apply(?!Filter)|record|register|transfer)[A-Za-z]*\s*\(/i;
     var WRITE_TXT = /^\s*(ثبت|ذخیره|حذف|تأیید|تایید|ثبت و چاپ|ذخیره و چاپ)/;
     var SAFE_TXT = /(دانلود|چاپ|گزارش|PDF|Excel|JSON|بستن|لغو|انصراف|جستجو|فیلتر|نمایش|بازگشت|خروج|ورود|print|export|download|search|filter|cancel|close|preview)/i;
@@ -5072,4 +5072,282 @@ setTimeout(function () {
 
     var st = document.createElement('style'); st.id = 'apex-2115-finrep-css'; st.textContent = c.join('\n');
     (document.head || document.documentElement).appendChild(st);
+})();
+
+// ════════════════════════════════════════════════════════════════════════════════
+//  (APEX 2.1.16) قفلِ برنامه: بازیابیِ رمز با ایمیلِ خودِ کاربر + بازکردن توسطِ تیمِ APEX + اثرِ انگشت
+//  • «فراموشیِ رمز؟ بازیابی با ایمیل»: یک کدِ ۶ رقمی به ایمیلِ حساب فرستاده می‌شود؛ با کدِ درست،
+//    کاربر رمزِ تازهٔ قفل را همین‌جا می‌سازد و وارد می‌شود. (فقط قفلِ همین دستگاه؛ هیچ داده‌ای پاک نمی‌شود)
+//  • تیمِ APEX از سرور «اجازهٔ بازکردن» می‌دهد (admin_lock_reset)؛ صفحهٔ قفلِ دستگاهِ مالک با اینترنت
+//    آن را یک‌بار مصرف می‌کند و همان فرمِ «رمزِ تازه» را نشان می‌دهد.
+//  • اثرِ انگشت: ویندوز/وب با Windows Hello یا قفلِ دستگاه (WebAuthn)، اندروید با حسگرِ گوشی
+//    (افزونهٔ BiometricAuthNative در APKِ تازه). از «تنظیمات ← امنیت» روشن می‌شود و فقط روی همین دستگاه است.
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    'use strict';
+    if (window.__apx2116lock) return; window.__apx2116lock = true;
+
+    var BIO_KEY = 'apx_bio_v1';
+    function $(id) { return document.getElementById(id); }
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function cfg() { return window.APEX_CONFIG || {}; }
+    function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+    function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+    function lsDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
+    function lockVisible() { var o = $('app-lock-overlay'); return !!(o && o.style.display && o.style.display !== 'none'); }
+    function hash(p) { return (typeof _hashLockPass === 'function') ? _hashLockPass(p) : null; }
+    function acctEmail() {
+        try { var B = window.APEX_BRIDGE, S = B && B.session && B.session(); if (S && S.email) return String(S.email); } catch (e) {}
+        try { var J = window.JouyaSync && window.JouyaSync.session && window.JouyaSync.session(); if (J && J.email) return String(J.email); } catch (e) {}
+        try { var u = JSON.parse(lsGet('jouya_user_account') || 'null'); if (u && u.email) return String(u.email); } catch (e) {}
+        return '';
+    }
+    function isStaff(e) { return /@apex-staff\.example\.com$/i.test(e || ''); }
+    function maskEmail(e) { var m = String(e).split('@'); if (m.length !== 2) return e; var n = m[0]; return (n.length <= 2 ? n[0] + '*' : n.slice(0, 2) + '***' + n.slice(-1)) + '@' + m[1]; }
+    function api(path, body) {
+        var C = cfg(), url = C.supabaseUrl, key = C.supabaseAnonKey;
+        if (!url || !key) return Promise.reject(new Error('no_server'));
+        return fetch(url + path, { method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
+            .then(function (r) { return r.text().then(function (t) { var j = null; try { j = t ? JSON.parse(t) : null; } catch (e) {} return { ok: r.ok, status: r.status, json: j }; }); });
+    }
+    function unlockDone(msg) {
+        try { if (typeof _lockUnlockSuccess === 'function') _lockUnlockSuccess(false); else { var o = $('app-lock-overlay'); if (o) o.style.display = 'none'; window.__appUnlocked = true; } } catch (e) {}
+        if (msg) setTimeout(function () { try { if (typeof ssbShowMsg === 'function') ssbShowMsg(msg); } catch (e) {} }, 250);
+    }
+
+    // ── پنجرهٔ کوچکِ روی صفحهٔ قفل ──
+    function dlg(html) {
+        close();
+        var d = document.createElement('div'); d.id = 'apx-lk-dlg'; d.setAttribute('dir', 'rtl'); d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true');
+        d.innerHTML = '<div class="apx-lk-card">' + html + '<div class="apx-lk-msg" aria-live="polite"></div></div>';
+        d.addEventListener('click', function (e) { if (e.target === d) close(); });
+        document.body.appendChild(d);
+        var f = d.querySelector('input'); if (f) setTimeout(function () { try { f.focus(); } catch (e) {} }, 50);
+        return d;
+    }
+    function close() { var d = $('apx-lk-dlg'); if (d) d.remove(); }
+    function msg(t, bad) { var m = document.querySelector('#apx-lk-dlg .apx-lk-msg'); if (m) { m.textContent = t || ''; m.classList.toggle('bad', !!bad); } }
+
+    // ── رمزِ تازهٔ قفل (پس از تأییدِ ایمیل یا اجازهٔ تیم) ──
+    function newPassForm(reason) {
+        var d = dlg('<div class="apx-lk-ico ok"><i class="fas fa-shield-check fa-shield-alt"></i></div><h3>رمزِ تازهٔ قفل</h3>' +
+            '<p>' + esc(reason) + ' یک رمزِ تازه برای قفلِ همین دستگاه بسازید.</p>' +
+            '<input type="password" id="apx-lk-n1" placeholder="رمزِ تازه (حداقل ۳ نویسه)" autocomplete="new-password">' +
+            '<input type="password" id="apx-lk-n2" placeholder="تکرارِ رمزِ تازه" autocomplete="new-password">' +
+            '<button type="button" class="pri" id="apx-lk-save"><i class="fas fa-check"></i> ثبتِ رمز و ورود</button>');
+        var save = function () {
+            var a = $('apx-lk-n1').value || '', b = $('apx-lk-n2').value || '';
+            if (a.length < 3) { msg('رمز باید حداقل ۳ نویسه باشد.', true); return; }
+            if (a !== b) { msg('تکرارِ رمز با رمز یکی نیست.', true); return; }
+            var h = hash(a); if (!h) { msg('خطا در ساختِ رمز.', true); return; }
+            lsSet('dbLockHash', h); lsSet('dbLockEnabled', '1');
+            close(); unlockDone('رمزِ تازهٔ قفل ثبت شد ✓');
+        };
+        $('apx-lk-save').onclick = save;
+        $('apx-lk-n2').addEventListener('keydown', function (e) { if (e.key === 'Enter') save(); });
+        return d;
+    }
+
+    // ── بازیابی با ایمیل ──
+    var lastSend = 0;
+    function emailRecovery() {
+        var em = acctEmail();
+        if (!em) {
+            dlg('<div class="apx-lk-ico"><i class="fas fa-envelope"></i></div><h3>بازیابی با ایمیل</h3><p>این دستگاه به حسابِ ابری وصل نیست، پس ایمیلی برای فرستادنِ کد نداریم. از کدهای بازیابی استفاده کنید یا با تیم APEX تماس بگیرید.</p><button type="button" data-x>بستن</button>');
+            document.querySelector('#apx-lk-dlg [data-x]').onclick = close; return;
+        }
+        if (isStaff(em)) {
+            dlg('<div class="apx-lk-ico"><i class="fas fa-user-tie"></i></div><h3>بازیابی با ایمیل</h3><p>این دستگاه با حسابِ کارمند وارد شده است. برای بازکردنِ قفل از مالکِ کسب‌وکار یا تیم APEX کمک بگیرید.</p><button type="button" data-x>بستن</button>');
+            document.querySelector('#apx-lk-dlg [data-x]').onclick = close; return;
+        }
+        dlg('<div class="apx-lk-ico"><i class="fas fa-envelope-open-text"></i></div><h3>بازیابیِ رمز با ایمیل</h3>' +
+            '<p>یک کدِ یک‌بارمصرف به ایمیلِ حسابِ شما <b dir="ltr">' + esc(maskEmail(em)) + '</b> فرستاده می‌شود.</p>' +
+            '<button type="button" class="pri" id="apx-lk-send"><i class="fas fa-paper-plane"></i> فرستادنِ کد به ایمیل</button>' +
+            '<div id="apx-lk-step2" hidden><input type="text" id="apx-lk-code" inputmode="numeric" maxlength="10" placeholder="کدِ ایمیل‌شده" dir="ltr" autocomplete="one-time-code">' +
+            '<button type="button" class="pri" id="apx-lk-verify"><i class="fas fa-check"></i> تأییدِ کد</button></div>' +
+            '<button type="button" data-x>بستن</button>');
+        document.querySelector('#apx-lk-dlg [data-x]').onclick = close;
+        var send = $('apx-lk-send');
+        send.onclick = function () {
+            if (Date.now() - lastSend < 60000) { msg('یک دقیقه صبر کنید و دوباره بفرستید.', true); return; }
+            if (navigator.onLine === false) { msg('برای فرستادنِ کد به اینترنت نیاز است.', true); return; }
+            send.disabled = true; msg('در حالِ فرستادن…');
+            api('/auth/v1/otp', { email: em, create_user: false }).then(function (r) {
+                send.disabled = false;
+                if (r.ok) {
+                    lastSend = Date.now(); $('apx-lk-step2').hidden = false; send.innerHTML = '<i class="fas fa-redo"></i> فرستادنِ دوباره';
+                    msg('کد فرستاده شد. صندوقِ ایمیل (و پوشهٔ Spam) را ببینید.'); try { $('apx-lk-code').focus(); } catch (e) {}
+                } else if (r.status === 429) msg('درخواست‌ها زیاد بود؛ چند دقیقه بعد دوباره امتحان کنید.', true);
+                else msg('فرستادنِ ایمیل انجام نشد. بعداً امتحان کنید یا با تیم APEX تماس بگیرید.', true);
+            }, function () { send.disabled = false; msg('اتصال به سرور برقرار نشد.', true); });
+        };
+        var verify = function () {
+            var code = String($('apx-lk-code').value || '').replace(/\s+/g, '');
+            if (!/^\d{6,10}$/.test(code)) { msg('کدِ ایمیل‌شده را درست بنویسید.', true); return; }
+            var vb = $('apx-lk-verify'); vb.disabled = true; msg('در حالِ بررسی…');
+            api('/auth/v1/verify', { type: 'email', email: em, token: code }).then(function (r) {
+                if (r.ok && r.json && r.json.access_token) return r;
+                return api('/auth/v1/verify', { type: 'magiclink', email: em, token: code });
+            }).then(function (r) {
+                vb.disabled = false;
+                if (r.ok && r.json && r.json.access_token) newPassForm('ایمیلِ شما تأیید شد.');
+                else msg('کد نادرست است یا مهلتش تمام شده است.', true);
+            }, function () { vb.disabled = false; msg('اتصال به سرور برقرار نشد.', true); });
+        };
+        $('apx-lk-verify').onclick = verify;
+        $('apx-lk-code').addEventListener('keydown', function (e) { if (e.key === 'Enter') verify(); });
+    }
+
+    // ── اجازهٔ بازکردن از تیمِ APEX (یک‌بار مصرف، فقط مالک) ──
+    var teamTries = 0, teamBusy = false;
+    function checkTeamReset() {
+        if (teamBusy || !lockVisible() || navigator.onLine === false) return;
+        var B = window.APEX_BRIDGE;
+        if (!B || !B.rpc || !B.session || !B.session() || !B.wsId || !B.wsId()) return;
+        if (++teamTries > 20) return;
+        teamBusy = true;
+        var dev = ''; try { dev = (B.rget && B.rget('__apex:device')) || ''; } catch (e) {}
+        B.rpc('apex_lock_reset_take', { p_ws: B.wsId(), p_device: dev || navigator.userAgent.slice(0, 60) }).then(function (j) {
+            teamBusy = false;
+            if (j && j.reset && lockVisible()) newPassForm('تیمِ APEX اجازهٔ بازکردنِ قفل را داده است.');
+        }, function () { teamBusy = false; });
+    }
+
+    // ── اثرِ انگشت ──
+    function b64u(buf) { var s = '', b = new Uint8Array(buf); for (var i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+    function unb64u(s) { s = String(s).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; var r = atob(s), b = new Uint8Array(r.length); for (var i = 0; i < r.length; i++) b[i] = r.charCodeAt(i); return b.buffer; }
+    function rnd(n) { var b = new Uint8Array(n); (window.crypto || window.msCrypto).getRandomValues(b); return b; }
+    function nativeBio() {
+        try {
+            var C = window.Capacitor; if (!C || !(C.isNativePlatform ? C.isNativePlatform() : C.isNative)) return null;
+            if (C.isPluginAvailable && !C.isPluginAvailable('BiometricAuthNative')) return null;
+            return (C.Plugins && C.Plugins.BiometricAuthNative) || (C.registerPlugin ? C.registerPlugin('BiometricAuthNative') : null);
+        } catch (e) { return null; }
+    }
+    function bioSupport() {
+        var N = nativeBio();
+        if (N) return Promise.resolve(N.checkBiometry()).then(function (r) { return (r && (r.isAvailable || r.strongBiometryIsAvailable)) ? 'native' : null; }, function () { return null; });
+        if (window.PublicKeyCredential && PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable && window.isSecureContext !== false)
+            return PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(function (ok) { return ok ? 'webauthn' : null; }, function () { return null; });
+        return Promise.resolve(null);
+    }
+    function bioState() { try { return JSON.parse(lsGet(BIO_KEY) || 'null'); } catch (e) { return null; } }
+    function nativeAuth(N, reason) {
+        return N.internalAuthenticate({ reason: reason, cancelTitle: 'انصراف', allowDeviceCredential: false,
+            androidTitle: 'ورود با اثرِ انگشت', androidSubtitle: reason, androidConfirmationRequired: false, androidBiometryStrength: 1 });
+    }
+    function bioEnroll() {
+        return bioSupport().then(function (kind) {
+            if (!kind) throw new Error('unsupported');
+            if (kind === 'native') return nativeAuth(nativeBio(), 'تأییدِ اثرِ انگشت برای ورود به APEX').then(function () { return { kind: 'native', at: Date.now() }; });
+            var em = acctEmail() || 'apex-user';
+            return navigator.credentials.create({ publicKey: {
+                challenge: rnd(32), rp: { name: 'APEX' },
+                user: { id: rnd(16), name: em, displayName: em },
+                pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+                authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' },
+                timeout: 60000, attestation: 'none' } }).then(function (c) { return { kind: 'webauthn', id: b64u(c.rawId), at: Date.now() }; });
+        }).then(function (st) { lsSet(BIO_KEY, JSON.stringify(st)); return st; });
+    }
+    function bioVerify() {
+        var st = bioState(); if (!st) return Promise.reject(new Error('not_enrolled'));
+        if (st.kind === 'native') { var N = nativeBio(); if (!N) return Promise.reject(new Error('unsupported')); return nativeAuth(N, 'برای ورود به APEX انگشت را روی حسگر بگذارید'); }
+        return navigator.credentials.get({ publicKey: { challenge: rnd(32), allowCredentials: [{ type: 'public-key', id: unb64u(st.id) }], userVerification: 'required', timeout: 60000 } })
+            .then(function (a) { if (!a) throw new Error('cancel'); return a; });
+    }
+    function bioLogin() {
+        var err = $('app-lock-error');
+        bioVerify().then(function () { unlockDone(''); }, function (e) {
+            if (err) err.textContent = (e && /not_enrolled|unsupported/.test(e.message)) ? 'اثرِ انگشت روی این دستگاه فعال نیست.' : 'اثرِ انگشت تأیید نشد. دوباره امتحان کنید یا رمز را بنویسید.';
+        });
+    }
+
+    // ── دکمه‌ها روی صفحهٔ قفل ──
+    var autoBio = false, bioChecked = '';
+    function decorateLock() {
+        if (!lockVisible()) { bioChecked = ''; autoBio = false; return; }
+        var o = $('app-lock-overlay'); if (!o) return;
+        var hint = o.querySelector('.jlk-hint');
+        if (hint && !$('apx-lk-actions')) {
+            var a = document.createElement('div'); a.id = 'apx-lk-actions'; a.className = 'apx-lk-actions';
+            a.innerHTML = '<button type="button" id="apx-lk-bio" class="apx-lk-bio" hidden><i class="fas fa-fingerprint"></i> ورود با اثرِ انگشت</button>' +
+                '<button type="button" id="apx-lk-forgot" class="apx-lk-link"><i class="fas fa-envelope"></i> فراموشیِ رمز؟ بازیابی با ایمیل</button>';
+            hint.parentNode.insertBefore(a, hint.nextSibling);
+            $('apx-lk-forgot').onclick = emailRecovery;
+            $('apx-lk-bio').onclick = bioLogin;
+        }
+        var st = bioState(), bb = $('apx-lk-bio'), key = st ? (st.kind + ':' + (st.at || '')) : 'none';
+        if (bb && bioChecked !== key) {   // اگر وضعیتِ اثرِ انگشت عوض شد، دوباره بررسی شود
+            bioChecked = key;
+            if (!st) bb.hidden = true;
+            else bioSupport().then(function (k) {
+                bb.hidden = !k;
+                // اندروید: یک‌بار خودکار حسگر را نشان بده
+                if (k === 'native' && lockVisible() && !autoBio) { autoBio = true; setTimeout(bioLogin, 350); }
+            });
+        }
+    }
+
+    // ── تنظیمات ← امنیت: کارتِ اثرِ انگشت ──
+    function decorateSettings() {
+        var host = $('ssb-lock-controls-card'); if (!host || $('apx-bio-card')) return;
+        var c = document.createElement('div'); c.className = 'ssb-card'; c.id = 'apx-bio-card';
+        c.innerHTML = '<h4><i class="fas fa-fingerprint"></i> ورود با اثرِ انگشت</h4>' +
+            '<p style="font-size:0.85rem;color:#94a3b8;margin-bottom:10px;line-height:1.7;">روی همین دستگاه، صفحهٔ قفل را با اثرِ انگشت یا Windows Hello باز کنید. رمزِ قفل هم مثلِ قبل کار می‌کند.</p>' +
+            '<div id="apx-bio-st" style="font-size:.85rem;margin-bottom:10px;"></div>' +
+            '<button type="button" class="ssb-btn ssb-btn-primary" id="apx-bio-on"><i class="fas fa-fingerprint"></i> فعال‌سازیِ اثرِ انگشت</button>' +
+            '<button type="button" class="ssb-btn ssb-btn-warning" id="apx-bio-off" style="margin-top:8px;"><i class="fas fa-times"></i> خاموش کردنِ اثرِ انگشت</button>';
+        host.parentNode.insertBefore(c, host.nextSibling);
+        var paint = function () {
+            var st = bioState();
+            bioSupport().then(function (k) {
+                var s = $('apx-bio-st'); if (!s) return;
+                s.innerHTML = !k ? '<span style="color:#b45309">این دستگاه (یا این نسخهٔ برنامه) حسگرِ اثرِ انگشت/Windows Hello ندارد.</span>'
+                    : (st ? '<span style="color:#16a34a"><i class="fas fa-check-circle"></i> فعال است</span>' : '<span>خاموش</span>');
+                $('apx-bio-on').hidden = !k || !!st; $('apx-bio-off').hidden = !st;
+            });
+        };
+        $('apx-bio-on').onclick = function () {
+            var hasPass = false; try { hasPass = !!lsGet('dbLockHash'); } catch (e) {}
+            if (!hasPass) { try { ssbShowMsg('اول رمزِ قفل را در همین بخش ثبت کنید؛ اثرِ انگشت کنارِ رمز کار می‌کند.', true); } catch (e) {} return; }
+            bioEnroll().then(function () { try { ssbShowMsg('اثرِ انگشت فعال شد ✓'); } catch (e) {} paint(); },
+                function () { try { ssbShowMsg('فعال‌سازیِ اثرِ انگشت انجام نشد یا لغو شد.', true); } catch (e) {} paint(); });
+        };
+        $('apx-bio-off').onclick = function () { lsDel(BIO_KEY); try { ssbShowMsg('اثرِ انگشت خاموش شد.'); } catch (e) {} paint(); };
+        paint();
+    }
+
+    var css = document.createElement('style'); css.id = 'apex-2116-lock-css';
+    css.textContent =
+        '.apx-lk-actions{display:flex;flex-direction:column;gap:8px;margin-top:10px;}' +
+        '.apx-lk-bio{min-height:44px;border-radius:12px;border:1px solid #1E3A5F;background:#fff;color:#1E3A5F;font:inherit;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;}' +
+        '.apx-lk-bio i{font-size:18px;}' +
+        '.apx-lk-link{border:0;background:transparent;color:#1E3A5F;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;padding:4px;text-decoration:underline;text-underline-offset:3px;}' +
+        'body.dark-mode .apx-lk-bio{background:#11120F;border-color:#FF852F;color:#FF852F;}' +
+        'body.dark-mode .apx-lk-link{color:#FF9449;}' +
+        '#apx-lk-dlg{position:fixed;inset:0;z-index:2147483640;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:16px;}' +
+        '#apx-lk-dlg .apx-lk-card{width:100%;max-width:380px;background:#fff;color:#0f172a;border-radius:18px;padding:18px;text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.25);display:flex;flex-direction:column;gap:9px;}' +
+        '#apx-lk-dlg h3{margin:0;font-size:16px;}#apx-lk-dlg p{margin:0;font-size:12.8px;line-height:1.9;color:#475569;}' +
+        '#apx-lk-dlg .apx-lk-ico{width:50px;height:50px;margin:0 auto;border-radius:15px;background:#EEF2F7;color:#1E3A5F;display:flex;align-items:center;justify-content:center;font-size:21px;}' +
+        '#apx-lk-dlg .apx-lk-ico.ok{background:#DCFCE7;color:#16A34A;}' +
+        '#apx-lk-dlg input{width:100%;box-sizing:border-box;height:44px;border:1px solid #CBD5E1;border-radius:11px;padding:0 12px;font:inherit;font-size:15px;text-align:center;letter-spacing:1px;background:#fff;color:#0f172a;margin-bottom:6px;}' +
+        '#apx-lk-dlg button{min-height:42px;border-radius:11px;border:1px solid #CBD5E1;background:#fff;color:#0f172a;font:inherit;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:7px;width:100%;}' +
+        '#apx-lk-dlg button.pri{background:#1E3A5F;border-color:#1E3A5F;color:#fff;}#apx-lk-dlg button:disabled{opacity:.6;}' +
+        '#apx-lk-dlg .apx-lk-msg{min-height:16px;font-size:12px;color:#16a34a;}#apx-lk-dlg .apx-lk-msg.bad{color:#dc2626;}' +
+        'body.dark-mode #apx-lk-dlg{background:rgba(0,0,0,.6);}' +
+        'body.dark-mode #apx-lk-dlg .apx-lk-card{background:#1F201D;color:#F2F1EC;border:1px solid #34352F;}body.dark-mode #apx-lk-dlg p{color:#A3A29A;}' +
+        'body.dark-mode #apx-lk-dlg .apx-lk-ico{background:#292927;color:#FF852F;}' +
+        'body.dark-mode #apx-lk-dlg input,body.dark-mode #apx-lk-dlg button{background:#11120F;border-color:#34352F;color:#F2F1EC;}' +
+        'body.dark-mode #apx-lk-dlg button.pri{background:#FF852F;border-color:#FF852F;color:#11120F;}' +
+        'body.dark-mode #apx-lk-dlg .apx-lk-msg{color:#4CC38A;}body.dark-mode #apx-lk-dlg .apx-lk-msg.bad{color:#F26B6B;}';
+    (document.head || document.documentElement).appendChild(css);
+
+    function tick() { try { decorateLock(); } catch (e) {} try { decorateSettings(); } catch (e) {} }
+    var _tq = 0;
+    function queue() { if (_tq) return; _tq = setTimeout(function () { _tq = 0; tick(); }, 250); }
+    tick();
+    try { new MutationObserver(queue).observe(document.body || document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] }); } catch (e) {}
+    setTimeout(checkTeamReset, 2500);
+    setInterval(checkTeamReset, 30000);
+    window.__apxLock = { emailRecovery: emailRecovery, newPassForm: newPassForm, bioSupport: bioSupport, bioEnroll: bioEnroll, bioVerify: bioVerify, checkTeamReset: checkTeamReset, state: bioState };
 })();

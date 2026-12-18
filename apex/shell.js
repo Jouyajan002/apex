@@ -174,6 +174,7 @@
                 '<div class="apex-f"><span>لوگو (اختیاری)</span><label class="apex-file"><input id="r-logo" type="file" accept="image/*" hidden>' +
                 '<b>انتخابِ تصویر</b><em id="r-logo-name">انتخاب نشده</em><i class="apex-logo-pv" id="r-logo-pv" aria-hidden="true"></i></label></div>' +
                 field('r-code', 'کدِ فعال‌سازی', 'text', 'APEX-XXXX-XXXX-XXXX', true, ' dir="ltr" style="text-transform:uppercase;letter-spacing:1px;font-family:monospace"', 'کدِ فعال‌سازی را از فروشنده دریافت کنید و اینجا بنویسید.') +
+                '<div id="apex-bundle" class="apex-bundle" hidden></div>' +
                 '<div id="apex-note" class="apex-note2"></div>' +
                 '<button type="button" id="apex-submit" class="apex-btn pri wide">ساختِ حساب و فعال‌سازی</button>' +
                 '<div class="apex-or"><span>یا</span></div>' +
@@ -201,6 +202,7 @@
             bindEnter(['r-name', 'r-biz', 'r-phone', 'r-addr', 'r-email', 'r-pw', 'r-pw2', 'r-code'], register);
             document.getElementById('apex-submit').onclick = register;
             document.getElementById('apex-guest').onclick = guest;
+            document.getElementById('r-code').addEventListener('input', function () { if (state.bundleMods) { hideBundle(); note(''); } });
         } else {
             v.innerHTML =
                 field('l-email', 'ایمیل یا نام کاربری', 'text', 'example@gmail.com', true, ' dir="ltr" autocomplete="username" autocapitalize="off" spellcheck="false"') +
@@ -220,6 +222,31 @@
         }
     }
 
+    // ─────────── (APEX 2.1.16) کدِ فعال‌سازیِ چندماژوله ───────────
+    function hideBundle() { var b = document.getElementById('apex-bundle'); if (b) { b.hidden = true; b.innerHTML = ''; } state.bundleMods = null; }
+    function bundleChosen() {
+        var b = document.getElementById('apex-bundle');
+        if (!b || b.hidden || !state.bundleMods) return null;
+        return [].slice.call(b.querySelectorAll('input[type=checkbox]:checked:not(:disabled)')).map(function (x) { return x.value; });
+    }
+    function showBundle(code, mods) {
+        var b = document.getElementById('apex-bundle'); if (!b) return;
+        state.bundleCode = code;
+        state.bundleMods = mods.filter(function (x) { return x.usable; }).map(function (x) { return x.business_type; });
+        b.innerHTML = '<div class="apex-sec">ماژول‌های این کدِ فعال‌سازی</div>' +
+            '<p class="apex-bundle-p">این کد برای چند ماژول است. ماژول‌هایی را که می‌خواهید با همین حساب فعال شوند انتخاب کنید؛ هر ماژول اطلاعاتِ جدای خودش را دارد.</p>' +
+            mods.map(function (x) {
+                var m = mod(x.business_type), dis = !x.usable;
+                return '<label class="apex-bmod' + (dis ? ' dis' : '') + '"><input type="checkbox" value="' + esc(x.business_type) + '"' + (dis ? ' disabled' : ' checked') + '>' +
+                    '<span><b>' + esc(m ? m.title : x.business_type) + '</b>' + (dis ? '<small>' + esc(LIC_ERR[x.error] || 'قابلِ استفاده نیست') + '</small>' : (m && m.subtitle ? '<small>' + esc(m.subtitle) + '</small>' : '')) + '</span></label>';
+            }).join('') + '<em class="apex-err" data-for="apex-bundle"></em>';
+        b.hidden = false;
+        b.querySelectorAll('input[type=checkbox]').forEach(function (c) { c.onchange = function () { err('apex-bundle', ''); }; });
+        if (!state.bundleMods.length) { err('r-code', 'همهٔ ماژول‌های این کد قبلاً استفاده شده یا غیرفعال است.'); return; }
+        note('ماژول‌ها را انتخاب کنید و دوباره «ساختِ حساب و فعال‌سازی» را بزنید.', '');
+        try { b.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
+    }
+
     function go(type, h) {
         window.__APEX.handoff = h || null;
         window.__APEX.launch(type);
@@ -230,7 +257,8 @@
         var ok = true;
         ['r-name', 'r-biz', 'r-email', 'r-pw', 'r-pw2', 'r-code', 'apex-type'].forEach(function (id) { err(id, ''); });
         note('');
-        if (!state.type) { err('apex-type', 'نوعیتِ کسب‌وکار را انتخاب کنید.'); ok = false; }
+        var bundleSel = bundleChosen();   // (APEX 2.1.16) کدِ چندماژوله: ماژول‌های تیک‌خورده
+        // نوعیت اگر انتخاب نشده باشد، از خودِ کدِ فعال‌سازی خوانده می‌شود (پس از بررسیِ کد)
         if (!val('r-name')) { err('r-name', 'نام و تخلص اجباری است.'); ok = false; }
         if (!val('r-biz')) { err('r-biz', (mod(state.type) ? mod(state.type).bizLabel : 'نامِ کسب‌وکار') + ' اجباری است.'); ok = false; }
         var email = val('r-email').toLowerCase();
@@ -242,7 +270,41 @@
         var code = val('r-code').toUpperCase();
         if (!code) { err('r-code', 'کدِ فعال‌سازی اجباری است.'); ok = false; }
         if (!ok) return;
-        var type = state.type, prj = projectFor(type);
+        // (APEX 2.1.16) کدِ چندماژوله: اول ماژول‌های داخلِ کد نشان داده می‌شود تا کاربر انتخاب کند
+        if (!bundleSel || state.bundleCode !== code) {
+            busy(true, 'در حال بررسیِ کدِ فعال‌سازی…');
+            post(CFG.supabaseUrl + '/rest/v1/rpc/apex_check_bundle', CFG.supabaseAnonKey, { p_code: code }).then(function (r) {
+                var j = r && r.ok ? r.json : null;
+                var mods = (j && Array.isArray(j.modules)) ? j.modules.filter(function (x) { return mod(x.business_type); }) : [];
+                if (mods.length > 1) { busy(false, 'ساختِ حساب و فعال‌سازی'); showBundle(code, mods); return; }
+                hideBundle(); state.bundleCode = code; state.bundleMods = null;
+                if (!state.type && mods.length === 1) {   // کدِ یک‌ماژوله: نوعیت از خودِ کد
+                    state.type = mods[0].business_type;
+                    root.querySelectorAll('.apex-type').forEach(function (x) { var on = x.getAttribute('data-type') === state.type; x.classList.toggle('sel', on); x.setAttribute('aria-checked', on); });
+                }
+                finishRegister(code, null);
+            }, function () { hideBundle(); state.bundleCode = code; state.bundleMods = null; finishRegister(code, null); });
+            return;
+        }
+        if (!bundleSel.length) { err('apex-bundle', 'حداقل یک ماژول را انتخاب کنید.'); return; }
+        finishRegister(code, bundleSel);
+    }
+    function finishRegister(code, bundleSel) {
+        var email = val('r-email').toLowerCase(), pw = document.getElementById('r-pw').value || '';
+        var type = state.type;
+        var extra = [];
+        if (bundleSel && bundleSel.length) {
+            if (bundleSel.indexOf(type) < 0) type = bundleSel[0];
+            extra = bundleSel.filter(function (t) { return t !== type; });
+        }
+        if (!type) { busy(false, 'ساختِ حساب و فعال‌سازی'); err('apex-type', 'نوعیتِ کسب‌وکار را انتخاب کنید.'); return; }
+        // ماژول‌های دیگرِ همین کد پس از ساختِ حساب (در خودِ برنامه) ساخته و فعال می‌شوند
+        try {
+            if (extra.length) window.__APEX.rawSet('__apex:pending_mods', JSON.stringify({ at: Date.now(), email: email, code: code,
+                list: extra.map(function (t) { return { type: t, name: val('r-biz') }; }) }));
+            else window.__APEX.rawDel('__apex:pending_mods');
+        } catch (e) {}
+        var prj = projectFor(type);
         var handoff = { mode: 'register', f: { fullName: val('r-name'), bizName: val('r-biz'), phone: val('r-phone'), address: val('r-addr'),
             email: email, password: pw.trim(), code: code, logo: state.logo } };
         busy(true, 'در حال بررسیِ کدِ فعال‌سازی…');

@@ -24,7 +24,7 @@ async def boot(b, W, path='/apex/index.html?apex_module=store', seed=True):
     page = await ctx.new_page(); errs = []
     page.on('pageerror', lambda e: None if "reading 'addEventListener'" in str(e) else errs.append(str(e)[:160]))  # پیش‌موجود: script.js ~12286
     page.on('dialog', lambda d: asyncio.ensure_future(d.accept()))
-    await page.goto('http://127.0.0.1:8765' + path)
+    await page.goto(path if path.startswith('http') else 'http://127.0.0.1:8765' + path)
     await page.wait_for_function('typeof window.showSection === "function" && typeof db !== "undefined" && !!db.saveProduct && !!window.__apexStaffForm', timeout=40000)
     await page.wait_for_timeout(2000)
     return ctx, page, errs

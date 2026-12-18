@@ -300,13 +300,54 @@
             var w = document.getElementById('apx-pp-bizwrap'); if (w) w.hidden = !(cachedBiz().length > 1);
         });
     }
+    // (APEX 2.1.16) کدِ چندماژوله: ماژول‌های دیگری که کاربر هنگامِ ساختِ حساب تیک زده بود، پس از ورود
+    //  (با اینترنت) برای همین حساب ساخته و با همان کد فعال می‌شوند. هر ماژول فضای کاریِ جدای خودش را دارد.
+    var _pendBusy = false;
+    function processPending() {
+        if (_pendBusy || !B.onUnified || !B.session()) return;
+        var pend = null; try { pend = JSON.parse(B.rget(P + 'pending_mods') || 'null'); } catch (e) { pend = null; }
+        if (!pend || !Array.isArray(pend.list) || !pend.list.length || !pend.code) return;
+        if (pend.at && Date.now() - pend.at > 30 * 86400000) { B.rdel(P + 'pending_mods'); return; }
+        var em = email();
+        if (pend.email && em && String(pend.email).toLowerCase() !== String(em).toLowerCase()) return;   // حسابِ دیگری وارد شده
+        _pendBusy = true;
+        var left = [], done = [], failed = [];
+        var step = function (i) {
+            if (i >= pend.list.length) {
+                _pendBusy = false;
+                if (left.length) { pend.list = left; B.rset(P + 'pending_mods', JSON.stringify(pend)); } else B.rdel(P + 'pending_mods');
+                if (done.length) {
+                    refreshBiz(function () { var w = document.getElementById('apx-pp-bizwrap'); if (w) w.hidden = !(cachedBiz().length > 1); try { if (window.__apxDash) window.__apxDash.modPick(); } catch (e) {} });
+                    B.toast('فعال شد: ' + done.map(function (t) { return esc(B.modTitle(t)); }).join('، ') + ' — از «کسب‌وکارهای من» یا انتخابِ ماژول در داشبورد بروید.');
+                }
+                if (failed.length) B.toast('فعال‌سازیِ ' + failed.map(function (f) { return esc(B.modTitle(f.type)) + ' (' + esc(f.why) + ')'; }).join('، ') + ' انجام نشد. با تیم APEX تماس بگیرید.', null, 15000);
+                return;
+            }
+            var it = pend.list[i];
+            if (!it || !modById(it.type)) { step(i + 1); return; }
+            B.rpc('apex_bootstrap_workspace', { p_type: it.type, p_name: it.name || null }).then(function (j) {
+                if (!j || !j.ok || !j.workspace_id) throw Object.assign(new Error((j && j.error) || 'bootstrap'), { hard: !!(j && j.error) });
+                return B.rpc('claim_license', { p_code: pend.code, p_workspace: j.workspace_id }).then(function (c) {
+                    if (c && c.ok) done.push(it.type);
+                    else failed.push({ type: it.type, why: (c && c.error) || 'error' });
+                });
+            }).catch(function (e) {
+                if (e && (e.hard || (e.status >= 400 && e.status < 500))) failed.push({ type: it.type, why: e.message }); else left.push(it);   // بی‌اینترنت → بعداً
+            }).then(function () { step(i + 1); });
+        };
+        step(0);
+    }
+    setTimeout(processPending, 4000);
+    setInterval(processPending, 60000);
+
     // (APEX 2.1.15) برای انتخابِ ماژول در سرِ داشبورد (فقط حساب‌های چندماژوله)
     window.APEX_PROFILE = {
         businesses: function () {
             return cachedBiz().map(function (x) { var m = modById(x.type); return { type: x.type, title: m ? m.title : x.type, name: x.name, role: x.role }; });
         },
         switchTo: function (type) { return switchTo(type); },
-        refresh: function (cb) { refreshBiz(cb); }
+        refresh: function (cb) { refreshBiz(cb); },
+        processPending: processPending
     };
     function hook() {
         var f = window.ndToggleProfile;
@@ -319,5 +360,6 @@
     }
     var n = 0, t = setInterval(function () { if (hook() || ++n > 80) clearInterval(t); }, 400);
 
-    window.APEX_PROFILE = { openRoles: openRoles, openMembers: openMembers, switchTo: switchTo, addBusiness: addBusiness, openUserLogin: openUserLogin };
+    // (APEX 2.1.16) یک شیء: توابعِ داشبورد (businesses/refresh/processPending) هم بمانند
+    window.APEX_PROFILE = Object.assign(window.APEX_PROFILE || {}, { openRoles: openRoles, openMembers: openMembers, switchTo: switchTo, addBusiness: addBusiness, openUserLogin: openUserLogin });
 })();
