@@ -135,18 +135,35 @@
     function onExpired() {
         if (holdAuth()) return true;            // ورود/ساختِ حساب در جریان است؛ صفحهٔ ورود بماند
         if (realAccount()) return false;
-        if (!expiredOn) { expiredOn = true; block(); }
         var ov = document.getElementById('auth-screen-overlay'); if (ov) ov.remove();
         var lk = document.getElementById('jouya-demo-lock'); if (lk) lk.remove();
         var bd = document.getElementById('jouya-demo-badge'); if (bd) bd.remove();
         try { document.body.style.overflow = ''; } catch (e) {}
-        if (document.body) bar(); else document.addEventListener('DOMContentLoaded', bar);
+        // (APEX 2.1.14) حالتِ فقط‌خواندنی: همه‌چیز باز است، بی‌نوارِ بالا؛ فقط ثبت بسته است و پنجرهٔ
+        //  «ساختِ حساب / دانلودِ JSON» می‌آید. اگر ماژولِ قدیمی آن را نداشت، همان رفتارِ قبلی.
+        if (roOn) return true;
+        if (window.APEX_RO && typeof window.APEX_RO.enable === 'function') { roOn = true; window.APEX_RO.enable('guest', {}); return true; }
+        if (!roWait) {
+            roWait = true;
+            var n = 0;
+            (function wait() {
+                if (realAccount()) { roWait = false; return; }
+                if (window.APEX_RO && typeof window.APEX_RO.enable === 'function') { roWait = false; roOn = true; window.APEX_RO.enable('guest', {}); return; }
+                if (++n < 40) { setTimeout(wait, 250); return; }
+                roWait = false;
+                if (!expiredOn) { expiredOn = true; block(); }
+                if (document.body) bar(); else document.addEventListener('DOMContentLoaded', bar);
+            })();
+        }
         return true;
     }
+    var roOn = false, roWait = false;
 
     // حسابِ واقعی ساخته شد → حالتِ مهمان برداشته می‌شود (اطلاعات می‌ماند و در حساب همگام می‌شود)
     setInterval(function () {
-        if (!demoActive() || !realAccount()) return;
+        if (!realAccount()) return;
+        if (roOn) { roOn = false; try { window.APEX_RO.disable('guest'); } catch (e) {} }
+        if (!demoActive()) return;
         try { window.JouyaDemo._reset(); } catch (e) {}
         ['jouya-demo-badge', 'apx-guest-bar', 'jouya-demo-lock'].forEach(function (id) { var el = document.getElementById(id); if (el) el.remove(); });
         unblock();
@@ -155,6 +172,6 @@
     window.APEX_GUEST = {
         MSG: MSG, holdAuth: holdAuth, onExpired: onExpired, activate: activate, exportJson: exportJson,
         hasGuestData: function () { return demoActive() && !realAccount(); }, clearGuestData: clearGuestData,
-        isExpiredMode: function () { return expiredOn; }
+        isExpiredMode: function () { return expiredOn || roOn; }
     };
 })();

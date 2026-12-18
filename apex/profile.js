@@ -274,7 +274,8 @@
             '<div class="apx-pp-row"><span>' + (who ? esc(who) + ' — ' : '') + 'نقش: <b>' + esc(B.roleFa(u.role)) + '</b></span>' +
             '<button type="button" class="apx-pp-l pri" data-a="login"><i class="fas fa-right-to-bracket"></i> ورودِ کاربر</button></div>' +
             ((u.login || email()) ? '<div class="apx-pp-row" style="opacity:.8"><span dir="ltr" style="font-size:12px">' + esc(B.loginLabel ? B.loginLabel(email()) : email()) + '</span></div>' : '') +
-            '<div class="apx-pp-cap">کسب‌وکارهای من</div><div class="apx-pp-biz" id="apx-pp-biz">' + bizHtml() + '</div>' +
+            // (APEX 2.1.14) تغییرِ ماژول فقط وقتی دیده می‌شود که این حساب بیش از یک ماژول دارد
+            '<div id="apx-pp-bizwrap"' + (cachedBiz().length > 1 ? '' : ' hidden') + '><div class="apx-pp-cap">کسب‌وکارهای من</div><div class="apx-pp-biz" id="apx-pp-biz">' + bizHtml() + '</div></div>' +
             '</div>';
     }
     function decorate() {
@@ -294,7 +295,10 @@
             else if (a === 'add') addBusiness();
             else if (a === 'account') { try { window.AuthUI && window.AuthUI.handleLogout ? window.AuthUI.handleLogout() : B.backToApex('login'); } catch (e) {} }
         });
-        refreshBiz(function () { var el = document.getElementById('apx-pp-biz'); if (el) el.innerHTML = bizHtml(); });
+        refreshBiz(function () {
+            var el = document.getElementById('apx-pp-biz'); if (el) el.innerHTML = bizHtml();
+            var w = document.getElementById('apx-pp-bizwrap'); if (w) w.hidden = !(cachedBiz().length > 1);
+        });
     }
     function hook() {
         var f = window.ndToggleProfile;

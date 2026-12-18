@@ -2981,6 +2981,20 @@
                 : (exp ? ('تاریخ اعتبار (' + _jal(exp) + ') به پایان رسیده است') : 'تاریخ اعتبار لیسنس به پایان رسیده است'));
             var storeName = acc.storeName || '';
             try { if (!storeName && window.db && typeof window.db.getSettings === 'function') storeName = (window.db.getSettings() || {}).storeName || ''; } catch (e) {}
+            // (APEX 2.1.14) پایانِ اعتبار/غیرفعال‌شدن: برنامه باز می‌ماند و فقط ثبت بسته است (حالتِ فقط‌خواندنی).
+            //  اطلاعاتِ لیسنسِ دستکاری‌شده (tampered) مثلِ قبل صفحهٔ قفل را نشان می‌دهد تا با سرور بررسی شود.
+            if (kind !== 'tampered' && window.APEX_RO && typeof window.APEX_RO.enable === 'function') {
+                var old = document.getElementById('apex-lic-lock');
+                if (old && old.parentNode) old.parentNode.removeChild(old);
+                _locked = kind;
+                _hideChecking();
+                try { document.documentElement.classList.remove('apex-lic-on'); } catch (e) {}
+                window.APEX_RO.enable('license', {
+                    status: statusText, code: _mask(lic.code), expires: exp ? _jal(exp) : '',
+                    recheck: function () { return serverCheck().then(function (r) { try { evaluate(); } catch (e) {} return (r && r.decided) ? true : null; }); }
+                });
+                return;
+            }
             var row = function (k, v, cls) { return '<div class="alk-row"><span class="k">' + k + '</span><span class="v' + (cls ? (' ' + cls) : '') + '">' + escapeHtml(v || '—') + '</span></div>'; };
             var el = document.getElementById('apex-lic-lock');
             var fresh = !el;
@@ -3024,6 +3038,7 @@
             });
         }
         function _unlock() {
+            try { if (window.APEX_RO) window.APEX_RO.disable('license'); } catch (e) {}
             var el = document.getElementById('apex-lic-lock');
             if (el && el.parentNode) el.parentNode.removeChild(el);
             _locked = null;

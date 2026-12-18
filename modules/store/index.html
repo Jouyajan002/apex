@@ -5468,6 +5468,31 @@
             .jlk-success-txt{color:#4f46e5;font-weight:700;font-size:.95rem;}
             .jlk-overlay.jlk-fadeout{animation:jlkFade .46s forwards;}
             @keyframes jlkFade{to{opacity:0;visibility:hidden}}
+
+            /* (APEX 2.1.14) صفحهٔ قفلِ سبک: بی‌انیمیشنِ پس‌زمینه و بی‌blur؛ رنگ‌ها مطابقِ حالتِ روشن/تاریک */
+            #app-lock-overlay.jlk-overlay:not(#_x){background:#EEF1F5 !important;animation:none !important;}
+            #app-lock-overlay.jlk-overlay::before,#app-lock-overlay.jlk-overlay::after{display:none !important;content:none !important;animation:none !important;}
+            #app-lock-overlay .jlk-card:not(#_x){animation:none !important;background:#fff !important;border:1px solid #E2E8F0 !important;box-shadow:0 10px 30px rgba(15,23,42,.10) !important;}
+            #app-lock-overlay .jlk-logo:not(#_x){animation:none !important;background:#1E3A5F !important;box-shadow:none !important;}
+            #app-lock-overlay .jlk-brand small:not(#_x),#app-lock-overlay .jlk-hint b:not(#_x),#app-lock-overlay .jlk-title i:not(#_x),#app-lock-overlay .jlk-success-txt:not(#_x){color:#1E3A5F !important;}
+            #app-lock-overlay .jlk-inwrap input:not(#_x){transition:none !important;}
+            #app-lock-overlay .jlk-inwrap input:focus:not(#_x){border-color:#1E3A5F !important;box-shadow:0 0 0 3px rgba(30,58,95,.12) !important;}
+            #app-lock-overlay .jlk-btn:not(#_x){background:#1E3A5F !important;box-shadow:none !important;transition:none !important;}
+            #app-lock-overlay .jlk-btn:hover:not(#_x){transform:none !important;box-shadow:none !important;filter:brightness(1.1);}
+            #app-lock-overlay .jlk-spin:not(#_x){border-color:#E2E8F0 !important;border-top-color:#1E3A5F !important;}
+            #app-lock-overlay .jlk-support:not(#_x){animation:none !important;}
+            #app-lock-overlay.jlk-fadeout:not(#_x){animation:jlkFade .16s forwards !important;}
+            body.dark-mode #app-lock-overlay.jlk-overlay:not(#_x){background:#11120F !important;}
+            body.dark-mode #app-lock-overlay .jlk-card:not(#_x){background:#1F201D !important;border-color:#34352F !important;box-shadow:0 10px 30px rgba(0,0,0,.4) !important;}
+            body.dark-mode #app-lock-overlay .jlk-brand:not(#_x),body.dark-mode #app-lock-overlay .jlk-title:not(#_x){color:#F2F1EC !important;}
+            body.dark-mode #app-lock-overlay .jlk-sub:not(#_x),body.dark-mode #app-lock-overlay .jlk-hint:not(#_x){color:#A3A29A !important;}
+            body.dark-mode #app-lock-overlay .jlk-logo:not(#_x){background:#292927 !important;color:#FF852F !important;}
+            body.dark-mode #app-lock-overlay .jlk-brand small:not(#_x),body.dark-mode #app-lock-overlay .jlk-hint b:not(#_x),body.dark-mode #app-lock-overlay .jlk-title i:not(#_x),body.dark-mode #app-lock-overlay .jlk-success-txt:not(#_x){color:#FF852F !important;}
+            body.dark-mode #app-lock-overlay .jlk-inwrap input:not(#_x){background:#11120F !important;border-color:#34352F !important;color:#F2F1EC !important;}
+            body.dark-mode #app-lock-overlay .jlk-inwrap input:focus:not(#_x){border-color:#FF852F !important;box-shadow:0 0 0 3px rgba(255,133,47,.18) !important;}
+            body.dark-mode #app-lock-overlay .jlk-btn:not(#_x){background:#FF852F !important;color:#11120F !important;}
+            body.dark-mode #app-lock-overlay .jlk-spin:not(#_x){border-color:#34352F !important;border-top-color:#FF852F !important;}
+            body.dark-mode #app-lock-overlay .jlk-support:not(#_x){background:#292927 !important;border-color:#34352F !important;color:#FFB269 !important;}
         </style>
         <div class="jlk-card">
             <div class="jlk-form">

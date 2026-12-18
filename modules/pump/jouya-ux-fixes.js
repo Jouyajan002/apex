@@ -1664,6 +1664,15 @@
         tr.className = 'sales-card-row';
         mount(tr, genInner({ icon: icon, type: L.dtype || name, party: blank(name) ? '' : name, bill: bill, date: date, amount: amount, status: status, extras: extras, tone: L.tone }), acts);
     }
+    // ردیف‌هایی که برنامه با _txdMakeRowClickable کلیک‌پذیر می‌کند شناسهٔ معامله را نگه می‌دارند (برای جستجوی یادداشت)
+    (function hookRowId() {
+        var f = window._txdMakeRowClickable;
+        if (typeof f !== 'function') { setTimeout(hookRowId, 400); return; }
+        if (f.__apxId) return;
+        var w = function (row, txId) { try { if (row && row.dataset && txId != null && !row.dataset.txId) row.dataset.txId = String(txId); } catch (e) {} return f.apply(this, arguments); };
+        w.__apxId = true;
+        window._txdMakeRowClickable = w;
+    })();
     function convertRows(L) {
         if (!L.tbody) return;
         [].forEach.call(L.tbody.querySelectorAll(':scope > tr'), function (tr) {
@@ -1859,7 +1868,7 @@
         L.q = L.search ? $(L.search) : null;
         if (L.q) {
             L.q.removeAttribute('onkeyup'); L.q.onkeyup = null;
-            L.q.setAttribute('placeholder', 'جستجو: بل، مبلغ، نام یا تاریخ');
+            L.q.setAttribute('placeholder', 'جستجو: بل، مبلغ، نام، تاریخ یا یادداشت');
             L.q.addEventListener('input', function () { L.st.q = L.q.value; apply(name); });
         }
         // رویدادها
@@ -1972,8 +1981,37 @@
         });
     }
 
+    // (2.1.14) جستجو در «یادداشت» و «اطلاعاتِ بیشتر»ِ فورم (که در کارت دیده نمی‌شوند) + یادداشتِ بلِ مرتبط
+    var NOTE_KEY = /note|desc|comment|remark|detail|memo|explan|reason|shipping|driver|vehicle|plate|address|ref/i;
+    function txText(tx) {
+        var out = [];
+        if (!tx || typeof tx !== 'object') return '';
+        Object.keys(tx).forEach(function (k) {
+            var v = tx[k];
+            if ((typeof v === 'string' || typeof v === 'number') && NOTE_KEY.test(k) && String(v).trim()) out.push(String(v));
+        });
+        return out.join(' ');
+    }
+    function noteHay(r, ctx) {
+        var id = r.dataset ? r.dataset.txId : null;
+        if (id == null || id === '') return '';
+        if (r.__apxHayId === id && r.__apxHay != null) return r.__apxHay;
+        if (!ctx.map) {
+            ctx.map = {}; ctx.bills = {};
+            var all = []; try { all = (db && db.getTransactions) ? (db.getTransactions() || []) : []; } catch (e) { all = []; }
+            all.forEach(function (t) { if (!t) return; ctx.map[String(t.id)] = t; if (t.billNumber) ctx.bills[String(t.billNumber)] = t; });
+        }
+        var tx = ctx.map[String(id)], h = txText(tx);
+        if (tx) {   // رسید/پرداختِ مرتبط با بل: یادداشتِ همان بل هم
+            var link = tx.relatedInvoice || tx.relatedBill || tx.invoiceNumber || tx.billRef || '';
+            var b = link ? ctx.bills[String(link)] : null;
+            if (b && b !== tx) h += ' ' + txText(b);
+        }
+        r.__apxHayId = id; r.__apxHay = h;
+        return h;
+    }
     function apply(name) {
-        var L = LISTS[name], st = L.st, key = norm(st.q), shown = 0, total = 0;
+        var L = LISTS[name], st = L.st, key = norm(st.q), shown = 0, total = 0, hctx = {};
         rows(L).forEach(function (r) {
             var li = r.querySelector('.apx-li');
             if (!li) return;
@@ -1983,7 +2021,7 @@
             if (ok && st.type) ok = li.getAttribute('data-t') === st.type;
             if (ok && st.cur) ok = li.getAttribute('data-cur') === st.cur;
             if (ok && li.getAttribute('data-k') && st.off[li.getAttribute('data-k')]) ok = false;
-            if (ok && key) ok = norm(r.textContent).indexOf(key) !== -1;
+            if (ok && key) ok = norm(r.textContent).indexOf(key) !== -1 || norm(noteHay(r, hctx)).indexOf(key) !== -1;
             r.classList.toggle('apx-fh', !ok);
             if (ok) shown++;
         });
@@ -4502,4 +4540,260 @@
     (function retry() { var ok = false; try { ok = hook(); } catch (e) {} if (!ok && ++tries < 60) setTimeout(retry, 500); })();
     setInterval(function () { try { hook(); } catch (e) {} }, 60000);
     window.__apxDtp = { state: function () { return ST; } };
+})();
+
+// ════════════════════════════════════════════════════════════════════════════════
+//  (APEX 2.1.14) «حالتِ فقط‌خواندنی» — پایانِ دورهٔ مهمانی و پایانِ اعتبارِ کدِ فعال‌سازی
+//  • برنامه کامل باز می‌شود: همهٔ بخش‌ها، فهرست‌ها، گزارش‌ها و فورم‌ها دیده می‌شوند؛ نوارِ بالا یا
+//    صفحهٔ قفلِ تمام‌صفحه دیگر نیست (هیچ فاصلهٔ اضافی در هدر).
+//  • فقط «ثبت/ذخیره/حذف» بسته است: با زدنِ آن‌ها یک پنجره می‌آید:
+//      مهمان  ← ساختِ حساب با کدِ فعال‌سازی، ورود، دانلودِ اطلاعات (JSON)
+//      لیسنس  ← تماس با تیم APEX برای تمدید، بررسیِ دوبارهٔ اعتبار، دانلودِ اطلاعات (JSON)
+//  • هیچ داده‌ای پاک یا عوض نمی‌شود؛ همگام‌سازی (دریافت از سرور) مثلِ قبل ادامه دارد.
+//  • دو لایه: (۱) دکمه‌های ثبت/ذخیره/حذف پیش از اجرا؛ (۲) نوشتن‌های db که کاربر آغاز کرده (پشتیبان).
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    'use strict';
+    if (window.APEX_RO) return;
+
+    var reasons = {};             // guest | license → info
+    var lastAct = 0;              // آخرین کارِ واقعیِ کاربر (کلیک/کلید)
+    var shownOnce = {};
+    var WINDOW_MS = 3000;
+
+    function active() { return Object.keys(reasons).length > 0; }
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function mainReason() { return reasons.license ? 'license' : (reasons.guest ? 'guest' : null); }
+
+    // ── پنجرهٔ پیام (سبک، بدونِ وابستگی) ──
+    function exportJson() {
+        try { if (window.APEX_GUEST && typeof window.APEX_GUEST.exportJson === 'function') return window.APEX_GUEST.exportJson(); } catch (e) {}
+        try {
+            var D = (typeof db !== 'undefined' && db) ? db : window.db;
+            var r = (D && typeof D.exportData === 'function') ? D.exportData() : null;
+            var data = (r && r.success) ? r.data : r;
+            var text = JSON.stringify(data, null, 2);
+            var name = 'APEX-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+            if (typeof window.__hbSaveJsonFile === 'function') return window.__hbSaveJsonFile(text, name);
+            var a = document.createElement('a'); a.download = name;
+            a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(function () { URL.revokeObjectURL(a.href); }, 30000);
+        } catch (e) {}
+    }
+    function close() { var d = document.getElementById('apx-ro-dlg'); if (d) d.remove(); }
+    function dialog(fromAction) {
+        var r = mainReason(); if (!r) return;
+        close();
+        var info = reasons[r] || {}, guest = r === 'guest';
+        var title = guest ? 'دورهٔ مهمانی تمام شده است' : 'مدت اعتبارِ کدِ فعال‌سازی تمام شده است';
+        var body = guest
+            ? 'همهٔ بخش‌ها و اطلاعاتِ شما باز است و دیده می‌شود، ولی ثبتِ اطلاعاتِ تازه بسته است. برای ادامهٔ کار یک حسابِ کاربری با کدِ فعال‌سازی بسازید؛ همهٔ اطلاعاتِ دورهٔ مهمانی به همان حساب منتقل می‌شود و از بین نمی‌رود.'
+            : 'برای تمدیدِ اعتبارِ استفاده از سیستم با تیم APEX تماس بگیرید. همهٔ اطلاعاتِ شما محفوظ است؛ می‌توانید همهٔ بخش‌ها را ببینید و اطلاعاتِ خود را دانلود کنید، ولی ثبتِ اطلاعاتِ تازه تا تمدید بسته است.';
+        var rows = '';
+        if (!guest) {
+            if (info.status) rows += '<div class="apx-ro-row"><span>وضعیت</span><b>' + esc(info.status) + '</b></div>';
+            if (info.expires) rows += '<div class="apx-ro-row"><span>اعتبار تا</span><b>' + esc(info.expires) + '</b></div>';
+            if (info.code) rows += '<div class="apx-ro-row"><span>کدِ فعال‌سازی</span><b dir="ltr">' + esc(info.code) + '</b></div>';
+        }
+        var d = document.createElement('div');
+        d.id = 'apx-ro-dlg'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('dir', 'rtl');
+        d.innerHTML = '<div class="apx-ro-card">' +
+            '<div class="apx-ro-ico"><i class="fas ' + (guest ? 'fa-hourglass-end' : 'fa-lock') + '"></i></div>' +
+            '<h3>' + title + '</h3>' +
+            (fromAction ? '<p class="apx-ro-act">این ثبت انجام نشد.</p>' : '') +
+            '<p>' + body + '</p>' + (rows ? '<div class="apx-ro-rows">' + rows + '</div>' : '') +
+            '<div class="apx-ro-btns">' +
+            (guest
+                ? '<button type="button" class="pri" data-ro="act"><i class="fas fa-user-plus"></i> ساختِ حساب با کدِ فعال‌سازی</button>' +
+                  '<button type="button" data-ro="login"><i class="fas fa-right-to-bracket"></i> ورود به حساب</button>'
+                : '<button type="button" class="pri" data-ro="recheck"><i class="fas fa-rotate-right"></i> بررسیِ دوبارهٔ اعتبار</button>') +
+            '<button type="button" data-ro="json"><i class="fas fa-download"></i> دانلودِ اطلاعات (JSON)</button>' +
+            '<button type="button" data-ro="x">بستن</button></div>' +
+            '<div class="apx-ro-msg" aria-live="polite"></div></div>';
+        d.addEventListener('click', function (ev) {
+            if (ev.target === d) { close(); return; }
+            var b = ev.target.closest ? ev.target.closest('[data-ro]') : null; if (!b) return;
+            var k = b.getAttribute('data-ro'), msg = d.querySelector('.apx-ro-msg');
+            if (k === 'x') close();
+            else if (k === 'json') exportJson();
+            else if (k === 'act' || k === 'login') {
+                close();
+                try { if (window.APEX_GUEST && window.APEX_GUEST.activate) window.APEX_GUEST.activate(null, k === 'act' ? 'register' : 'login'); } catch (e) {}
+            } else if (k === 'recheck') {
+                b.disabled = true; if (msg) msg.textContent = 'در حالِ بررسی با سرور…';
+                Promise.resolve().then(function () { return info.recheck ? info.recheck() : null; }).then(function (res) {
+                    b.disabled = false;
+                    if (!reasons.license) { close(); return; }
+                    if (msg) msg.textContent = (res === null || res === false) ? 'اتصال به سرور برقرار نشد؛ اینترنت را بررسی کنید.' : 'اعتبار هنوز تمدید نشده است.';
+                }, function () { b.disabled = false; if (msg) msg.textContent = 'اتصال به سرور برقرار نشد؛ اینترنت را بررسی کنید.'; });
+            }
+        });
+        document.body.appendChild(d);
+        try { d.querySelector('[data-ro]').focus(); } catch (e) {}
+    }
+
+    // ── لایهٔ ۱: دکمه‌های ثبت/ذخیره/حذف ──
+    var FREE_ZONE = '#apx-ro-dlg, #auth-screen-overlay, #apex-root, .apx-ov, #apex-license-lock, #apex-lic-lock, #apx-guest-bar, #jouya-pp-overlay, .jouya-pp-bar, #app-lock-screen, .app-lock-screen, #apx-lock';
+    var WRITE_CALL = /\b(save|submit|delete|remove|confirm|import|restore|apply(?!Filter)|record|register|transfer)[A-Za-z]*\s*\(/i;
+    var WRITE_TXT = /^\s*(ثبت|ذخیره|حذف|تأیید|تایید|ثبت و چاپ|ذخیره و چاپ)/;
+    var SAFE_TXT = /(دانلود|چاپ|گزارش|PDF|Excel|JSON|بستن|لغو|انصراف|جستجو|فیلتر|نمایش|بازگشت|خروج|ورود|print|export|download|search|filter|cancel|close|preview)/i;
+    function isWrite(el) {
+        if (!el || (el.closest && el.closest(FREE_ZONE))) return false;
+        var txt = (el.textContent || el.value || '').replace(/\s+/g, ' ').trim();
+        var oc = (el.getAttribute('onclick') || '') + ' ' + (el.id || '');
+        if (SAFE_TXT.test(txt) || /export|print|download|backup|search|filter|close|cancel|preview|report|billRegisterProduct/i.test(oc)) return false;
+        if (WRITE_CALL.test(oc) || /(^|[-_\s])(save|submit|delete)([-_\s]|$)/i.test(el.id || '')) return true;
+        var inForm = !!(el.closest && el.closest('form, .modal, [class*="modal"], .bill-actionbar, .form-actions, .section form, .apex-dlg, .swal2-actions'));
+        if (inForm && (el.type === 'submit' || WRITE_TXT.test(txt))) return true;
+        return false;
+    }
+    function onClick(e) {
+        if (!e.isTrusted) return;
+        lastAct = Date.now();
+        if (!active()) return;
+        var el = e.target && e.target.closest ? e.target.closest('button, [role="button"], a, input[type="submit"], input[type="button"]') : null;
+        if (!el || !isWrite(el)) return;
+        e.preventDefault(); e.stopImmediatePropagation(); e.stopPropagation();
+        dialog(true);
+    }
+    window.addEventListener('click', onClick, true);
+    ['pointerdown', 'keydown', 'submit', 'touchend'].forEach(function (t) {
+        window.addEventListener(t, function (e) { if (e.isTrusted) lastAct = Date.now(); }, true);
+    });
+
+    // ── لایهٔ ۲: نوشتن‌های db که کاربر آغاز کرده (پشتیبان؛ همگام‌سازی از db استفاده نمی‌کند) ──
+    var DB_WRITE = /^(save|update|delete|add|remove|import|set|adjust|rename|create)[A-Z]/;
+    var DB_SKIP = { updateDashboard: 1, updateLowStockCount: 1, setActiveWarehouseId: 1 };
+    function hookDb() {
+        var d = null;
+        try { d = (typeof db !== 'undefined' && db) ? db : window.db; } catch (e) { d = window.db; }
+        if (!d || d.__apxRo) return !!d;
+        var names = {}, p = d;
+        while (p && p !== Object.prototype) { Object.getOwnPropertyNames(p).forEach(function (n) { names[n] = 1; }); p = Object.getPrototypeOf(p); }
+        Object.keys(names).forEach(function (n) {
+            if (!DB_WRITE.test(n) || DB_SKIP[n] || typeof d[n] !== 'function') return;
+            var orig = d[n];
+            d[n] = function () {
+                if (active() && (Date.now() - lastAct) < WINDOW_MS) {
+                    setTimeout(function () { dialog(true); }, 0);
+                    return { success: false, error: 'read_only', message: 'ثبت در حالتِ فقط‌خواندنی بسته است.' };
+                }
+                return orig.apply(this, arguments);
+            };
+        });
+        d.__apxRo = true;
+        return true;
+    }
+    (function retry(n) { if (!hookDb() && n < 80) setTimeout(function () { retry(n + 1); }, 250); })(0);
+
+    var css = document.createElement('style'); css.id = 'apex-2114-ro-css';
+    css.textContent =
+        '#apx-ro-dlg{position:fixed;inset:0;z-index:2147483600;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:16px;font-family:inherit;}' +
+        '#apx-ro-dlg .apx-ro-card{width:100%;max-width:420px;max-height:92vh;overflow:auto;background:#fff;color:#0f172a;border-radius:18px;padding:20px 18px 16px;box-shadow:0 18px 50px rgba(0,0,0,.25);text-align:center;}' +
+        '#apx-ro-dlg .apx-ro-ico{width:54px;height:54px;margin:0 auto 10px;border-radius:16px;background:#fff7ed;color:#ea580c;display:flex;align-items:center;justify-content:center;font-size:23px;}' +
+        '#apx-ro-dlg h3{margin:0 0 8px;font-size:16.5px;}' +
+        '#apx-ro-dlg p{margin:0 0 12px;font-size:13px;line-height:2;color:#475569;}' +
+        '#apx-ro-dlg .apx-ro-act{color:#dc2626;font-weight:700;margin-bottom:6px;}' +
+        '#apx-ro-dlg .apx-ro-rows{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:6px 12px;margin:0 0 12px;text-align:right;font-size:12.5px;}' +
+        '#apx-ro-dlg .apx-ro-row{display:flex;justify-content:space-between;gap:10px;padding:4px 0;}#apx-ro-dlg .apx-ro-row span{color:#64748b;}' +
+        '#apx-ro-dlg .apx-ro-btns{display:grid;gap:7px;}' +
+        '#apx-ro-dlg .apx-ro-btns button{border:1px solid #cbd5e1;background:#fff;color:#0f172a;border-radius:11px;min-height:42px;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:7px;}' +
+        '#apx-ro-dlg .apx-ro-btns button.pri{background:#1E3A5F;border-color:#1E3A5F;color:#fff;}' +
+        '#apx-ro-dlg .apx-ro-btns button:disabled{opacity:.6;}' +
+        '#apx-ro-dlg .apx-ro-msg{min-height:18px;margin-top:8px;font-size:12px;color:#b45309;}' +
+        'body.dark-mode #apx-ro-dlg{background:rgba(0,0,0,.6);}' +
+        'body.dark-mode #apx-ro-dlg .apx-ro-card{background:#1F201D;color:#F2F1EC;border:1px solid #34352F;}' +
+        'body.dark-mode #apx-ro-dlg p{color:#A3A29A;}' +
+        'body.dark-mode #apx-ro-dlg .apx-ro-ico{background:#292927;color:#FF852F;}' +
+        'body.dark-mode #apx-ro-dlg .apx-ro-rows{background:#292927;border-color:#34352F;}body.dark-mode #apx-ro-dlg .apx-ro-row span{color:#A3A29A;}' +
+        'body.dark-mode #apx-ro-dlg .apx-ro-btns button{background:#11120F;border-color:#34352F;color:#F2F1EC;}' +
+        'body.dark-mode #apx-ro-dlg .apx-ro-btns button.pri{background:#FF852F;border-color:#FF852F;color:#11120F;}' +
+        'body.dark-mode #apx-ro-dlg .apx-ro-msg{color:#FFB269;}';
+    (document.head || document.documentElement).appendChild(css);
+
+    window.APEX_RO = {
+        enable: function (reason, info) {
+            var was = !!reasons[reason];
+            reasons[reason] = info || {};
+            hookDb();
+            try { document.documentElement.classList.add('apx-ro-on'); } catch (e) {}
+            // یک‌بار در هر نشست، هنگامِ ورود به این حالت، پیام دیده شود
+            if (!was && !shownOnce[reason]) {
+                shownOnce[reason] = true;
+                var show = function () { if (reasons[reason] && !document.getElementById('apx-ro-dlg')) dialog(false); };
+                if (document.body) setTimeout(show, 400); else document.addEventListener('DOMContentLoaded', function () { setTimeout(show, 400); });
+            }
+        },
+        disable: function (reason) {
+            if (!reasons[reason]) return;
+            delete reasons[reason];
+            if (!active()) { try { document.documentElement.classList.remove('apx-ro-on'); } catch (e) {} close(); }
+        },
+        active: active,
+        reasons: function () { return Object.keys(reasons); },
+        show: function () { dialog(false); },
+        _isWrite: isWrite
+    };
+})();
+// اگر نگهبانِ لیسنس پیش از این فایل صفحهٔ قفل را ساخته بود، دوباره ارزیابی شود تا به حالتِ فقط‌خواندنی برود
+setTimeout(function () {
+    try { if (document.getElementById('apex-license-lock') && !document.querySelector('#apex-license-lock[data-pending]') && window.APEXLicenseGuard) window.APEXLicenseGuard.apply(); } catch (e) {}
+    try { if (document.getElementById('apex-lic-lock') && window.ApexLicenseGuard) window.ApexLicenseGuard.evaluate(); } catch (e) {}
+}, 0);
+
+// ════════════════════════════════════════════════════════════════════════════════
+//  (APEX 2.1.14) امور مالی: چهار تب در یک ردیف با آیکن بالای نام (منعطف برای همهٔ اندازه‌ها)
+//                صفحهٔ قفلِ برنامه: سبک و روان (بی‌انیمیشنِ پس‌زمینه و بی‌فیلترِ blur)
+//  فقط ظاهر عوض می‌شود؛ منطقِ تب‌ها و منطقِ قفل (رمز، رمزِ مدیر، کدهای بازیابی) دست نخورده است.
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    'use strict';
+    if (window.__apx2114ui) return; window.__apx2114ui = true;
+    var T = '#financial .financial-tabs-centered:not(#_x)', B = 'body.dark-mode ';
+    var css = document.createElement('style'); css.id = 'apex-2114-ui-css';
+    css.textContent = [
+        // ── تب‌های امور مالی ──
+        T + '{display:grid !important;grid-template-columns:repeat(4,minmax(0,1fr)) !important;gap:7px !important;padding:4px 8px !important;max-width:760px !important;margin:0 auto !important;width:100% !important;box-sizing:border-box !important;flex-wrap:nowrap !important;}',
+        T + ' > .fin-tab:not(#_y){display:flex !important;flex-direction:column !important;align-items:center !important;justify-content:center !important;gap:6px !important;min-height:66px !important;height:auto !important;padding:9px 4px 8px !important;width:auto !important;min-width:0 !important;max-width:none !important;margin:0 !important;flex:none !important;font-size:12.5px !important;line-height:1.35 !important;white-space:normal !important;text-align:center !important;overflow-wrap:anywhere !important;border-radius:14px !important;}',
+        T + ' > .fin-tab:not(#_y) > i{font-size:20px !important;margin:0 !important;line-height:1 !important;width:auto !important;height:auto !important;}',
+        T + ' > .fin-tab[data-tab="cashbox"]:not(#_y){order:1 !important;}',
+        T + ' > .fin-tab[data-tab="employee-management"]:not(#_y){order:2 !important;}',
+        T + ' > .fin-tab[data-tab="partners"]:not(#_y){order:3 !important;}',
+        T + ' > .fin-tab[data-tab="expenses"]:not(#_y){order:4 !important;}',
+        '@media (max-width:420px){' + T + '{gap:5px !important;padding:4px 4px !important;}' + T + ' > .fin-tab:not(#_y){min-height:60px !important;font-size:11.5px !important;gap:5px !important;padding:8px 2px 7px !important;border-radius:12px !important;}' + T + ' > .fin-tab:not(#_y) > i{font-size:18px !important;}}',
+        '@media (max-width:340px){' + T + ' > .fin-tab:not(#_y){font-size:10.5px !important;min-height:56px !important;}' + T + ' > .fin-tab:not(#_y) > i{font-size:16px !important;}}'
+
+    ].join('\n');
+    (document.head || document.documentElement).appendChild(css);
+
+    // ورودِ سریع‌تر پس از رمزِ درست (همان کارها، بی‌انتظارِ ۱٫۱ ثانیه‌ای)
+    function fastUnlock() {
+        var f = window._lockUnlockSuccess;
+        if (typeof f !== 'function') return false;
+        if (f.__apxFast) return true;
+        var w = function (viaRecovery) {
+            try {
+                var overlay = document.getElementById('app-lock-overlay');
+                var card = overlay ? overlay.querySelector('.jlk-card') : null;
+                var inp = document.getElementById('app-lock-input');
+                var err = document.getElementById('app-lock-error');
+                var sup = document.getElementById('app-lock-support');
+                if (err) err.textContent = '';
+                if (sup) sup.style.display = 'none';
+                if (inp) inp.value = '';
+                window.__appUnlocked = true;
+                if (card) card.classList.add('jlk-success');
+                if (viaRecovery) { try { if (typeof ssbShowMsg === 'function') ssbShowMsg('ورود با کدِ بازیابی انجام شد. لطفاً از بخش «امنیت» رمز عبور را به‌روزرسانی کنید.'); } catch (_) {} }
+                setTimeout(function () {
+                    if (overlay) { overlay.style.display = 'none'; overlay.classList.remove('jlk-fadeout'); }
+                    if (card) card.classList.remove('jlk-success');
+                }, 120);
+            } catch (e) { return f.apply(this, arguments); }
+        };
+        w.__apxFast = true;
+        window._lockUnlockSuccess = w;
+        return true;
+    }
+    (function retry(n) { if (!fastUnlock() && n < 40) setTimeout(function () { retry(n + 1); }, 250); })(0);
 })();

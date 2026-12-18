@@ -2887,6 +2887,18 @@
             : (st && st.status === 'tampered') ? 'اطلاعات لیسنس روی این دستگاه معتبر نیست؛ برای بررسی به اینترنت وصل شوید'
             : ('تاریخ اعتبار' + (st && st.expires_at ? ' (' + _licFmtDate(st.expires_at) + ')' : '') + ' به پایان رسیده است');
         const actDate = (st && st.activated_at) || lic.activatedAt || '';
+        // (APEX 2.1.14) پایانِ اعتبار/غیرفعال‌شدن: برنامه باز می‌ماند و فقط ثبت بسته است (حالتِ فقط‌خواندنی).
+        //  اطلاعاتِ لیسنسِ دستکاری‌شده (tampered) مثلِ قبل صفحهٔ قفل را نشان می‌دهد تا با سرور بررسی شود.
+        if (!(st && st.status === 'tampered') && window.APEX_RO && typeof window.APEX_RO.enable === 'function') {
+            if (ov) ov.remove();
+            try { if (!document.getElementById('auth-screen-overlay') && !document.getElementById('jouya-demo-lock')) document.body.style.overflow = ''; } catch (e) {}
+            window.APEX_RO.enable('license', {
+                status: statusTxt, code: masked,
+                expires: (st && st.expires_at) ? _licFmtDate(st.expires_at) : '',
+                recheck: function () { return licenseGuardCheckServer().then(function (s) { licenseGuardApply(); return s; }); }
+            });
+            return;
+        }
         if (!ov) {
             ov = document.createElement('div');
             ov.id = 'apex-license-lock';
@@ -2936,6 +2948,7 @@
         };
     }
     function licenseGuardHideLock() {
+        try { if (window.APEX_RO) window.APEX_RO.disable('license'); } catch (e) {}
         const ov = document.getElementById('apex-license-lock');
         if (!ov) return;
         ov.remove();
