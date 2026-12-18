@@ -7,6 +7,11 @@ name: اپیکس — نسخهٔ اندروید (Capacitor APK)
 # (که شمارهٔ اجرای مخزن‌های قدیمی بود) بزرگ‌تر باشد و اندروید آن را «بروزرسانی» بداند.
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'اختیاری: APKها روی همین انتشارِ موجود (مثلاً v2.1.0) جایگزین شوند. باید با shell در ota-versions.json یکی باشد.'
+        required: false
+        default: ''
   push:
     tags:
       - 'v*'
@@ -61,6 +66,8 @@ jobs:
           else
             VNAME="$SHELL_V"
           fi
+          RT="${{ inputs.release_tag }}"
+          if [ -n "$RT" ] && [ "${RT#v}" != "$VNAME" ]; then echo "::error::انتشارِ «$RT» با نسخهٔ shell ($VNAME) یکی نیست."; exit 1; fi
           VCODE=$(( VC_BASE + GITHUB_RUN_NUMBER ))
           echo "vname=$VNAME" >> "$GITHUB_OUTPUT"
           echo "vcode=$VCODE" >> "$GITHUB_OUTPUT"
@@ -300,8 +307,10 @@ jobs:
           path: ${{ steps.out.outputs.apk }}
 
       - name: انتشار در Releases
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
           files: ${{ steps.out.outputs.apk }}
+          overwrite_files: true
           fail_on_unmatched_files: false
