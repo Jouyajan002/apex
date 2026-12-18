@@ -300,6 +300,14 @@
             var w = document.getElementById('apx-pp-bizwrap'); if (w) w.hidden = !(cachedBiz().length > 1);
         });
     }
+    // (APEX 2.1.15) برای انتخابِ ماژول در سرِ داشبورد (فقط حساب‌های چندماژوله)
+    window.APEX_PROFILE = {
+        businesses: function () {
+            return cachedBiz().map(function (x) { var m = modById(x.type); return { type: x.type, title: m ? m.title : x.type, name: x.name, role: x.role }; });
+        },
+        switchTo: function (type) { return switchTo(type); },
+        refresh: function (cb) { refreshBiz(cb); }
+    };
     function hook() {
         var f = window.ndToggleProfile;
         if (typeof f !== 'function') return false;

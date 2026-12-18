@@ -4797,3 +4797,279 @@ setTimeout(function () {
     }
     (function retry(n) { if (!fastUnlock() && n < 40) setTimeout(function () { retry(n + 1); }, 250); })(0);
 })();
+
+// ════════════════════════════════════════════════════════════════════════════════
+//  (APEX 2.1.15) داشبورد مطابقِ طرحِ v9: کارت‌های نرم، دسترسیِ سریع با کاشیِ رنگی، نمودار با
+//  دکمه‌های قرصی، «آخرین معاملات» و «گردشِ محصولات» به‌شکلِ ردیف‌های فهرست، فهرست‌ها با آیکنِ رنگی،
+//  دکمهٔ انتخاب‌شدهٔ نوارِ پایین نارنجی، و انتخابِ ماژول فقط برای حساب‌های چندماژوله.
+//  فقط ظاهر: همهٔ دکمه‌ها همان کارِ قبلی را می‌کنند؛ هیچ محاسبه یا داده‌ای عوض نمی‌شود.
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    'use strict';
+    if (window.__apx2115dash) return; window.__apx2115dash = true;
+
+    var D = '#dashboard', X = ':not(#_x)', DK = 'body.dark-mode ';
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+    // رنگ‌های چهارگانهٔ v9 (نارنجی، بنفش، آبی، سرخ)
+    var HUES = [['#AE4400', '#FF8B3020', '#FF9449'], ['#7842CB', '#A274FF20', '#B994FF'], ['#176BD4', '#3294FF20', '#66ACFF'], ['#D63139', '#FF54541C', '#FF6262']];
+    var css = [];
+    function hue(sel, i) {
+        css.push(sel + X + '{--apx-hue:' + HUES[i][0] + ';--apx-soft:' + HUES[i][1] + ';}');
+        css.push(DK + sel + X + '{--apx-hue:' + HUES[i][2] + ';}');
+    }
+
+    // ── پایه ──
+    css.push(D + X + '{--apx-bg:#F5F5F3;--apx-paper:#FFFFFF;--apx-ink:#21211F;--apx-muted:#646460;--apx-line:#E8E7E3;--apx-tint:#F1F1EE;--apx-acc:#AE4400;}');
+    css.push(DK + D + X + '{--apx-bg:#101010;--apx-paper:#1E1E1E;--apx-ink:#FAF9F6;--apx-muted:#BBB9B4;--apx-line:#333333;--apx-tint:#292927;--apx-acc:#FF9449;}');
+    css.push(D + '.section.active' + X + ',' + D + X + ' .nd-grid{background:var(--apx-bg) !important;}');
+
+    // ── کارت‌ها ──
+    css.push(D + ' .nd-card' + X + '{background:var(--apx-paper) !important;border:1px solid var(--apx-line) !important;border-radius:18px !important;box-shadow:none !important;overflow:hidden;}');
+    css.push(D + ' .nd-card' + X + ' > .nd-card-head{background:transparent !important;border:0 !important;padding:12px 14px 4px !important;min-height:0 !important;}');
+    css.push(D + ' .nd-card' + X + ' .nd-card-title{font-size:15px !important;font-weight:800 !important;color:var(--apx-ink) !important;}');
+    css.push(D + ' .nd-card' + X + ' .nd-seeall{background:transparent !important;border:0 !important;color:var(--apx-acc) !important;font-size:12px !important;font-weight:700 !important;padding:2px 4px !important;box-shadow:none !important;}');
+    css.push(D + ' .nd-card' + X + ' .apx-dc-x{color:var(--apx-muted) !important;background:transparent !important;opacity:.7;}');
+    css.push(D + ' .nd-card' + X + ' > .nd-card-body{padding:8px 14px 14px !important;background:transparent !important;}');
+
+    // ── سرِ داشبورد: نامِ کسب‌وکار + جستجو (بی‌شعار) ──
+    css.push(D + X + ' .nd-headrow{display:flex !important;flex-direction:column !important;align-items:stretch !important;gap:10px !important;height:auto !important;}');
+    css.push(D + X + ' .nd-brand{display:flex !important;align-items:center !important;gap:10px !important;min-height:0 !important;width:auto !important;}');
+    css.push(D + X + ' .nd-brand .dsi-logo-wrap{width:40px !important;height:40px !important;min-width:40px !important;border-radius:12px !important;background:#FF8B301C !important;color:var(--apx-acc) !important;border:0 !important;box-shadow:none !important;display:flex !important;align-items:center !important;justify-content:center !important;overflow:hidden;}');
+    css.push(D + X + ' .nd-brand .dsi-logo-wrap i{font-size:18px !important;color:var(--apx-acc) !important;}');
+    css.push(D + X + ' .nd-brand .dsi-logo-wrap img{width:100% !important;height:100% !important;object-fit:cover !important;}');
+    css.push(D + X + ' .nd-brand .dsi-name{font-size:clamp(15px,4.4vw,21px) !important;font-weight:800 !important;color:var(--apx-ink) !important;line-height:1.35 !important;white-space:normal !important;overflow-wrap:anywhere !important;}');
+    css.push(D + X + ' .nd-brand .nd-brand-text{min-width:0 !important;flex:1 1 auto !important;}');
+    css.push(D + X + ' .nd-search{width:100% !important;}');
+    css.push(D + X + ' .nd-search-hint{display:none !important;}');
+    css.push('@media (min-width:900px){' + D + X + ' .nd-headrow{flex-direction:row !important;align-items:center !important;}' + D + X + ' .nd-search{width:44% !important;flex:none !important;}' + D + X + ' .nd-brand{flex:1 1 auto !important;}}');
+    css.push(D + X + ' .nd-search-row{background:var(--apx-paper) !important;border:1px solid var(--apx-line) !important;border-radius:13px !important;min-height:44px !important;box-shadow:none !important;}');
+    css.push(D + X + ' .nd-search-row input{background:transparent !important;color:var(--apx-ink) !important;border:0 !important;box-shadow:none !important;}');
+    css.push(D + X + ' .nd-search-row:focus-within{border-color:#FF852F !important;}');
+
+    // ── دسترسیِ سریع: کاشی‌های رنگی ──
+    css.push(D + X + ' .nd-qa-row{display:grid !important;grid-template-columns:repeat(4,minmax(0,1fr)) !important;gap:10px 4px !important;}');
+    css.push('@media (min-width:760px){' + D + X + ' .nd-qa-row{grid-template-columns:repeat(8,minmax(0,1fr)) !important;}}');
+    css.push(D + X + ' .nd-qa{display:flex !important;flex-direction:column !important;align-items:center !important;justify-content:flex-start !important;gap:6px !important;background:transparent !important;border:0 !important;box-shadow:none !important;padding:2px 0 !important;min-width:0 !important;width:auto !important;height:auto !important;min-height:0 !important;color:var(--apx-ink) !important;font-size:12px !important;font-weight:700 !important;line-height:1.5 !important;text-align:center !important;white-space:normal !important;}');
+    css.push(D + X + ' .nd-qa::before,' + D + X + ' .nd-qa::after{display:none !important;}');
+    css.push(D + X + ' .nd-qa > i{width:42px !important;height:42px !important;border-radius:13px !important;display:flex !important;align-items:center !important;justify-content:center !important;font-size:17px !important;background:var(--apx-soft) !important;color:var(--apx-hue) !important;margin:0 !important;position:relative;}');
+    css.push(D + X + ' .nd-qa > span{display:block !important;width:100% !important;max-width:none !important;min-width:0 !important;color:var(--apx-ink) !important;font-size:12px !important;word-break:normal !important;overflow-wrap:break-word !important;white-space:normal !important;writing-mode:horizontal-tb !important;}');
+    css.push(D + X + ' .nd-qa{width:100% !important;max-width:none !important;flex:none !important;}');
+    // جدول‌های باقی‌مانده (مثلِ «قرائتِ میتر»ِ پمپ) و دکمهٔ «نرخ ارز، خزانه‌ها…»
+    css.push(D + X + ' .nd-card table thead th{background:var(--apx-tint) !important;color:var(--apx-muted) !important;font-weight:600 !important;border:0 !important;}');
+    css.push(D + X + ' .nd-card table td{border-color:var(--apx-line) !important;color:var(--apx-ink);}');
+    css.push(D + X + ' .jouya-info-toggle{background:var(--apx-tint) !important;color:var(--apx-ink) !important;border:1px solid var(--apx-line) !important;border-radius:12px !important;box-shadow:none !important;}');
+    css.push(D + X + ' .jouya-info-toggle i{color:var(--apx-acc) !important;}');
+    css.push(D + X + ' .nd-qa:hover > i{filter:brightness(1.05);}');
+    for (var q = 0; q < 8; q++) hue(D + ' .nd-qa-row > .nd-qa:nth-child(' + (q + 1) + ')', q % 4);
+
+    // ── نمودار: دکمه‌های قرصی و ردیفِ آمار ──
+    css.push(D + X + ' .weekly-period-btns{background:var(--apx-bg) !important;border-radius:10px !important;padding:3px !important;gap:2px !important;display:inline-flex !important;border:0 !important;}');
+    css.push(D + X + ' .wk-btn{background:transparent !important;border:0 !important;color:var(--apx-muted) !important;font-size:11.5px !important;min-height:29px !important;padding:0 10px !important;border-radius:8px !important;box-shadow:none !important;}');
+    css.push(D + X + ' .wk-btn.active{background:#FF852F !important;color:#221508 !important;font-weight:800 !important;}');
+    css.push(D + X + ' .weekly-chart-legend{color:var(--apx-muted) !important;font-size:11px !important;}');
+    css.push(D + X + ' .weekly-chart-footer{border-top:1px solid var(--apx-line) !important;margin-top:10px !important;padding-top:8px !important;display:grid !important;grid-template-columns:repeat(auto-fit,minmax(0,1fr)) !important;gap:0 !important;background:transparent !important;}');
+    css.push(D + X + ' .wk-footer-item{text-align:center !important;background:transparent !important;border:0 !important;padding:2px 4px !important;}');
+    css.push(D + X + ' .wk-footer-item + .wk-footer-item{border-inline-start:1px solid var(--apx-line) !important;}');
+    css.push(D + X + ' .wk-footer-label{display:block !important;color:var(--apx-muted) !important;font-size:11px !important;}');
+    css.push(D + X + ' .wk-footer-val{display:block !important;color:var(--apx-ink) !important;font-size:15px !important;font-weight:800 !important;}');
+
+    // ── وضعیتِ مالی ──
+    css.push(D + X + ' .nd-fin-row{border:0 !important;border-top:1px solid var(--apx-line) !important;padding:9px 2px !important;background:transparent !important;}');
+    css.push(D + X + ' .nd-fin-row:first-child{border-top:0 !important;}');
+    css.push(D + X + ' .nd-fin-label{color:var(--apx-muted) !important;font-size:12.5px !important;font-weight:700 !important;}');
+    css.push(D + X + ' .nd-fin-vals .nd-money{background:transparent !important;border:0 !important;padding:0 !important;}');
+    css.push(D + X + ' .nd-fin-vals .nd-money b{color:var(--apx-ink) !important;font-size:15px !important;}');
+    css.push(D + X + ' .nd-fin-vals .nd-money i{color:var(--apx-muted) !important;font-style:normal !important;font-size:11px !important;}');
+
+    // ── فهرست‌ها: شبکهٔ دوستونه با آیکنِ رنگی ──
+    css.push(D + X + ' .nd-list-grid{display:grid !important;grid-template-columns:1fr 1fr !important;gap:6px !important;}');
+    css.push(D + X + ' .nd-lbtn{justify-content:flex-start !important;text-align:right !important;background:var(--apx-tint) !important;border:1px solid var(--apx-line) !important;border-inline-start-width:1px !important;border-radius:11px !important;min-height:44px !important;padding:8px 10px !important;font-size:12px !important;font-weight:700 !important;color:var(--apx-ink) !important;box-shadow:none !important;gap:8px !important;}');
+    css.push(D + X + ' .nd-lbtn::before,' + D + X + ' .nd-lbtn::after{display:none !important;}');
+    css.push(D + X + ' .nd-lbtn > i{color:var(--apx-hue) !important;font-size:15px !important;}');
+    for (var l = 0; l < 12; l++) hue(D + ' .nd-list-grid > .nd-lbtn:nth-child(' + (l + 1) + ')', l % 4);
+
+    // ── ردیف‌های «آخرین معاملات» / «گردشِ محصولات» (v9) ──
+    css.push(D + ' .apx-dl' + X + '{display:block;}');
+    css.push(D + ' table.apx-dl-hide' + X + '{display:none !important;}');
+    css.push('.apx-lr{width:100%;display:flex;align-items:center;gap:9px;text-align:right;padding:10px 3px;min-height:58px;border:0;border-radius:0;background:transparent;position:relative;cursor:pointer;color:var(--apx-ink);font:inherit;overflow-wrap:anywhere;}');
+    css.push('.apx-lr + .apx-lr{border-top:1px solid var(--apx-line);}');
+    css.push('.apx-lr:hover{background:rgba(136,136,136,.07);}');
+    css.push('.apx-lr::before{content:"";width:4px;height:34px;border-radius:9px;background:var(--apx-hue);flex:none;}');
+    css.push('.apx-lr .apx-lt{width:32px;height:32px;border-radius:10px;background:var(--apx-soft);color:var(--apx-hue);display:flex;align-items:center;justify-content:center;flex:none;font-size:14px;}');
+    css.push('.apx-lr .apx-lg{flex:1 1 auto;min-width:0;}');
+    css.push('.apx-lr .apx-lg b,.apx-lr .apx-le b{display:block;font-size:13px;font-weight:800;color:var(--apx-ink);}');
+    css.push('.apx-lr small{display:block;font-size:11px;color:var(--apx-muted);margin-top:1px;}');
+    css.push('.apx-lr .apx-le{text-align:left;max-width:44%;flex:none;}');
+    css.push('.apx-lr .apx-le small{color:var(--apx-hue);}');
+    css.push('.apx-lr-c0{--apx-hue:#AE4400;--apx-soft:#FF8B3020;}.apx-lr-c1{--apx-hue:#7842CB;--apx-soft:#A274FF20;}.apx-lr-c2{--apx-hue:#176BD4;--apx-soft:#3294FF20;}.apx-lr-c3{--apx-hue:#D63139;--apx-soft:#FF54541C;}');
+    css.push(DK + '.apx-lr-c0{--apx-hue:#FF9449;}' + DK + '.apx-lr-c1{--apx-hue:#B994FF;}' + DK + '.apx-lr-c2{--apx-hue:#66ACFF;}' + DK + '.apx-lr-c3{--apx-hue:#FF6262;}');
+    css.push('.apx-dl-empty{padding:14px 4px;text-align:center;color:var(--apx-muted);font-size:12px;}');
+
+    // ── انتخابِ ماژول (فقط حسابِ چندماژوله) ──
+    css.push('#apx-modpick{flex:none;height:40px;border:1px solid var(--apx-line);background:var(--apx-paper);color:var(--apx-ink);border-radius:11px;padding:0 8px;font:inherit;font-size:13px;cursor:pointer;max-width:46%;}');
+    css.push('#apx-modpick:focus-visible{outline:2px solid #FF852F;}');
+
+    // ── نوارِ پایین: دکمهٔ انتخاب‌شده نارنجی (همهٔ بخش‌ها) ──
+    css.push('.bottom-nav .nav-btn.active' + X + '{background:#FF852F !important;color:#251607 !important;border-radius:14px !important;box-shadow:none !important;}');
+    css.push('.bottom-nav .nav-btn.active' + X + ' i,.bottom-nav .nav-btn.active' + X + ' span{color:#251607 !important;}');
+
+    var st = document.createElement('style'); st.id = 'apex-2115-dash-css'; st.textContent = css.join('\n');
+    (document.head || document.documentElement).appendChild(st);
+
+    // ── تبدیلِ جدول‌های داشبورد به ردیف‌های فهرست ──
+    var TYPE_HUE = { 'فروش': 0, 'خرید': 1, 'دریافت': 2, 'پرداخت': 3, 'برگشت از فروش': 0, 'برگشت از خرید': 1, 'سفارش': 2, 'مصرف': 3 };
+    var TYPE_ICON = { 'فروش': 'fa-bag-shopping', 'خرید': 'fa-cart-shopping', 'دریافت': 'fa-download', 'پرداخت': 'fa-upload', 'برگشت از فروش': 'fa-arrow-left-long', 'برگشت از خرید': 'fa-arrow-right-long', 'سفارش': 'fa-file-import', 'مصرف': 'fa-file-invoice' };
+    var _txMap = null, _txAt = 0;
+    function txById(id) {
+        if (!_txMap || Date.now() - _txAt > 1500) {
+            _txMap = {}; _txAt = Date.now();
+            try { ((typeof db !== 'undefined' && db) ? db : window.db).getTransactions().forEach(function (t) { if (t) _txMap[String(t.id)] = t; }); } catch (e) {}
+        }
+        return _txMap[String(id)] || null;
+    }
+    function when(tx) {
+        if (!tx) return '';
+        var d = String(tx.date || '').trim();
+        return d;
+    }
+    function convert(table, kind) {
+        if (!table || !table.tBodies[0]) return;
+        var body = table.tBodies[0], host = table.parentNode;
+        var list = host.querySelector(':scope > .apx-dl[data-k="' + kind + '"]');
+        if (!list) { list = document.createElement('div'); list.className = 'apx-dl'; list.setAttribute('data-k', kind); host.insertBefore(list, table); }
+        table.classList.add('apx-dl-hide');
+        var rows = [].slice.call(body.rows), h = '';
+        rows.forEach(function (tr, i) {
+            var c = tr.cells;
+            if (c.length < 3) { h += '<div class="apx-dl-empty">' + esc(tr.textContent.trim()) + '</div>'; return; }
+            var t = (c[0].textContent || '').trim();
+            var oc = tr.getAttribute('onclick') || '';
+            var m = oc.match(/viewTransaction\((['"]?)([^'")]+)\1\)/), tx = m ? txById(m[2]) : null;
+            var hk = TYPE_HUE.hasOwnProperty(t) ? TYPE_HUE[t] : 2, ic = TYPE_ICON[t] || 'fa-receipt';
+            var title, sub, amt, end;
+            if (kind === 'recent') {
+                title = (c[1].textContent || '').trim(); amt = (c[2].textContent || '').trim(); end = (c[3] ? c[3].textContent : '').trim();
+                sub = t + (tx ? ' · ' + when(tx) : '');
+            } else {   // گردشِ محصولات: جنس، نوع، طرفِ حساب، قیمت
+                title = (c[0].textContent || '').trim(); t = (c[1].textContent || '').trim();
+                hk = TYPE_HUE.hasOwnProperty(t) ? TYPE_HUE[t] : 2; ic = TYPE_ICON[t] || 'fa-box';
+                sub = t + ' · ' + (c[2].textContent || '').trim(); amt = (c[3] ? c[3].textContent : '').trim(); end = '';
+            }
+            h += '<button type="button" class="apx-lr apx-lr-c' + hk + '" data-i="' + i + '"><span class="apx-lt"><i class="fas ' + ic + '"></i></span>' +
+                '<span class="apx-lg"><b><bdi>' + esc(title) + '</bdi></b><small>' + esc(sub) + '</small></span>' +
+                '<span class="apx-le"><b><bdi>' + esc(amt) + '</bdi></b>' + (end ? '<small>' + esc(end) + '</small>' : '') + '</span></button>';
+        });
+        list.innerHTML = h || '<div class="apx-dl-empty">موردی نیست.</div>';
+        list.onclick = function (ev) {
+            var b = ev.target.closest ? ev.target.closest('.apx-lr') : null; if (!b) return;
+            var tr = body.rows[+b.getAttribute('data-i')]; if (tr) tr.click();
+        };
+    }
+    function watch(sel, kind) {
+        var t = document.querySelector(sel);
+        if (!t || t.__apxDl) return !!t;
+        t.__apxDl = true;
+        var run = function () { try { convert(t, kind); } catch (e) {} };
+        run();
+        try { new MutationObserver(run).observe(t.tBodies[0] || t, { childList: true, subtree: true, characterData: true }); } catch (e) {}
+        return true;
+    }
+
+    // ── انتخابِ ماژول در سرِ داشبورد ──
+    function modPick() {
+        var brand = document.querySelector('#dashboard .nd-brand');
+        if (!brand) return;
+        var P = window.APEX_PROFILE, list = [];
+        try { list = (P && P.businesses) ? P.businesses() : []; } catch (e) { list = []; }
+        var sel = document.getElementById('apx-modpick');
+        if (list.length < 2) { if (sel) sel.remove(); return; }
+        var cur = (window.APEX_BRIDGE && window.APEX_BRIDGE.module) || '';
+        var sig = list.map(function (x) { return x.type + ':' + (x.title || ''); }).join('|') + '#' + cur;
+        if (sel && sel.getAttribute('data-sig') === sig) return;
+        if (!sel) { sel = document.createElement('select'); sel.id = 'apx-modpick'; sel.setAttribute('aria-label', 'تغییرِ ماژول'); brand.appendChild(sel); }
+        sel.setAttribute('data-sig', sig);
+        sel.innerHTML = list.map(function (x) { return '<option value="' + esc(x.type) + '"' + (x.type === cur ? ' selected' : '') + '>' + esc(x.title || x.type) + '</option>'; }).join('');
+        sel.onchange = function () {
+            var v = sel.value; if (v === cur) return;
+            try { P.switchTo(v); } catch (e) {}
+            setTimeout(function () { sel.value = cur; }, 300);
+        };
+    }
+
+    function boot() {
+        var a = watch('#dashboard .nd-recent table', 'recent');
+        var b = watch('#dashboard .nd-moves table', 'moves');
+        try { modPick(); } catch (e) {}
+        return a && b;
+    }
+    (function retry(n) { if (!boot() && n < 60) setTimeout(function () { retry(n + 1); }, 500); })(0);
+    setInterval(function () { try { modPick(); } catch (e) {} }, 30000);
+    window.__apxDash = { boot: boot, modPick: modPick };
+})();
+
+// ════════════════════════════════════════════════════════════════════════════════
+//  (APEX 2.1.15) امور مالی و گزارش‌ها مطابقِ طرحِ v9 (فقط ظاهر؛ منطق و محاسبات دست‌نخورده)
+//  • خزانه‌ها: کارتِ «موجودیِ تمامیِ خزانه‌ها» با ارزها در ستون‌های جدا، دکمهٔ تبدیلِ ارزِ تمام‌عرض،
+//    کارت‌های خزانه با لبهٔ نارنجی/زمینهٔ متناوب، دکمهٔ «خزانه جدید» نارنجیِ گرد.
+//  • گزارش‌ها: «ارزها» در یک ردیف قرصی، فهرست‌های انتخاب دو ستونه، کارتِ نتیجه با ردیف‌های تمیز.
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    'use strict';
+    if (window.__apx2115fr) return; window.__apx2115fr = true;
+    var F = '#financial', R = '#reports', X = ':not(#_x)', DK = 'body.dark-mode ';
+    var c = [];
+    // پالت (همان v9)
+    c.push(F + X + ',' + R + X + '{--apx-bg:#F5F5F3;--apx-paper:#FFFFFF;--apx-ink:#21211F;--apx-muted:#646460;--apx-line:#E8E7E3;--apx-tint:#F1F1EE;--apx-acc:#AE4400;--apx-green:#087963;}');
+    c.push(DK + F + X + ',' + DK + R + X + '{--apx-bg:#101010;--apx-paper:#1E1E1E;--apx-ink:#FAF9F6;--apx-muted:#BBB9B4;--apx-line:#333333;--apx-tint:#282828;--apx-acc:#FF9449;--apx-green:#6FDFBE;}');
+
+    // ── خزانه‌ها ──
+    c.push(F + X + ' .fin-balance-bar{background:var(--apx-paper) !important;background-image:none !important;border:1px solid var(--apx-line) !important;border-radius:14px !important;box-shadow:none !important;padding:13px !important;display:flex !important;flex-direction:column !important;align-items:stretch !important;gap:10px !important;color:var(--apx-ink) !important;}');
+    c.push('@media (min-width:760px){' + F + X + ' .fin-balance-bar{max-width:720px !important;margin-left:auto !important;margin-right:auto !important;}' + R + X + ' .rp-filterbar{max-width:760px !important;margin-left:auto !important;margin-right:auto !important;}}');
+    c.push(F + X + ' .fin-balance-info{display:flex !important;flex-direction:column !important;align-items:center !important;gap:8px !important;width:100% !important;}');
+    c.push(F + X + ' .fin-balance-label{color:var(--apx-ink) !important;font-size:15px !important;font-weight:800 !important;text-align:center !important;}');
+    c.push(F + X + ' .fin-balance-amounts{display:flex !important;flex-wrap:wrap !important;justify-content:center !important;gap:0 !important;width:100% !important;}');
+    c.push(F + X + ' .fin-bal-amt{flex:1 1 0 !important;min-width:0 !important;text-align:center !important;color:var(--apx-ink) !important;font-size:clamp(15px,4.5vw,19px) !important;font-weight:800 !important;padding:2px 6px !important;overflow-wrap:anywhere !important;background:transparent !important;}');
+    c.push(F + X + ' .fin-bal-amt:not([style*="none"]) + .fin-bal-amt:not([style*="none"]){border-inline-start:1px solid var(--apx-line) !important;}');
+    c.push(F + X + ' .fin-transfer-btn{position:static !important;inset:auto !important;transform:none !important;width:100% !important;min-height:37px !important;justify-content:center !important;background:transparent !important;border:1px solid var(--apx-line) !important;color:var(--apx-ink) !important;border-radius:11px !important;font-size:12px !important;font-weight:700 !important;box-shadow:none !important;gap:7px !important;margin:0 !important;}');
+    c.push(F + X + ' .fin-transfer-btn i{color:var(--apx-green) !important;background:transparent !important;}');
+    c.push(F + X + ' .fin-cb-card{background:var(--apx-paper) !important;background-image:none !important;border:1px solid var(--apx-line) !important;border-radius:16px !important;padding:12px 14px !important;min-height:84px !important;color:var(--apx-ink) !important;box-shadow:none !important;position:relative !important;}');
+    c.push(F + X + ' #cash-boxes-list .fin-cb-card:nth-child(odd){box-shadow:2px -3px 0 -1px #FF8937 !important;}');
+    c.push(F + X + ' #cash-boxes-list .fin-cb-card:nth-child(even){background:var(--apx-bg) !important;}');
+    c.push(F + X + ' .fin-cb-name{color:var(--apx-ink) !important;font-size:16px !important;font-weight:800 !important;display:flex !important;align-items:center !important;gap:7px !important;overflow-wrap:anywhere !important;}');
+    c.push(F + X + ' .fin-cb-name::before{content:"\\f555";font-family:"Font Awesome 6 Free","Font Awesome 5 Free";font-weight:900;font-size:14px;color:var(--apx-acc);flex:none;}');
+    c.push(F + X + ' .fin-cb-balance{color:var(--apx-ink) !important;font-size:15px !important;font-weight:800 !important;text-align:left !important;margin-inline-start:21% !important;margin-top:2px !important;}');
+    c.push(F + X + ' .fin-cb-kebab{background:transparent !important;border:0 !important;box-shadow:none !important;color:var(--apx-muted) !important;}');
+    c.push(F + X + ' #floating-add-btn .person-fab-add,' + '#floating-add-btn' + X + ' .person-fab-add{background:#FF852F !important;color:#201509 !important;border:0 !important;box-shadow:0 5px 15px rgba(0,0,0,.2) !important;}');
+
+    // ── گزارش‌ها: ارزها در یک ردیف ──
+    c.push(R + X + ' .rp-filterbar{background:transparent !important;border:0 !important;box-shadow:none !important;}');
+    c.push(R + X + ' .rp-cur-box{display:grid !important;grid-template-columns:auto repeat(3,minmax(0,1fr)) !important;align-items:center !important;gap:4px !important;padding:5px !important;background:var(--apx-paper) !important;border:1px solid var(--apx-line) !important;border-radius:13px !important;box-shadow:none !important;width:100% !important;box-sizing:border-box !important;}');
+    c.push(R + X + ' .rp-cur-caption{padding:0 7px !important;font-weight:800 !important;font-size:12px !important;color:var(--apx-ink) !important;}');
+    c.push(R + X + ' .rp-cur-btn{min-height:36px !important;padding:3px 4px !important;white-space:nowrap !important;border:1px solid transparent !important;border-radius:9px !important;background:transparent !important;color:var(--apx-ink) !important;font-size:12px !important;font-weight:700 !important;box-shadow:none !important;}');
+    c.push(R + X + ' .rp-cur-btn.active{background:#FF872F !important;border-color:#FF872F !important;color:#23190E !important;}');
+    c.push(R + X + ' .rp-cur-onebar{grid-column:1/-1 !important;display:flex;gap:6px;justify-content:center;flex-wrap:wrap;}');
+    c.push(R + X + ' .rp-cur-pill{border-radius:9px !important;min-height:30px !important;}');
+    c.push(R + X + ' .rp-cur-pill.active{background:#FF872F !important;border-color:#FF872F !important;color:#23190E !important;}');
+    // نوعِ گزارش و زمان کنارِ هم
+    c.push(R + X + ' .rp-filterbar > .rp-filters-row{display:grid !important;grid-template-columns:repeat(2,minmax(0,1fr)) !important;gap:8px 9px !important;align-items:center !important;}');
+    c.push(R + X + ' .rp-filterbar > .rp-filters-row > .rp-cur-group{grid-column:1/-1 !important;}');
+    c.push(R + X + ' .rp-filterbar > .rp-filters-row > .rp-group{min-width:0 !important;width:auto !important;flex:none !important;margin:0 !important;}');
+    c.push(R + X + ' .rp-select,' + R + X + ' .rp-input{height:44px !important;border-radius:11px !important;background:var(--apx-paper) !important;border:1px solid var(--apx-line) !important;color:var(--apx-ink) !important;font-size:13px !important;box-shadow:none !important;width:100% !important;min-width:0 !important;text-overflow:ellipsis;}');
+    c.push(R + X + ' .rp-label{color:var(--apx-ink) !important;font-weight:700 !important;}');
+    c.push(R + X + ' input[type=checkbox]{accent-color:#FF852F !important;}');
+    // کارتِ نتیجه
+    c.push(R + X + ' .rp-persons-card,' + R + X + ' .pdc-card{background:var(--apx-paper) !important;border:1px solid var(--apx-line) !important;border-radius:16px !important;box-shadow:none !important;}');
+    c.push(R + X + ' .pdc-card > .dash-card-head{background:transparent !important;border:0 !important;padding:10px 12px !important;}');
+    c.push(R + X + ' .pdc-card .dash-card-title{color:var(--apx-ink) !important;font-size:14px !important;font-weight:800 !important;}');
+    c.push(R + X + ' .pdc-card .dash-card-title i{color:var(--apx-acc) !important;}');
+    c.push(R + X + ' .pdc-rows{border:1px solid var(--apx-line) !important;border-radius:12px !important;overflow:hidden !important;background:transparent !important;}');
+    c.push(R + X + ' .pdc-row{min-height:43px !important;padding:7px 8px !important;border:0 !important;border-top:1px solid var(--apx-line) !important;background:transparent !important;font-size:12px !important;color:var(--apx-ink) !important;}');
+    c.push(R + X + ' .pdc-rows > .pdc-row:first-child{border-top:0 !important;}');
+    c.push(R + X + ' .pdc-row-label{font-weight:800 !important;color:var(--apx-ink) !important;}');
+    c.push(R + X + ' .pdc-row:last-child .pdc-row-label{color:var(--apx-acc) !important;}');
+    c.push(R + X + ' .rp-dl-btn{border:1px solid var(--apx-line) !important;background:transparent !important;color:var(--apx-acc) !important;min-height:31px !important;width:31px !important;border-radius:9px !important;box-shadow:none !important;}');
+
+    var st = document.createElement('style'); st.id = 'apex-2115-finrep-css'; st.textContent = c.join('\n');
+    (document.head || document.documentElement).appendChild(st);
+})();
