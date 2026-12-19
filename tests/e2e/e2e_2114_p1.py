@@ -36,7 +36,7 @@ async def run(b, mod, W, dark):
     await page.fill('#global-search-transactions', '')
     # ۲) تب‌های امور مالی: یک ردیف، آیکن بالای نام
     await page.evaluate("() => showSection('financial')"); await page.wait_for_timeout(700)
-    ft = await page.evaluate("""() => [].filter.call(document.querySelectorAll('#apx-fh .apx-fh-tabs button'), b => b.getClientRects().length).map(b => { var r = b.getBoundingClientRect(), i = b.querySelector('i').getBoundingClientRect(); return [(b.getAttribute('data-k') || b.getAttribute('data-tab')), Math.round(r.top), Math.round(r.left), i.bottom <= r.top + r.height / 2 + 4, b.scrollWidth <= b.clientWidth + 1]; })""")
+    ft = await page.evaluate("""() => [].filter.call(document.querySelectorAll('#apx-fh-tabs button'), b => b.getClientRects().length).map(b => { var r = b.getBoundingClientRect(), i = b.querySelector('i').getBoundingClientRect(); return [(b.getAttribute('data-k') || b.getAttribute('data-tab')), Math.round(r.top), Math.round(r.left), i.bottom <= r.top + r.height / 2 + 4, b.scrollWidth <= b.clientWidth + 1]; })""")
     tops = set(x[1] for x in ft)
     order = [x[0] for x in sorted(ft, key=lambda x: -x[2])]
     check(T + 'finance: 4 tabs in one row, icon above label, no overflow', len(ft) == 4 and len(tops) == 1 and all(x[3] and x[4] for x in ft), ft)

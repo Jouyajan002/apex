@@ -23,6 +23,11 @@ async def fin(b, mod, W, dark):
             [].filter.call(document.querySelectorAll('.section.active .list-header-filter .filter-icon-btn'), x => x.offsetParent && /fa-bars|fa-filter/.test(x.innerHTML)).length]; }""")
     check(T + 'cashbox default; tabs inside header; orange active; old tabs hidden; no container; no sort/filter in header',
           st[0] and st[1] == 'financial' and st[2] == 'خزانه‌ها' and st[3] == ['خزانه‌ها'] and st[4] == 'rgb(255, 133, 47)' and st[5] == 'none' and st[6] == '0px' and st[7] == 0, st)
+    pl = await page.evaluate("""() => { var t = document.getElementById('apx-fh-tabs'), h = document.getElementById('apx-fh'), bar = document.getElementById('apx-fh-tabbar');
+        return [h.contains(t), !!bar && bar.contains(t), bar ? Math.round(bar.getBoundingClientRect().top - h.getBoundingClientRect().bottom) : null,
+            bar && document.getElementById('apx-fbar-cash') ? !!(bar.compareDocumentPosition(document.getElementById('apx-fbar-cash')) & 4) : null]; }""")
+    if W > 768: check(T + '(2.1.19) desktop/web: tabs below the header, above the filters', (not pl[0]) and pl[1] and abs(pl[2]) <= 2 and pl[3], pl)
+    else: check(T + 'mobile: tabs stay in the header', pl[0], pl)
     # جستجو و فیلترِ خزانه‌ها
     await page.fill('#apx-fh-q', 'میوند'); await page.wait_for_timeout(300)
     n = await page.evaluate("() => [].filter.call(document.querySelectorAll('#fin-cashbox .cash-box-card'), c => c.offsetParent).length")

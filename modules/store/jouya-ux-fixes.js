@@ -6305,6 +6305,15 @@ setTimeout(function () {
         'body.dark-mode .apx-fh-tabs button{border-color:#34352F;background:#292927;color:#F2F1EC;}',
         'body.dark-mode .apx-fh-tabs button[aria-selected="true"]{color:#11120F !important;}',
         '@media (max-width:420px){.apx-fh-tabs button{font-size:11px;min-height:48px;}}',
+        // نوارِ تب‌ها زیرِ هدر (ویب/دسکتاپ)
+        '.apx-fh-tabbar{position:sticky;z-index:10;background:var(--bg-body,#F0F3F8);padding:12px 16px 10px;border-bottom:1px solid #E8E7E3;}',
+        '.apx-fh-tabbar .apx-fh-tabs{margin:0 auto;max-width:820px;gap:10px;}',
+        '.apx-fh-tabbar .apx-fh-tabs button{background:#fff;border:1px solid #E2E8F0;color:#1E3A5F;min-height:58px;font-size:13px;box-shadow:0 1px 2px rgba(15,23,42,.04);}',
+        '.apx-fh-tabbar .apx-fh-tabs button:hover{background:#F8FAFC;border-color:#CBD5E1;}',
+        '.apx-fh-tabbar .apx-fh-tabs button i{font-size:18px;}',
+        'body.dark-mode .apx-fh-tabbar{background:#11120F;border-bottom-color:#34352F;}',
+        'body.dark-mode .apx-fh-tabbar .apx-fh-tabs button{background:#1F201D;border-color:#34352F;color:#F2F1EC;}',
+        'body.dark-mode .apx-fh-tabbar .apx-fh-tabs button:hover{background:#292927;}',
         // هدرِ قدیمیِ صفحه‌های این گروه، تب‌های قدیمی و منوهای مرتب‌سازی/فیلترِ هدر
         'section.apx-fh-on > .list-header-filter:not(.apx-fh){display:none !important;}',
         '#financial.apx-fh-on .financial-tabs-wrapper{display:none !important;}',
@@ -6327,11 +6336,11 @@ setTimeout(function () {
         fh.id = 'apx-fh';
         fh.innerHTML = '<h3 class="section-title-in-filter"><button class="btn-back-header" type="button" title="برگشت"><i class="fas fa-arrow-right"></i></button> <span class="apx-fh-t">خزانه‌ها</span></h3>' +
             '<input type="text" id="apx-fh-q" autocomplete="off" placeholder="">' +
-            '<div class="apx-fh-tabs" role="tablist" aria-label="تب‌های امور مالی">' + TABS.map(function (t) {
+            '<div class="apx-fh-tabs" id="apx-fh-tabs" role="tablist" aria-label="تب‌های امور مالی">' + TABS.map(function (t) {
                 return '<button type="button" role="tab" data-k="' + t.k + '" aria-selected="false"><i class="fas ' + t.ic + '"></i><span>' + esc(t.t) + '</span></button>';
             }).join('') + '</div>';
         fh.querySelector('.btn-back-header').addEventListener('click', function () { try { showSection('dashboard'); } catch (e) {} });
-        fh.querySelectorAll('.apx-fh-tabs button').forEach(function (b) { b.addEventListener('click', function () { go(b.getAttribute('data-k')); }); });
+        fh.querySelectorAll('#apx-fh-tabs button').forEach(function (b) { b.addEventListener('click', function () { go(b.getAttribute('data-k')); }); });
         var qi = fh.querySelector('#apx-fh-q');
         qi.addEventListener('input', function () { if (!cur) return; Q[cur.k] = qi.value; search(cur); });
         return fh;
@@ -6511,6 +6520,23 @@ setTimeout(function () {
     }
 
     // ── نشاندنِ هدر روی صفحهٔ فعال ──
+    // (2.1.19) ویب/دسکتاپ: تب‌ها زیرِ هدر و بالای فیلترها (نوارِ ثابت)؛ موبایل: مثلِ قبل داخلِ هدر
+    var tabBar = null;
+    function wide() { return (window.innerWidth || 0) > 768; }
+    function placeTabs(act, h) {
+        var tabs = $('apx-fh-tabs'); if (!tabs) return;
+        if (!tabBar) { tabBar = document.createElement('div'); tabBar.id = 'apx-fh-tabbar'; tabBar.className = 'apx-fh-tabbar'; }
+        if (wide()) {
+            if (tabs.parentNode !== tabBar) tabBar.appendChild(tabs);
+            if (tabBar.parentNode !== act || tabBar.previousElementSibling !== h) act.insertBefore(tabBar, h.nextSibling);
+            tabBar.style.top = (h.offsetHeight || 0) + 'px';
+        } else {
+            if (tabs.parentNode !== h) h.appendChild(tabs);
+            if (tabBar.parentNode) tabBar.parentNode.removeChild(tabBar);
+        }
+    }
+    var _rz = null;
+    window.addEventListener('resize', function () { clearTimeout(_rz); _rz = setTimeout(function () { if (cur) { try { sync(); } catch (e) {} } }, 120); });
     function sync() {
         var act = document.querySelector('.section.active');
         var t = act ? tabOfSec(act.id) : null;
@@ -6520,11 +6546,12 @@ setTimeout(function () {
         if (!t) { cur = null; return; }
         var h = buildHead();
         if (h.parentNode !== act) act.insertBefore(h, act.firstChild);
+        placeTabs(act, h);
         act.classList.add('apx-fh-on');
         cur = t;
         h.querySelector('.apx-fh-t').textContent = t.t;
         var qi = h.querySelector('#apx-fh-q'); qi.placeholder = t.ph; if (qi.value !== (Q[t.k] || '')) qi.value = Q[t.k] || '';
-        h.querySelectorAll('.apx-fh-tabs button').forEach(function (b) { b.setAttribute('aria-selected', String(b.getAttribute('data-k') === t.k)); });
+        document.querySelectorAll('#apx-fh-tabs button').forEach(function (b) { b.setAttribute('aria-selected', String(b.getAttribute('data-k') === t.k)); });
         // نوارِ فیلترِ همان تب
         if (t.k === 'cashbox') cashApply();
         else if (t.k === 'employee-management') { empBar(); if (Q[t.k]) search(t); else empCount(); }
