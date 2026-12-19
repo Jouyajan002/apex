@@ -73,7 +73,7 @@ async def module_side(b, mod, W, dark):
     await page.evaluate("() => { localStorage.setItem('dbLockHash', _hashLockPass('old-pass')); localStorage.setItem('dbLockEnabled', '1'); localStorage.setItem('jouya_user_account', JSON.stringify({email:'a@b.co'})); document.getElementById('app-lock-overlay').style.display = 'flex'; }")
     await page.wait_for_timeout(500)
     st = await page.evaluate("() => [!!document.getElementById('apx-lk-forgot'), !!document.getElementById('apx-lk-bio'), document.getElementById('apx-lk-bio').hidden]")
-    check(T + 'lock screen: email recovery link, fingerprint hidden until enabled', st == [True, True, True], st)
+    check(T + 'lock screen: email recovery link + fingerprint button always (2.1.18)', st == [True, True, False], st)
     # ── بازیابی با ایمیل ──
     sent = []
     async def otp(route):

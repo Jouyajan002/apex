@@ -5416,7 +5416,7 @@
     </div>
 
     <!-- صفحهٔ قفل برنامه (قفل ورود) — به‌صورت پیش‌فرض پنهان است -->
-    <div id="app-lock-overlay" class="jlk-overlay" style="display:none;">
+    <div id="app-lock-overlay" class="jlk-overlay" style="display:none;"><script>/* (APEX 2.1.18) قفل فوراً پیش از بارِ اسکریپت‌های سنگین نمایش داده شود */try{if(localStorage.getItem('dbLockEnabled')==='1'&&localStorage.getItem('dbLockHash')&&!window.__appUnlocked){document.currentScript.parentNode.style.display='flex';}}catch(e){}</script>
         <style>
             .jlk-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;
                 background:linear-gradient(135deg,#0f172a 0%,#1e293b 45%,#312e81 100%);

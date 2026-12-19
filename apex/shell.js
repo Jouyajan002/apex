@@ -80,20 +80,48 @@
         showNativeWindow();
     }
 
+    // (APEX 2.1.18) در «ساختِ حساب» چند ماژول هم‌زمان قابلِ انتخاب است (هر ماژول اطلاعاتِ جدای خودش را دارد)
+    function multi() { return state.tab === 'register' && MODS.length > 1 && !state.auth.guest; }
+    function selTypes() { if (!Array.isArray(state.types)) state.types = state.type ? [state.type] : []; return state.types; }
+    function isSel(id) { return multi() ? selTypes().indexOf(id) !== -1 : state.type === id; }
     function typeCards() {
-        return '<div class="apex-types" role="radiogroup" aria-label="نوعیتِ کسب‌وکار">' + MODS.map(function (m) {
-            return '<button type="button" role="radio" class="apex-type' + (state.type === m.id ? ' sel' : '') + '" data-type="' + esc(m.id) + '" aria-checked="' + (state.type === m.id) + '">' +
+        var mt = multi();
+        return '<div class="apex-types" role="' + (mt ? 'group' : 'radiogroup') + '" aria-label="نوعیتِ کسب‌وکار">' + MODS.map(function (m) {
+            return '<button type="button" role="' + (mt ? 'checkbox' : 'radio') + '" class="apex-type' + (isSel(m.id) ? ' sel' : '') + '" data-type="' + esc(m.id) + '" aria-checked="' + isSel(m.id) + '">' +
                 (ICONS[m.icon] || '') + '<span><b>' + esc(m.title) + '</b><small>' + esc(m.subtitle) + '</small></span></button>';
-        }).join('') + '</div>';
+        }).join('') + '</div>' + (mt ? '<div class="apex-thint">می‌توانید یک یا چند ماژول را انتخاب کنید؛ هر ماژول اطلاعاتِ جدای خودش را دارد.</div>' : '');
+    }
+    function paintTypes() {
+        root.querySelectorAll('.apex-type[data-type]').forEach(function (x) { var on = isSel(x.getAttribute('data-type')); x.classList.toggle('sel', on); x.setAttribute('aria-checked', on); });
     }
     function bindTypes(onChange) {
-        root.querySelectorAll('.apex-type').forEach(function (b) {
+        root.querySelectorAll('.apex-type[data-type]').forEach(function (b) {
             b.onclick = function () {
-                state.type = b.getAttribute('data-type');
-                root.querySelectorAll('.apex-type').forEach(function (x) { var on = x === b; x.classList.toggle('sel', on); x.setAttribute('aria-checked', on); });
+                var id = b.getAttribute('data-type');
+                if (multi()) {
+                    var t = selTypes(), i = t.indexOf(id);
+                    if (i === -1) t.push(id); else t.splice(i, 1);
+                    state.type = t[0] || null;
+                    hideExtraCodes();
+                } else { state.type = id; state.types = [id]; }
+                paintTypes();
                 onChange && onChange();
             };
         });
+    }
+    // کدهای جدا برای ماژول‌هایی که کدِ اصلی پوشش نمی‌دهد
+    function hideExtraCodes() { var x = document.getElementById('apex-xcodes'); if (x) { x.hidden = true; x.innerHTML = ''; } state.xcodeFor = null; }
+    function showExtraCodes(types) {
+        var x = document.getElementById('apex-xcodes'); if (!x) return;
+        var old = {}; x.querySelectorAll('input[data-xt]').forEach(function (i) { old[i.getAttribute('data-xt')] = i.value; });
+        state.xcodeFor = types.slice();
+        x.innerHTML = '<div class="apex-sec">کدِ فعال‌سازیِ ماژول‌های دیگر</div><p class="apex-bundle-p">کدِ بالا این ماژول‌ها را پوشش نمی‌دهد؛ برای هر کدام کدِ فعال‌سازیِ جدا بنویسید (یا کدِ چندماژوله بگیرید).</p>' +
+            types.map(function (t) {
+                var m = mod(t);
+                return '<label class="apex-f"><span>کدِ فعال‌سازیِ «' + esc(m ? m.title : t) + '» <i>*</i></span><input type="text" data-xt="' + esc(t) + '" id="r-code-' + esc(t) + '" dir="ltr" placeholder="APEX-XXXX-XXXX-XXXX" style="text-transform:uppercase;letter-spacing:1px;font-family:monospace" value="' + esc(old[t] || '') + '"><em class="apex-err" data-for="r-code-' + esc(t) + '"></em></label>';
+            }).join('');
+        x.hidden = false;
+        try { x.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
     }
     // (APEX 2.1.5) مثلِ صفحه‌های قبلیِ ماژول‌ها: چشمِ نمایشِ رمز و راهنمای زیرِ فیلد
     var EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -175,6 +203,7 @@
                 '<b>انتخابِ تصویر</b><em id="r-logo-name">انتخاب نشده</em><i class="apex-logo-pv" id="r-logo-pv" aria-hidden="true"></i></label></div>' +
                 field('r-code', 'کدِ فعال‌سازی', 'text', 'APEX-XXXX-XXXX-XXXX', true, ' dir="ltr" style="text-transform:uppercase;letter-spacing:1px;font-family:monospace"', 'کدِ فعال‌سازی را از فروشنده دریافت کنید و اینجا بنویسید.') +
                 '<div id="apex-bundle" class="apex-bundle" hidden></div>' +
+                '<div id="apex-xcodes" class="apex-bundle" hidden></div>' +
                 '<div id="apex-note" class="apex-note2"></div>' +
                 '<button type="button" id="apex-submit" class="apex-btn pri wide">ساختِ حساب و فعال‌سازی</button>' +
                 '<div class="apex-or"><span>یا</span></div>' +
@@ -270,6 +299,8 @@
         var code = val('r-code').toUpperCase();
         if (!code) { err('r-code', 'کدِ فعال‌سازی اجباری است.'); ok = false; }
         if (!ok) return;
+        // (APEX 2.1.18) چند ماژول انتخاب شده: کدِ اصلی + در صورتِ نیاز کدِ جدا برای هر ماژولِ دیگر
+        if (multi() && selTypes().length > 1) { registerMulti(code); return; }
         // (APEX 2.1.16) کدِ چندماژوله: اول ماژول‌های داخلِ کد نشان داده می‌شود تا کاربر انتخاب کند
         if (!bundleSel || state.bundleCode !== code) {
             busy(true, 'در حال بررسیِ کدِ فعال‌سازی…');
@@ -289,7 +320,47 @@
         if (!bundleSel.length) { err('apex-bundle', 'حداقل یک ماژول را انتخاب کنید.'); return; }
         finishRegister(code, bundleSel);
     }
-    function finishRegister(code, bundleSel) {
+    function registerMulti(code) {
+        var want = selTypes().filter(function (t) { return mod(t); });
+        busy(true, 'در حال بررسیِ کدهای فعال‌سازی…');
+        hideBundle();
+        post(CFG.supabaseUrl + '/rest/v1/rpc/apex_check_bundle', CFG.supabaseAnonKey, { p_code: code }).then(function (r) {
+            var j = r && r.ok ? r.json : null;
+            var mods = (j && Array.isArray(j.modules)) ? j.modules : [];
+            var covered = want.filter(function (t) { return mods.some(function (x) { return x.business_type === t && x.usable; }); });
+            if (!covered.length) {
+                busy(false, 'ساختِ حساب و فعال‌سازی');
+                var bad = mods.length ? (LIC_ERR[mods[0].error] || 'این کد برای ماژول‌های انتخاب‌شده نیست.') : 'کدِ فعال‌سازی معتبر نیست.';
+                err('r-code', bad); return;
+            }
+            var rest = want.filter(function (t) { return covered.indexOf(t) === -1; });
+            if (rest.length) {
+                var same = state.xcodeFor && state.xcodeFor.join(',') === rest.join(',');
+                if (!same) { busy(false, 'ساختِ حساب و فعال‌سازی'); showExtraCodes(rest); note('کدِ ماژول‌های دیگر را بنویسید و دوباره «ساختِ حساب و فعال‌سازی» را بزنید.', ''); return; }
+                var xs = rest.map(function (t) { var i = document.getElementById('r-code-' + t); return { type: t, code: String(i ? i.value : '').trim().toUpperCase() }; });
+                var miss = xs.filter(function (x) { return !x.code; });
+                if (miss.length) { busy(false, 'ساختِ حساب و فعال‌سازی'); miss.forEach(function (x) { err('r-code-' + x.type, 'کدِ این ماژول را بنویسید.'); }); return; }
+                // هر کدِ جدا برای همان ماژول بررسی می‌شود
+                Promise.all(xs.map(function (x) {
+                    return post(CFG.supabaseUrl + '/rest/v1/rpc/apex_check_license', CFG.supabaseAnonKey, { p_code: x.code, p_type: x.type }).then(function (rr) { return { x: x, j: rr && rr.ok ? rr.json : null }; }, function () { return { x: x, j: null }; });
+                })).then(function (res) {
+                    var badOne = false;
+                    res.forEach(function (o) {
+                        if (o.j && o.j.valid === false) {
+                            badOne = true;
+                            err('r-code-' + o.x.type, o.j.error === 'wrong_type' ? ('این کد مخصوصِ «' + ((mod(o.j.business_type) || {}).title || o.j.business_type) + '» است.') : (LIC_ERR[o.j.error] || 'کدِ فعال‌سازی معتبر نیست.'));
+                        }
+                    });
+                    if (badOne) { busy(false, 'ساختِ حساب و فعال‌سازی'); return; }
+                    finishRegister(code, covered, xs);
+                });
+                return;
+            }
+            hideExtraCodes();
+            finishRegister(code, covered, []);
+        }, function () { busy(false, 'ساختِ حساب و فعال‌سازی'); note('اتصال به سرور برقرار نشد؛ برای ساختِ حساب اینترنت لازم است.', 'bad'); });
+    }
+    function finishRegister(code, bundleSel, xcodes) {
         var email = val('r-email').toLowerCase(), pw = document.getElementById('r-pw').value || '';
         var type = state.type;
         var extra = [];
@@ -297,11 +368,12 @@
             if (bundleSel.indexOf(type) < 0) type = bundleSel[0];
             extra = bundleSel.filter(function (t) { return t !== type; });
         }
+        var extraCodes = {}; (xcodes || []).forEach(function (x) { if (x && x.type && x.code && x.type !== type) { extraCodes[x.type] = x.code; if (extra.indexOf(x.type) === -1) extra.push(x.type); } });
         if (!type) { busy(false, 'ساختِ حساب و فعال‌سازی'); err('apex-type', 'نوعیتِ کسب‌وکار را انتخاب کنید.'); return; }
         // ماژول‌های دیگرِ همین کد پس از ساختِ حساب (در خودِ برنامه) ساخته و فعال می‌شوند
         try {
             if (extra.length) window.__APEX.rawSet('__apex:pending_mods', JSON.stringify({ at: Date.now(), email: email, code: code,
-                list: extra.map(function (t) { return { type: t, name: val('r-biz') }; }) }));
+                list: extra.map(function (t) { var o = { type: t, name: val('r-biz') }; if (extraCodes[t]) o.code = extraCodes[t]; return o; }) }));
             else window.__APEX.rawDel('__apex:pending_mods');
         } catch (e) {}
         var prj = projectFor(type);

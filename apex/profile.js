@@ -327,7 +327,7 @@
             if (!it || !modById(it.type)) { step(i + 1); return; }
             B.rpc('apex_bootstrap_workspace', { p_type: it.type, p_name: it.name || null }).then(function (j) {
                 if (!j || !j.ok || !j.workspace_id) throw Object.assign(new Error((j && j.error) || 'bootstrap'), { hard: !!(j && j.error) });
-                return B.rpc('claim_license', { p_code: pend.code, p_workspace: j.workspace_id }).then(function (c) {
+                return B.rpc('claim_license', { p_code: it.code || pend.code, p_workspace: j.workspace_id })   /* (2.1.18) هر ماژول می‌تواند کدِ جدای خودش را داشته باشد */.then(function (c) {
                     if (c && c.ok) done.push(it.type);
                     else failed.push({ type: it.type, why: (c && c.error) || 'error' });
                 });
