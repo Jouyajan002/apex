@@ -51,7 +51,8 @@
         'proforma-order-form': 1, 'cashbox-form': 1,
         'cashbox-transfer-form-section': 1, 'cashbox-deposit-form-section': 1,
         'cashbox-withdraw-form-section': 1, 'currency-convert-form': 1,
-        'product-adj-form': 1, 'emp-ot-form': 1
+        'product-adj-form': 1, 'emp-ot-form': 1,
+        'apx-partner-form': 1   // (2.1.20) فورمِ شریک هم مثلِ دیگر فورم‌ها پیش از خروج می‌پرسد
     };
 
     function activeFormSectionId() {
@@ -355,7 +356,7 @@
     var FORMS = ['sales-form', 'purchase-form', 'receipt-form', 'payment-form', 'expense-form', 'person-form', 'product-form',
         'service-form', 'employee-form', 'sale-return-form', 'purchase-return-form', 'proforma-order-form', 'cashbox-form',
         'cashbox-transfer-form-section', 'cashbox-deposit-form-section', 'cashbox-withdraw-form-section', 'currency-convert-form',
-        'product-adj-form', 'emp-ot-form', 'meter-form', 'meter-reading-form'];
+        'product-adj-form', 'emp-ot-form', 'meter-form', 'meter-reading-form', 'apx-partner-form'];
     function activeForm() {
         for (var i = 0; i < FORMS.length; i++) {
             var el = document.getElementById(FORMS[i]);
@@ -2605,12 +2606,20 @@
     function rowValue(r) { return r.type === 'goods' ? num(r.qty) * num(r.price) : num(r.amount); }   // در ارزِ ردیف (برای جنس: ارزِ پایه)
     function rowBase(r) { return r.type === 'money' ? rowValue(r) * rowRate(r) : rowValue(r); }
     function rowName(r) {
-        if (r.type === 'money') { var b = cashboxes().filter(function (x) { return String(x.id) === String(r.cashbox); })[0]; return (b ? b.name : 'خزانه') + ' · ' + r.currency; }
-        if (r.type === 'goods') { var p = prodById(r.product); return 'جنس: ' + (p ? p.name : '—'); }
+        if (r.type === 'money') { var b = cashboxes().filter(function (x) { return String(x.id) === String(r.cashbox); })[0]; return (b ? b.name : (r.source === 'previous' ? 'سرمایهٔ قبلی در گردش' : 'خزانه')) + ' · ' + r.currency; }
+        if (r.type === 'goods') { var p = prodById(r.product); return 'جنس: ' + (p ? p.name : (r.source === 'previous' ? 'اجناسِ در گردش' : '—')); }
         return 'دارایی: ' + (r.asset || '—');
     }
     function rowText(r) { return r.type === 'money' ? fmt(rowValue(r)) + ' ' + r.currency : r.type === 'goods' ? fmt(num(r.qty)) + ' × ' + fmt(num(r.price)) + ' = ' + fmt(rowValue(r)) + ' ' + base() : fmt(rowValue(r)) + ' ' + base(); }
     function validateRow(r, out) {
+        // (2.1.20) سرمایهٔ قبلی: پول/جنسِ شریک که از قبل در گردشِ تجارت است → فقط ارزش لازم است (خزانه/گدام تغییر نمی‌کند)
+        if (r.source === 'previous') {
+            if (r.type === 'goods') { if (!(num(r.qty) > 0) || !(num(r.price) > 0)) return 'تعداد و ارزشِ فی واحدِ جنس باید بیشتر از صفر باشد.'; return ''; }
+            if (r.type === 'fixed' && !String(r.asset || '').trim()) return 'نامِ دارایی را بنویسید.';
+            if (!(num(r.amount) > 0)) return 'ارزشِ سرمایهٔ قبلی باید بیشتر از صفر باشد.';
+            if (r.type === 'money' && r.currency !== base() && !(num(r.rate) > 0)) return 'نرخِ تبدیلِ ' + r.currency + ' به ' + base() + ' را وارد کنید.';
+            return '';
+        }
         if (r.type === 'money') {
             if (!r.cashbox) return 'خزانه را انتخاب کنید.';
             if (!(num(r.amount) > 0)) return 'مقدارِ پول باید بیشتر از صفر باشد.';
@@ -2674,9 +2683,18 @@
         var tx = mode === 'tx', p = r.id, h = '';
         h += '<div class="apb-panel" data-row="' + p + '"><div class="apb-panelhead"><span>' + (tx ? 'دارایی / حسابِ مربوطه' : 'ردیفِ سرمایه ' + (idx + 1)) + '</span>' +
             (!tx && count > 1 ? '<button type="button" class="apb-rm" data-rm="' + p + '">حذفِ ردیف</button>' : '') + '</div>';
-        if (!tx) h += seg('source', [['new', 'سرمایهٔ جدید'], ['existing', 'سرمایهٔ موجود']], r.source);
+        if (!tx) h += seg('source', [['new', 'سرمایهٔ جدید'], ['previous', 'سرمایهٔ قبلی'], ['existing', 'سرمایهٔ موجود']], r.source);
+        var prev = !tx && r.source === 'previous';
+        if (prev) h += '<div class="apb-hint">سرمایهٔ قبلیِ شریک که از پیش در تجارت (به‌شکلِ پول یا جنس) در گردش است. فقط ارزشِ آن به سرمایهٔ شریک و سرمایهٔ قرارداد افزوده می‌شود؛ خزانه، گدام و سرمایهٔ مالک تغییر نمی‌کند.</div>';
         h += seg('type', [['money', 'پول'], ['goods', 'جنس'], ['fixed', 'دارایی']], r.type);
-        if (r.type === 'money') {
+        if (r.type === 'money' && prev) {
+            h += field('fa-wallet', '<input type="number" data-k="amount" min="0" step="any" placeholder="ارزشِ سرمایهٔ قبلی" value="' + esc(r.amount) + '"><select data-k="currency" class="apb-cur">' + opts(currencies().map(function (c) { return [c, c]; }), r.currency) + '</select>', 'apex-amt-field');
+            if (r.currency !== base()) h += field('fa-right-left', '<input type="number" data-k="rate" min="0" step="any" placeholder="نرخِ یک ' + esc(r.currency) + ' به ' + esc(base()) + '" value="' + esc(r.rate) + '">');
+        } else if (r.type === 'goods' && prev) {
+            h += field('fa-box', '<select data-k="product"><option value="">اجناسِ در گردش (اختیاری: انتخابِ جنس)</option>' + opts(products().map(function (x) { return [String(x.id), (x.name || '') + ' — ' + whName(x).name]; }), r.product) + '</select>');
+            h += '<div class="apb-grid">' + field('fa-cubes', '<input type="number" data-k="qty" min="0" step="any" placeholder="تعداد" value="' + esc(r.qty) + '">') +
+                field('fa-tag', '<input type="number" data-k="price" min="0" step="any" placeholder="ارزشِ فی واحد (' + esc(base()) + ')" value="' + esc(r.price) + '">') + '</div>';
+        } else if (r.type === 'money') {
             var boxes = cashboxes();
             h += field('fa-university', '<select data-k="cashbox"><option value="">' + (tx ? 'انتخابِ خزانه' : (r.source === 'existing' ? 'محلِ سرمایهٔ موجود (خزانه)' : 'محلِ ورودِ سرمایه (خزانه)')) + '</option>' +
                 opts(boxes.map(function (b) { return [String(b.id), b.name]; }), r.cashbox) + '</select>');
@@ -2914,9 +2932,11 @@
     function regList() { var k = $('apb-kind').value, role = $('apb-role').value; return (k === 'service' || (k === 'mudaraba' && role === 'manager')) ? [] : REG.rows; }
     function regPreview() {
         var s = pState(), list = regList(), total = 0, nw = 0;
-        list.forEach(function (r) { var v = rowBase(r); total += v; if (r.source === 'new') nw += v; });
-        var bs = currentCapital(s, $('apb-contract').value), den = bs + nw;
+        var pv = 0;
+        list.forEach(function (r) { var v = rowBase(r); total += v; if (r.source === 'new') nw += v; else if (r.source === 'previous') pv += v; });
+        var bs = currentCapital(s, $('apb-contract').value), den = bs + nw + pv;
         $('apb-regsum').innerHTML = line('سرمایهٔ قبلیِ قرارداد', fmt(bs) + ' ' + base()) + line('سرمایهٔ جدیدِ ورودی', '+' + fmt(nw) + ' ' + base(), 'apb-pos') +
+            (pv ? line('سرمایهٔ قبلیِ شریک (در گردش)', '+' + fmt(pv) + ' ' + base(), 'apb-pos') : '') +
             line('سرمایهٔ شریک', fmt(total) + ' ' + base()) + line('سهمِ محاسبه‌شده از سرمایه', den > 0 ? (total / den * 100).toFixed(2) + '%' : '0%') +
             '<div class="apb-hint">ارزِ مبنا ' + esc(base()) + ' است؛ سهم از مفاد جداگانه تعیین می‌شود.</div>';
     }
@@ -2974,7 +2994,7 @@
             s.ownerAlloc = alloc; s.owners = owners;
             Object.keys(partnersCap).forEach(function (id) { var op = s.partners.filter(function (x) { return x.id === id; })[0]; if (op) { var dv = num(op.capital) - partnersCap[id]; op.capital = r2(partnersCap[id]); hist(s, op, 'transferOut', dv, 'انتقالِ مالکیتِ سرمایه به ' + name, from); } });
             list.forEach(function (r) {
-                var v = rowBase(r), d = (r.source === 'new' ? 'ورودِ سرمایهٔ شریک ' : 'انتقالِ مالکیت به شریک ') + name + ': ' + rowName(r) + ' · ' + rowText(r);
+                var v = rowBase(r), d = (r.source === 'new' ? 'ورودِ سرمایهٔ شریک ' : r.source === 'previous' ? 'ثبتِ سرمایهٔ قبلیِ شریک (در گردش) ' : 'انتقالِ مالکیت به شریک ') + name + ': ' + rowName(r) + ' · ' + rowText(r);
                 if (r.source === 'new') physical(s, r, 1, from, d, p.id);
                 p.capital = r2(p.capital + v);
                 hist(s, p, 'initial', v, d, from, clone(r));
@@ -3082,6 +3102,7 @@
                 // ۳) دارایی و سرمایه/تخصیصِ مالک
                 Q.H.forEach(function (h) {
                     var r = h.detail; if (!r || !r.type) return;
+                    if (r.source === 'previous' && h.op === 'initial') return;   // (2.1.20) سرمایهٔ قبلی اثرِ فیزیکی نداشت
                     var sign = ({ initial: 1, increase: 1, decrease: -1, profit: -1, advance: -1, settle: -1 })[h.op]; if (!sign) return;
                     if (r.source === 'existing' && h.op === 'initial') {
                         var key = pp.contract + '|' + r.type + '|' + (r.type === 'money' ? r.cashbox + '|' + r.currency : r.type === 'goods' ? r.product : String(r.asset).trim());
@@ -5271,7 +5292,7 @@ setTimeout(function () {
     function bioState() { try { return JSON.parse(lsGet(BIO_KEY) || 'null'); } catch (e) { return null; } }
     function nativeAuth(N, reason) {
         return N.internalAuthenticate({ reason: reason, cancelTitle: 'انصراف', allowDeviceCredential: false,
-            androidTitle: 'ورود با اثرِ انگشت', androidSubtitle: reason, androidConfirmationRequired: false, androidBiometryStrength: 1 });
+            androidTitle: 'ورود با اثرِ انگشت', androidSubtitle: reason, androidConfirmationRequired: false });   // (2.1.20) بدونِ شرطِ «قوی»: هر حسگرِ قابلِ استفاده
     }
     function bioEnroll() {
         return bioSupport().then(function (kind) {
@@ -5303,12 +5324,12 @@ setTimeout(function () {
             bioSupport().then(function (k) {
                 if (!k) { if (err) err.textContent = noBioMsg(); return; }
                 bioEnroll().then(function () { unlockDone('اثرِ انگشت روی این دستگاه فعال شد ✓'); },
-                    function () { if (err) err.textContent = 'اثرِ انگشت تأیید نشد. دوباره امتحان کنید یا با رمز وارد شوید.'; });
+                    function (e) { if (err) err.textContent = (window.__apexGate && window.__apexGate.why) ? window.__apexGate.why(e) : 'اثرِ انگشت تأیید نشد. دوباره امتحان کنید یا با رمز وارد شوید.'; });
             });
             return;
         }
         bioVerify().then(function () { unlockDone(''); }, function (e) {
-            if (err) err.textContent = (e && /not_enrolled|unsupported/.test(e.message)) ? noBioMsg() : 'اثرِ انگشت تأیید نشد. دوباره امتحان کنید یا رمز را بنویسید.';
+            if (err) err.textContent = (e && /not_enrolled|unsupported/.test(e.message)) ? noBioMsg() : ((window.__apexGate && window.__apexGate.why) ? window.__apexGate.why(e) : 'اثرِ انگشت تأیید نشد. دوباره امتحان کنید یا رمز را بنویسید.');
         });
     }
 
@@ -5351,6 +5372,9 @@ setTimeout(function () {
             var st = bioState();
             bioSupport().then(function (k) {
                 var s = $('apx-bio-st'); if (!s) return;
+                if (!k && window.__apexBioSupport && window.__apexBioWhy) {   // (2.1.20) علتِ دقیق
+                    window.__apexBioSupport().then(function (r) { var s2 = $('apx-bio-st'); if (s2 && !r.k) s2.innerHTML = '<span style="color:#b45309">' + window.__apexBioWhy({ why: r.why }) + '</span>'; });
+                }
                 s.innerHTML = !k ? '<span style="color:#b45309">' + noBioMsg() + '</span>'
                     : (st ? '<span style="color:#16a34a"><i class="fas fa-check-circle"></i> فعال است</span>' : '<span>خاموش</span>');
                 $('apx-bio-on').hidden = !k || !!st; $('apx-bio-off').hidden = !st;
@@ -5360,7 +5384,7 @@ setTimeout(function () {
             var hasPass = false; try { hasPass = !!lsGet('dbLockHash'); } catch (e) {}
             if (!hasPass) { try { ssbShowMsg('اول رمزِ قفل را در همین بخش ثبت کنید؛ اثرِ انگشت کنارِ رمز کار می‌کند.', true); } catch (e) {} return; }
             bioEnroll().then(function () { try { ssbShowMsg('اثرِ انگشت فعال شد ✓'); } catch (e) {} paint(); },
-                function () { try { ssbShowMsg('فعال‌سازیِ اثرِ انگشت انجام نشد یا لغو شد.', true); } catch (e) {} paint(); });
+                function (e) { try { ssbShowMsg(window.__apexBioWhy ? window.__apexBioWhy(e) : 'فعال‌سازیِ اثرِ انگشت انجام نشد یا لغو شد.', true); } catch (x) {} paint(); });
         };
         $('apx-bio-off').onclick = function () { lsDel(BIO_KEY); try { ssbShowMsg('اثرِ انگشت خاموش شد.'); } catch (e) {} paint(); };
         paint();
@@ -6120,11 +6144,12 @@ setTimeout(function () {
 
     var K = {
         persons: { sec: 'persons-list', table: 'persons-table', search: 'global-search-persons', noun: 'شخص', sort: 'sort-menu-persons', filter: 'filter-menu-persons',
-            labels: ['نام شخص', 'مانده', 'وضعیت'], tags: [['baqi', 'باقیداری', 'apx-red'], ['talab', 'طلب', 'apx-blue']] },
+            labels: ['نام شخص', 'مانده', 'وضعیت'], tags: [['baqi', 'باقیداری', 'apx-red'], ['talab', 'طلب', 'apx-blue'], ['z', 'تصفیه', 'apx-grey']], pill: 'filter-person-type', hideSel: ['filter-person-balance'] },
         products: { sec: 'products-list', table: 'products-table', search: 'global-search-products', noun: 'جنس', sort: 'sort-menu-products', filter: 'filter-menu-products',
-            labels: ['نام جنس', 'موجودی', 'قیمت فروش'], tags: [['ok', 'موجود', 'apx-green'], ['out', 'تمام‌شده', 'apx-grey'], ['low', 'کمبود', 'apx-orange']] }
+            labels: ['نام جنس', 'موجودی', 'قیمت فروش'], tags: [['ok', 'موجود', 'apx-green'], ['low', 'کمبود', 'apx-orange'], ['out', 'تمام‌شده', 'apx-grey']], pill: 'filter-product-category', hideSel: ['filter-stock-status'] }
     };
-    var TAG = { persons: '', products: '' };
+    // (2.1.20) فیلترهای فشرده مثلِ «لیست ورودی و خروجی جنس»: دکمه‌های نوع/کتگوری + تیک‌های وضعیت (همه روشن)
+    var OFF = { persons: {}, products: {} };
 
     // ── ساختِ نوارِ زیرِ هدر ──
     function build(k) {
@@ -6141,11 +6166,10 @@ setTimeout(function () {
         });
         var bar = document.createElement('div');
         bar.className = 'apx-dbar';
-        bar.innerHTML = '<div class="apx-dmet' + (k === 'persons' ? ' apx-dmet2' : '') + '">' + L.tags.map(function (t) {
-            return '<button type="button" class="apx-dm ' + t[2] + '" data-t="' + t[0] + '" aria-pressed="false"><span>' + t[1] + '</span><div class="apx-dmv"></div></button>';
-        }).join('') + '</div>' +
-            '<div class="apx-dctl"></div>' +
-            '<div class="apx-dfoot"><span class="apx-dcount"></span><button type="button" class="apx-dreset">همه</button><span class="apx-dsp"></span></div>';
+        bar.innerHTML = '<div class="apx-dnav"><span class="apx-dpills" role="group"></span><span class="apx-dctl"></span></div>' +
+            '<div class="apx-dflow">' + L.tags.map(function (t) {
+                return '<button type="button" class="apx-dm ' + t[2] + '" data-t="' + t[0] + '" aria-pressed="true"><span class="apx-ck"><i class="fas fa-check"></i></span><span class="apx-dml">' + t[1] + '</span><span class="apx-dmv"></span></button>';
+            }).join('') + '<span class="apx-dcount"></span><button type="button" class="apx-dreset">همه</button></div>';
         tc.parentNode.insertBefore(bar, tc);
         // همان منوهای فیلتر و مرتب‌سازی (با همان کار) داخلِ نوار
         var ctl = bar.querySelector('.apx-dctl');
@@ -6171,7 +6195,7 @@ setTimeout(function () {
         tc.classList.add('apx-dledger');
 
         bar.querySelectorAll('.apx-dm').forEach(function (b) {
-            b.addEventListener('click', function () { var t = b.getAttribute('data-t'); TAG[k] = TAG[k] === t ? '' : t; apply(k); });
+            b.addEventListener('click', function () { var t = b.getAttribute('data-t'); OFF[k][t] = !OFF[k][t]; apply(k); });
         });
         bar.querySelector('.apx-dreset').addEventListener('click', function () { resetAll(k); });
         var q = $(L.search); if (q) q.addEventListener('input', function () { later(k); });
@@ -6186,7 +6210,7 @@ setTimeout(function () {
         later(k);
     }
     function resetAll(k) {
-        var L = K[k]; TAG[k] = '';
+        var L = K[k]; OFF[k] = {};
         var fm = $(L.filter); if (fm) fm.querySelectorAll('select').forEach(function (s) { s.value = s.options[0] ? s.options[0].value : 'all'; });
         var sm = $(L.sort), ss = sm && sm.querySelector('select'); if (ss) ss.value = '';
         var q = $(L.search); if (q) q.value = '';
@@ -6299,6 +6323,32 @@ setTimeout(function () {
         }
     }
 
+    // ── دکمه‌های نوع (اشخاص) / کتگوری (اجناس) — همان select اصلی را تنظیم می‌کنند ──
+    function pills(k) {
+        var L = K[k], sec = $(L.sec); if (!sec) return;
+        var box = sec.querySelector('.apx-dpills'), sel = $(L.pill); if (!box || !sel) return;
+        var opts = [];
+        Array.prototype.forEach.call(sel.options, function (o) { opts.push([o.value, o.value === 'all' ? 'همه' : o.textContent]); });
+        if (k === 'products') {
+            try { var d = DB(); ((d.getProducts && d.getProducts()) || []).forEach(function (p) { var c = p.categoryMain; if (c && !opts.some(function (o) { return o[0] === c; })) opts.push([c, c]); }); } catch (e) {}
+        }
+        var sig = opts.map(function (o) { return o[0]; }).join('|') + '#' + sel.value;
+        if (box.getAttribute('data-sig') === sig) return;
+        box.setAttribute('data-sig', sig);
+        box.innerHTML = opts.map(function (o) { return '<button type="button" data-v="' + esc(o[0]) + '" aria-pressed="' + (sel.value === o[0]) + '">' + esc(o[1]) + '</button>'; }).join('');
+        box.querySelectorAll('button').forEach(function (b) {
+            b.addEventListener('click', function () {
+                var v = b.getAttribute('data-v');
+                if (!sel.querySelector('option[value="' + v.replace(/"/g, '\\"') + '"]')) { var o = document.createElement('option'); o.value = v; o.textContent = v; sel.appendChild(o); }
+                sel.value = v;
+                try { sel.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) {}
+                try { if (typeof applyAdvancedFilter === 'function') applyAdvancedFilter(k); } catch (e) {}
+                var L2 = K[k]; [L2.filter, L2.sort].forEach(function (id) { var m = $(id); if (m) m.style.display = ''; });
+                later(k);
+            });
+        });
+    }
+
     // ── فیلترِ کارت‌ها + شمار + خلاصه ──
     function apply(k) {
         var L = K[k], sec = $(L.sec), table = $(L.table); if (!sec || !table) return;
@@ -6306,27 +6356,31 @@ setTimeout(function () {
         var FIRST = { 'filter-person-type': 'همه انواع', 'filter-person-balance': 'همه حساب‌ها', 'filter-product-category': 'همه کتگوری‌ها', 'filter-stock-status': 'همه وضعیت‌ها' };
         Object.keys(FIRST).forEach(function (id) { var s0 = $(id); if (s0 && s0.options[0] && s0.options[0].value === 'all' && s0.options[0].text !== FIRST[id]) s0.options[0].text = FIRST[id]; });
         var rows = Array.prototype.slice.call(table.querySelectorAll('tbody > tr')).filter(function (r) { return r.querySelector('.apx-dd'); });
-        var tag = TAG[k], shown = 0, sum = {}, cnt = { ok: 0, out: 0, low: 0 };
+        var off = OFF[k], shown = 0, sum = {}, cnt = { ok: 0, out: 0, low: 0, z: 0, baqi: 0, talab: 0 };
+        (L.hideSel || []).forEach(function (id) { var hs = $(id); if (hs && hs.value !== 'all' && hs.querySelector('option[value="all"]')) { hs.value = 'all'; } });
+        pills(k);
         rows.forEach(function (r) {
             var c = r.querySelector('.apx-dd'), t = c.getAttribute('data-apx-t');
             if (k === 'persons') {
                 var B = parts((c.querySelector('.person-card-balance span') || {}).textContent), D = parts((c.querySelector('.person-card-debt span') || {}).textContent);
                 B.forEach(function (x) { sum.baqi = sum.baqi || {}; sum.baqi[x.c] = (sum.baqi[x.c] || 0) + x.n; });
                 D.forEach(function (x) { sum.talab = sum.talab || {}; sum.talab[x.c] = (sum.talab[x.c] || 0) + x.n; });
-                var ok = !tag || (tag === 'baqi' ? B.length > 0 : D.length > 0);
-            } else { cnt[t] = (cnt[t] || 0) + 1; var ok = !tag || t === tag; }
+                var tg = []; if (B.length) tg.push('baqi'); if (D.length) tg.push('talab'); if (!tg.length) tg.push('z');
+                tg.forEach(function (x) { cnt[x]++; });
+                var ok = tg.some(function (x) { return !off[x]; });
+            } else { cnt[t] = (cnt[t] || 0) + 1; var ok = !off[t]; }
             r.classList.toggle('apx-dhide', !ok);
             if (ok && r.style.display !== 'none') shown++;
         });
         bar.querySelectorAll('.apx-dm').forEach(function (b) {
             var t = b.getAttribute('data-t'), v = b.querySelector('.apx-dmv');
-            b.setAttribute('aria-pressed', String(tag === t));
-            if (k === 'persons') {
+            b.setAttribute('aria-pressed', String(!off[t]));
+            if (k === 'persons' && t !== 'z') {
                 var m = sum[t] || {}, keys = Object.keys(m).sort(function (a, z) { return a === 'AFN' ? -1 : z === 'AFN' ? 1 : a.localeCompare(z); });
-                v.innerHTML = keys.length ? keys.map(function (c) { return '<b><bdi dir="ltr">' + fmt(m[c]) + '</bdi><em>' + esc(curName(c)) + '</em></b>'; }).join('') : '<b><bdi>0</bdi></b>';
+                v.innerHTML = keys.length ? keys.map(function (c) { return '<b><bdi dir="ltr">' + fmt(m[c]) + '</bdi><em>' + esc(curName(c)) + '</em></b>'; }).join('<i>·</i>') : '<b><bdi>0</bdi></b>';
             } else v.innerHTML = '<b><bdi>' + fmt(cnt[t] || 0) + '</bdi></b>';
         });
-        var any = !!tag;
+        var any = Object.keys(off).some(function (x) { return off[x]; });
         var fm = $(L.filter); if (fm) fm.querySelectorAll('select').forEach(function (s) { if (s.value && s.value !== 'all') any = true; });
         var q = $(L.search); if (q && q.value.trim()) any = true;
         var ss = $(L.sort) && $(L.sort).querySelector('select'); if (ss && ss.value) any = true;
@@ -6338,31 +6392,31 @@ setTimeout(function () {
     var D = '.apx-dir', X = ':not(#_d)';
     var css = [
         D + ' .list-header-filter .apx-dhide{display:none !important;}',
-        '.apx-dbar{display:flex;flex-direction:column;gap:10px;margin:12px auto 8px;padding:0 12px;max-width:1180px;width:100%;box-sizing:border-box;}',
-        '.apx-dmet{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}',
-        '.apx-dmet.apx-dmet2{grid-template-columns:repeat(2,minmax(0,1fr));}',
-        '.apx-dm{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:74px;padding:10px 8px;border-radius:16px;border:1px solid #E8E7E3;background:#fff;color:#21211F;font:inherit;cursor:pointer;text-align:center;}',
-        '.apx-dmet2 .apx-dm{align-items:flex-start;text-align:right;padding:12px 14px;}',
-        '.apx-dm > span{font-size:12.5px;color:#646460;font-weight:600;}',
-        '.apx-dmv{display:flex;flex-direction:column;gap:2px;width:100%;}',
-        '.apx-dmet2 .apx-dmv b + b{border-top:1px solid #E8E7E3;padding-top:4px;}',
-        '.apx-dmv b{font-size:19px;font-weight:800;display:flex;align-items:baseline;gap:6px;justify-content:inherit;}',
-        '.apx-dm:not(.apx-dmet2 *) .apx-dmv b{justify-content:center;}',
-        '.apx-dmv em{font-style:normal;font-size:11px;font-weight:600;color:#646460;}',
-        '.apx-dm[aria-pressed="true"]{border-color:#FF852F;box-shadow:0 0 0 2px #FF852F33;}',
-        '.apx-dm.apx-red .apx-dmv b{color:#D63139;}.apx-dm.apx-blue .apx-dmv b{color:#176BD4;}.apx-dm.apx-green .apx-dmv b{color:#2F9E6B;}.apx-dm.apx-grey .apx-dmv b{color:#646460;}.apx-dm.apx-orange .apx-dmv b{color:#C2410C;}',
-        '.apx-dctl{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;justify-content:flex-start;}',
-        '.apx-dctl .filter-menu.apx-dinline,.apx-dctl .sort-menu.apx-dinline{display:contents !important;position:static !important;}',
+        '.apx-dbar{display:flex;flex-direction:column;align-items:center;gap:8px;margin:10px auto 8px;padding:0 10px;width:100%;box-sizing:border-box;}',
+        '.apx-dbar *{box-sizing:border-box;}',
+        '.apx-dnav,.apx-dflow{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;max-width:100%;}',
+        '.apx-dpills{display:contents;}',
+        '.apx-dpills button,.apx-dm,.apx-dctl .apx-dinline select{font:inherit !important;font-size:13px !important;min-height:34px !important;height:34px !important;padding:0 12px !important;border-radius:10px !important;border:1px solid #E8E7E3 !important;background:transparent !important;color:#646460 !important;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;box-shadow:none !important;}',
+        '.apx-dpills button[aria-pressed="true"]{color:#AE4400 !important;border-color:#FF852F !important;font-weight:700;}',
+        '.apx-dctl{display:inline-flex;gap:6px;align-items:center;}',
+        '.apx-dctl .filter-menu.apx-dinline{display:none !important;}',
+        '.apx-dctl .sort-menu.apx-dinline{display:contents !important;position:static !important;}',
         '.apx-dctl .apx-dinline h4,.apx-dctl .apx-dinline label{display:none !important;}',
-        '.apx-dctl .apx-dinline .filter-row{display:contents !important;}',
-        '.apx-dctl .apx-dinline .filter-group{display:block !important;margin:0 !important;flex:1 1 140px !important;width:auto !important;min-width:0 !important;}',
-        '.apx-dctl .apx-dinline select{width:100% !important;height:44px !important;min-height:44px !important;line-height:normal !important;border-radius:12px !important;border:1px solid #E8E7E3 !important;background:#fff !important;color:#21211F !important;font:inherit !important;font-size:13px !important;padding:0 10px !important;margin:0 !important;box-sizing:border-box !important;}',
-        '.apx-dctl .sort-menu.apx-dinline select{flex:1 1 140px !important;width:auto !important;min-width:0 !important;}',
-        '.apx-dfoot{display:flex;align-items:center;justify-content:space-between;font-size:12.5px;color:#646460;padding:0 2px;}',
-        '.apx-dreset{border:0;background:transparent;color:#AE4400;font:inherit;font-weight:700;cursor:pointer;padding:2px 6px;}',
-        '.apx-dsp{min-width:40px;}',
+        '.apx-dctl .apx-dinline select{width:auto !important;min-width:0 !important;max-width:190px !important;line-height:normal !important;padding:0 8px !important;color:#21211F !important;}',
+        '.apx-dm .apx-ck{width:15px;height:15px;border:1.6px solid currentColor;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;font-size:9px;}',
+        '.apx-dm[aria-pressed="false"] .apx-ck i{display:none;}',
+        '.apx-dm[aria-pressed="false"]{opacity:.75;}',
+        '.apx-dm .apx-dml{font-weight:700;}',
+        '.apx-dmv{display:inline-flex;align-items:baseline;gap:4px;font-size:12.5px;}',
+        '.apx-dmv b{font-weight:800;display:inline-flex;align-items:baseline;gap:3px;}.apx-dmv em{font-style:normal;font-size:10.5px;font-weight:600;opacity:.8;}.apx-dmv i{font-style:normal;opacity:.6;}',
+        '.apx-dm.apx-red[aria-pressed="true"]{color:#D63139 !important;border-color:#D63139 !important;}.apx-dm.apx-blue[aria-pressed="true"]{color:#176BD4 !important;border-color:#176BD4 !important;}',
+        '.apx-dm.apx-green[aria-pressed="true"]{color:#2F9E6B !important;border-color:#2F9E6B !important;}.apx-dm.apx-orange[aria-pressed="true"]{color:#C2410C !important;border-color:#C2410C !important;}',
+        '.apx-dm.apx-grey[aria-pressed="true"]{color:#21211F !important;border-color:#A3A29A !important;}',
+        '.apx-dcount{font-size:11.5px;color:#646460;margin-inline-start:4px;}',
+        '.apx-dreset{border:0;background:transparent;color:#AE4400;font:inherit;font-size:12px;font-weight:700;cursor:pointer;padding:2px 6px;}',
+        '.apx-dreset:not(.on){display:none;}',
         // فهرستِ یکپارچه
-        D + ' .apx-dledger' + X + '{max-width:1180px;margin:0 auto 90px !important;border:1px solid #E8E7E3 !important;border-radius:18px !important;background:#fff !important;overflow:hidden !important;padding:0 !important;box-shadow:none !important;width:calc(100% - 24px);}',
+        D + ' .apx-dledger' + X + '{max-width:none;margin:0 auto 90px !important;border:1px solid #E8E7E3 !important;border-radius:18px !important;background:#fff !important;overflow:hidden !important;padding:0 !important;box-shadow:none !important;width:calc(100% - 24px);}',
         D + ' .apx-dlab{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr) minmax(0,1fr) 40px;gap:8px;padding:10px 16px;background:#F1F1EE;color:#646460;font-size:12px;font-weight:600;border-bottom:1px solid #E8E7E3;}',
         D + ' .apx-dlab span:nth-child(n+2){text-align:center;}',
         D + ' .apx-dledger table,' + D + ' .apx-dledger tbody,' + D + ' .apx-dledger tr,' + D + ' .apx-dledger td{display:block !important;width:100% !important;border:0 !important;padding:0 !important;margin:0 !important;background:transparent !important;box-shadow:none !important;}',
@@ -6393,16 +6447,19 @@ setTimeout(function () {
             D + ' .apx-dd .person-card-avatar,' + D + ' .apx-dd .product-card-img{width:34px !important;height:34px !important;min-width:34px !important;}' +
             D + ' .apx-did .person-card-name,' + D + ' .apx-did .product-card-name{font-size:13px !important;}' +
             D + ' .apx-dval bdi,' + D + ' .apx-dprice bdi{font-size:13.5px;}' +
-            '.apx-dmv b{font-size:16px;}.apx-dm{min-height:64px;padding:8px 6px;border-radius:14px;}' +
-            '.apx-dbar{padding:0 8px;}' + D + ' .apx-dledger' + X + '{width:calc(100% - 16px);}' +
+            '.apx-dpills button,.apx-dm,.apx-dctl .apx-dinline select{font-size:12px !important;height:32px !important;min-height:32px !important;padding:0 9px !important;}' +
+            '.apx-dbar{padding:0 6px;}' + D + ' .apx-dledger' + X + '{width:calc(100% - 12px);}' +
         '}',
         // تاریک
-        'body.dark-mode .apx-dm{background:#1F201D;border-color:#34352F;color:#F2F1EC;}body.dark-mode .apx-dctl .apx-dinline select{background:#1F201D !important;border-color:#34352F !important;color:#F2F1EC !important;}',
-        'body.dark-mode .apx-dm > span,body.dark-mode .apx-dmv em,body.dark-mode .apx-dfoot{color:#A3A29A;}',
-        'body.dark-mode .apx-dmet2 .apx-dmv b + b{border-color:#34352F;}',
-        'body.dark-mode .apx-dm.apx-red .apx-dmv b,body.dark-mode ' + D + ' .apx-red{color:#F26B6B;}body.dark-mode .apx-dm.apx-blue .apx-dmv b,body.dark-mode ' + D + ' .apx-blue{color:#66ACFF;}',
-        'body.dark-mode .apx-dm.apx-green .apx-dmv b,body.dark-mode ' + D + ' .apx-green{color:#4CC38A;}body.dark-mode .apx-dm.apx-orange .apx-dmv b,body.dark-mode ' + D + ' .apx-orange{color:#FF9449;}',
-        'body.dark-mode .apx-dm.apx-grey .apx-dmv b,body.dark-mode ' + D + ' .apx-grey{color:#A3A29A;}',
+        'body.dark-mode .apx-dpills button,body.dark-mode .apx-dm,body.dark-mode .apx-dctl .apx-dinline select{border-color:#34352F !important;color:#A3A29A !important;}',
+        'body.dark-mode .apx-dctl .apx-dinline select{color:#F2F1EC !important;background:#11120F !important;}',
+        'body.dark-mode .apx-dpills button[aria-pressed="true"]{color:#FF852F !important;border-color:#FF852F !important;}',
+        'body.dark-mode .apx-dm.apx-red[aria-pressed="true"],body.dark-mode ' + D + ' .apx-red{color:#F26B6B !important;border-color:#F26B6B !important;}',
+        'body.dark-mode .apx-dm.apx-blue[aria-pressed="true"],body.dark-mode ' + D + ' .apx-blue{color:#66ACFF !important;border-color:#66ACFF !important;}',
+        'body.dark-mode .apx-dm.apx-green[aria-pressed="true"],body.dark-mode ' + D + ' .apx-green{color:#4CC38A !important;border-color:#4CC38A !important;}',
+        'body.dark-mode .apx-dm.apx-orange[aria-pressed="true"],body.dark-mode ' + D + ' .apx-orange{color:#FF9449 !important;border-color:#FF9449 !important;}',
+        'body.dark-mode .apx-dm.apx-grey[aria-pressed="true"]{color:#F2F1EC !important;border-color:#5A5A52 !important;}body.dark-mode ' + D + ' .apx-grey{color:#A3A29A;}',
+        'body.dark-mode .apx-dcount{color:#A3A29A;}',
         'body.dark-mode .apx-dreset{color:#FF9449;}',
         'body.dark-mode ' + D + ' .apx-dledger' + X + '{background:#1F201D !important;border-color:#34352F !important;}',
         'body.dark-mode ' + D + ' .apx-dlab{background:#292927;color:#A3A29A;border-color:#34352F;}',
@@ -6418,4 +6475,746 @@ setTimeout(function () {
     boot();
     window.addEventListener('jouya-data-change', function () { pmap = prmap = null; later('persons'); later('products'); });
     window.__apxDir = { decorate: decorate, apply: apply, later: later, reset: resetAll };
+})();
+// ════════════════════════════════════════════════════════════════════════════════
+//  (APEX 2.1.20) ظاهر و انتخاب
+//   ۱) دکمهٔ برگشت در همهٔ صفحه‌ها با رفتنِ موس نارنجی می‌شود (روشن و تاریک)
+//   ۲) جدولِ «اجناس و خدمات» در بل‌ها مثلِ شیتِ اکسل ساده است: با رفتنِ موس ردیف بلند/سایه‌دار نمی‌شود؛
+//      آیکن‌های عملیاتِ آخرِ هر ردیف فقط رنگِ خودشان عوض می‌شود (حذف سرخ، افزودن سبز، کم‌کردن سفید/تیره)
+//   ۳) انتخابِ اجناس/اشخاص برای «انتقالِ گدام» و «گزارش» درست مثلِ انتخابِ جنس از گدام در بلِ فروش:
+//      روی «انتخاب» (یا کارتِ شخص) بزنید → همان لحظه افزوده و به فورم برگردانده می‌شود؛ نوارِ جداگانهٔ
+//      «افزودن به …» دیگر نیست. انتخاب‌های قبلی حفظ می‌شوند. منطقِ فورم‌ها/گزارش‌ها دست نخورده است.
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    if (typeof document === 'undefined' || window.__apex2120ui) return;
+    window.__apex2120ui = true;
+
+    var OR = '#FF852F';
+    var BACK = '.btn-back-header,.ssb-back-btn,.jouya-pp-back,.apex-ovl-back';
+    function hov(sel) { return sel.split(',').map(function (s) { return 'body ' + s + ':hover:not(#_b):not(#_c),body ' + s + ':focus-visible:not(#_b):not(#_c)'; }).join(','); }
+    var BILLT = '.ps-items-table,#sales-items-table,#purchase-items-table,#sr-items-table,#pr-items-table,.bill-flex-table,.bill-items-box table';
+    function rowHov(sel) { return sel.split(',').map(function (s) { return 'body ' + s + ' tbody tr:hover:not(#_r)'; }).join(','); }
+
+    var css = [
+        hov(BACK) + '{background:' + OR + ' !important;background-image:none !important;color:#fff !important;border-color:' + OR + ' !important;}',
+        hov(BACK).replace(/:hover:not\(#_b\):not\(#_c\)/g, ':hover:not(#_b):not(#_c) i').replace(/:focus-visible:not\(#_b\):not\(#_c\)/g, ':focus-visible:not(#_b):not(#_c) i') + '{color:#fff !important;}',
+        // جدولِ اقلامِ بل: بدونِ بلندشدن/سایه
+        rowHov(BILLT) + '{transform:none !important;box-shadow:none !important;z-index:auto !important;border-radius:0 !important;background-color:rgba(100,116,139,.05) !important;}',
+        rowHov(BILLT).replace(/body /g, 'body.dark-mode ') + '{background-color:rgba(242,241,236,.03) !important;}',
+        // پمپ: دکمه‌های «+» و «حذف» آخرِ ردیف — فقط آیکن (بدونِ پس‌زمینه)، رنگ با رفتنِ موس
+        'body .ps-row-add:not(#_a),body .ps-row-del:not(#_a){background:transparent !important;box-shadow:none !important;border:0 !important;color:#64748b !important;}',
+        'body.dark-mode .ps-row-add:not(#_a),body.dark-mode .ps-row-del:not(#_a){color:#A3A29A !important;}',
+        'body .ps-row-add:hover:not(#_a){color:#16a34a !important;}body .ps-row-del:hover:not(#_a){color:#dc2626 !important;}',
+        'body.dark-mode .ps-row-add:hover:not(#_a){color:#4CC38A !important;}body.dark-mode .ps-row-del:hover:not(#_a){color:#F26B6B !important;}',
+        // آیکن‌های عملیات: فقط رنگِ آیکن
+        'body .bill-act-btn:hover:not(#_a),body .bill-act-btn:focus-visible:not(#_a),body .bill-act-btn:active:not(#_a){background:transparent !important;box-shadow:none !important;}',
+        'body .bill-act-btn.bill-act-del:hover:not(#_a){color:#dc2626 !important;}',
+        'body .bill-act-btn.bill-act-plus:hover:not(#_a){color:#16a34a !important;}',
+        'body .bill-act-btn.bill-act-minus:hover:not(#_a){color:#0f172a !important;}',
+        'body .bill-act-btn.bill-act-more:hover:not(#_a){color:' + OR + ' !important;}',
+        'body.dark-mode .bill-act-btn.bill-act-del:hover:not(#_a){color:#F26B6B !important;}',
+        'body.dark-mode .bill-act-btn.bill-act-plus:hover:not(#_a){color:#4CC38A !important;}',
+        'body.dark-mode .bill-act-btn.bill-act-minus:hover:not(#_a){color:#ffffff !important;}',
+        // پمپ: دکمهٔ حذفِ ردیفِ بل (btn-icon btn-danger) — فقط رنگِ آیکن
+        'body #sales-items-body .btn-icon.btn-danger:hover:not(#_a),body #purchase-items-body .btn-icon.btn-danger:hover:not(#_a){box-shadow:none !important;transform:none !important;}',
+        // FABِ «ثبت شریک جدید»/«ثبت جدید» از همان ابتدا سرِ جایش بماند (انیمیشنِ ورود فقط شفافیت، بدونِ جابه‌جایی)
+        '@keyframes apxFadeOnly{from{opacity:0}to{opacity:1}}',
+        '#apx-partners.section.active,#employee-management.section.active,#expenses.section.active,#financial.section.active,#cash-boxes.section.active{animation:apxFadeOnly .25s ease !important;transform:none !important;}',
+        // انتخابگرها: نشانگرِ تیک و نوارِ پایین دیگر لازم نیست
+        '#products-list .rp-pick-check,#persons-list .rp-pick-check{display:none !important;}',
+        '#rp-productpick-bar,#rp-personpick-bar{display:none !important;}'
+    ].join('\n');
+    try { var st = document.createElement('style'); st.id = 'apx-2120-ui'; st.textContent = css; (document.head || document.documentElement).appendChild(st); } catch (e) {}
+
+    // ── انتخابِ تکی و برگشتِ فوری (مثلِ بلِ فروش) ──
+    function wrapPick(toggleName, confirmName, stateGetter) {
+        var orig = window[toggleName];
+        if (typeof orig !== 'function' || orig.__apx2120) return false;
+        var w = function (item) {
+            var S = stateGetter();
+            if (!S || !item) return orig.apply(this, arguments);
+            var id = String(item.id);
+            // انتخاب‌های قبلی حفظ می‌شوند؛ تکرار اضافه نمی‌شود
+            if (!S.selected[id]) S.selected[id] = { id: id, name: item.name || id };
+            var c = window[confirmName];
+            if (typeof c === 'function') return c();
+            return orig.apply(this, arguments);
+        };
+        w.__apx2120 = true;
+        window[toggleName] = w;
+        return true;
+    }
+    function hook() {
+        var a = wrapPick('_rpToggleProductPick', '_rpConfirmProductPick', function () { return (typeof _rpProductPick !== 'undefined') ? _rpProductPick : null; });
+        var b = wrapPick('_rpTogglePersonPick', '_rpConfirmPersonPick', function () { return (typeof _rpPersonPick !== 'undefined') ? _rpPersonPick : null; });
+        // نوارِ «افزودن به …» ساخته نمی‌شود (دکمهٔ برگشت همان «لغو» است)
+        ['_rpRenderProductPickBar', '_rpRenderPersonPickBar'].forEach(function (n) {
+            var o = window[n];
+            if (typeof o === 'function' && !o.__apx2120) {
+                var f = function () { var id = n === '_rpRenderProductPickBar' ? 'rp-productpick-bar' : 'rp-personpick-bar'; var el = document.getElementById(id); if (el) el.remove(); };
+                f.__apx2120 = true; window[n] = f;
+            }
+        });
+        return (window._rpToggleProductPick && window._rpToggleProductPick.__apx2120) && (window._rpTogglePersonPick && window._rpTogglePersonPick.__apx2120);
+    }
+    // انتخابِ اجناس برای «گزارشِ اجناس»: ریستِ async بخشِ گزارش (onReportSectionChange → «همه اجناس»)
+    // انتخابِ تازه را پاک می‌کرد؛ یک‌بار پس از برگشت از انتخابگر همان انتخاب دوباره گذاشته می‌شود.
+    var keepP = null;
+    function hookRp() {
+        var c = window._rpConfirmProductPick, o = window.onReportSectionChange;
+        if (typeof c !== 'function' || typeof o !== 'function') return false;
+        if (!c.__apx2120) {
+            var wc = function () {
+                var tg = (typeof _rpProductPick !== 'undefined' && _rpProductPick) ? _rpProductPick.target : null;
+                var r = c.apply(this, arguments);
+                try { if (tg === 'products' && typeof _rpSelectedProducts !== 'undefined' && _rpSelectedProducts && _rpSelectedProducts.length) keepP = { list: _rpSelectedProducts.slice(), t: Date.now() }; } catch (e) {}
+                return r;
+            };
+            wc.__apx2120 = true; window._rpConfirmProductPick = wc;
+        }
+        if (!o.__apx2120) {
+            var wo = function (v) {
+                var r = o.apply(this, arguments);
+                if (v === 'products' && keepP && Date.now() - keepP.t < 4000) {
+                    var k = keepP; keepP = null;
+                    try {
+                        _rpSelectedProducts = k.list.slice();
+                        document.querySelectorAll('input[name="rp-product-scope"]').forEach(function (x) { x.checked = (x.value === 'single'); });
+                        var sw = document.getElementById('rp-product-single-wrap'); if (sw) sw.style.display = 'block';
+                        var cw = document.getElementById('rp-product-category-wrap'); if (cw) cw.style.display = 'none';
+                        if (typeof _rpRenderProductChips === 'function') _rpRenderProductChips();
+                        if (typeof _rpLive === 'function') _rpLive();
+                    } catch (e) {}
+                }
+                return r;
+            };
+            wo.__apx2120 = true; window.onReportSectionChange = wo;
+        }
+        return true;
+    }
+    if (!hookRp()) { var n2 = 0, t2 = setInterval(function () { if (hookRp() || ++n2 > 60) clearInterval(t2); }, 300); }
+    if (!hook()) { var n = 0, t = setInterval(function () { if (hook() || ++n > 60) clearInterval(t); }, 300); }
+})();
+// ════════════════════════════════════════════════════════════════════════════════
+//  (APEX 2.1.20) کارمندان، مصارفات و شرکا — همان فهرستِ یکپارچه و فیلترهای فشردهٔ اشخاص/اجناس
+//  فقط ظاهر: ردیف‌ها همان کارت‌های خودِ برنامه‌اند (کلیک، منوی ⋮ و همهٔ عملیات همان است)؛
+//  مقدارها از همان متنِ کارت خوانده و در ستون‌ها نشان داده می‌شوند. هیچ داده‌ای نوشته نمی‌شود.
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    if (typeof document === 'undefined' || window.__apex2120fin) return;
+    window.__apex2120fin = true;
+    function $(id) { return document.getElementById(id); }
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function txt(el) { return el ? String(el.textContent || '').trim() : ''; }
+
+    var L = {
+        emp: { table: 'employees-table', labels: ['نام کارمند', 'معاش', 'وضعیت'] },
+        exp: { table: 'expenses-table', labels: ['مصرف', 'مبلغ', 'تاریخ'] }
+    };
+    // «کلید: مقدار» های کارت
+    function cells(card) {
+        var m = {};
+        card.querySelectorAll(':scope > .product-card-cell-data').forEach(function (c) {
+            var s = c.querySelector('span'), t = txt(c), k = t.split(':')[0].trim();
+            m[k] = s ? txt(s) : t.substr(t.indexOf(':') + 1).trim();
+        });
+        return m;
+    }
+    function splitAmt(v) { var m = String(v || '').match(/^([\d.,٬\-−]+)\s*(.*)$/); return m ? [m[1], m[2]] : [v, '']; }
+
+    function decorate(k) {
+        var C = L[k], table = $(C.table); if (!table) return;
+        var tc = table.closest('.table-container'); if (!tc) return;
+        tc.classList.add('apx-fl', 'apx-fl-' + k);
+        if (!tc.querySelector(':scope > .apx-flab')) {
+            var lab = document.createElement('div'); lab.className = 'apx-flab';
+            lab.innerHTML = C.labels.map(function (t) { return '<span>' + t + '</span>'; }).join('') + '<span></span>';
+            tc.insertBefore(lab, tc.firstChild);
+        }
+        var any = false;
+        table.querySelectorAll('tbody > tr.product-card-row > td > .product-card').forEach(function (card) {
+            var m = cells(card); if (!Object.keys(m).length) return;
+            any = true;
+            var sig = JSON.stringify(m) + txt(card.querySelector('.product-card-name'));
+            if (card.getAttribute('data-apx-fsig') === sig) return;
+            card.setAttribute('data-apx-fsig', sig);
+            card.classList.add('apx-fr');
+            card.querySelectorAll(':scope > .apx-fv').forEach(function (x) { x.remove(); });
+            var main = card.querySelector('.product-card-main'), name = card.querySelector('.product-card-name');
+            var sub = '', v1 = '', v2 = '', mark = '#A3A29A';
+            if (k === 'emp') {
+                sub = m['سمت'] || '';
+                var a = splitAmt(m['معاش']); v1 = '<bdi dir="ltr">' + esc(a[0]) + '</bdi><small>' + esc(a[1]) + '</small>';
+                var on = !/غیر/.test(m['کارمند'] || '');
+                v2 = '<span class="' + (on ? 'apx-fg' : 'apx-fx') + '">' + esc(m['کارمند'] || '') + '</span>';
+                mark = on ? '#2F9E6B' : '#A3A29A';
+            } else {
+                sub = [m['کتگوری'], m['خزانه']].filter(function (x) { return x && x !== '-'; }).join(' · ');
+                var note = m['اطلاعات']; if (note && note !== '-' && note !== '—') sub += (sub ? ' · ' : '') + note;
+                var b = splitAmt(m['مبلغ']); v1 = '<bdi dir="ltr" class="apx-fx2">' + esc(b[0]) + '</bdi><small>' + esc(b[1]) + '</small>';
+                var d = String(m['زمان'] || '').split(/\s+/); v2 = '<bdi>' + esc(d[0] || '') + '</bdi>' + (d[1] ? '<small>' + esc(d.slice(1).join(' ')) + '</small>' : '');
+                mark = '#D63139';
+            }
+            card.style.setProperty('--apx-mark', mark);
+            if (main && name) {
+                var id = main.querySelector('.apx-fid');
+                if (!id) { id = document.createElement('div'); id.className = 'apx-fid'; name.parentNode.insertBefore(id, name); id.appendChild(name); }
+                var sb = id.querySelector('.apx-fsub'); if (!sb) { sb = document.createElement('span'); sb.className = 'apx-fsub'; id.appendChild(sb); }
+                sb.textContent = sub;
+            }
+            var e1 = document.createElement('div'); e1.className = 'apx-fv apx-fv1'; e1.innerHTML = v1;
+            var e2 = document.createElement('div'); e2.className = 'apx-fv apx-fv2'; e2.innerHTML = v2;
+            var act = card.querySelector(':scope > .product-card-actions');
+            card.insertBefore(e1, act || null); card.insertBefore(e2, act || null);
+        });
+        tc.classList.toggle('apx-fl-empty', !any);
+    }
+    function decoratePart() {
+        var list = $('apb-plist'); if (!list) return;
+        list.classList.add('apx-fl', 'apx-fl-part');
+        var cards = list.querySelectorAll(':scope > .apb-card');
+        list.classList.toggle('apx-fl-empty', !cards.length);
+        if (cards.length && !(list.firstElementChild && list.firstElementChild.classList.contains('apx-flab'))) {
+            var lab = document.createElement('div'); lab.className = 'apx-flab';
+            lab.innerHTML = '<span>شریک</span><span>سرمایهٔ فعلی</span><span>سهم سرمایه / مفاد</span><span>مفادِ قابلِ پرداخت</span><span>ارزشِ خالصِ سهم</span><span></span>';
+            list.insertBefore(lab, list.firstChild);
+        }
+        cards.forEach(function (c) {
+            var on = !!c.querySelector('.apb-pill.on');
+            c.style.setProperty('--apx-mark', on ? '#2F9E6B' : '#A3A29A');
+        });
+    }
+    var _t = {};
+    function later(k) { clearTimeout(_t[k]); _t[k] = setTimeout(function () { try { if (k === 'part') decoratePart(); else decorate(k); } catch (e) { try { console.warn('apx fin2120', e); } catch (_) {} } }, 30); }
+    var hooked = {};
+    function hook() {
+        ['emp', 'exp'].forEach(function (k) {
+            if (hooked[k]) return;
+            var t = $(L[k].table), tb = t && t.querySelector('tbody'); if (!tb) return;
+            hooked[k] = true;
+            if (typeof MutationObserver !== 'undefined') new MutationObserver(function () { later(k); }).observe(tb, { childList: true });
+            later(k);
+        });
+        if (!hooked.part) {
+            var pl = $('apb-plist');
+            if (pl) { hooked.part = true; if (typeof MutationObserver !== 'undefined') new MutationObserver(function () { later('part'); }).observe(pl, { childList: true }); later('part'); }
+        }
+        return hooked.emp && hooked.exp && hooked.part;
+    }
+    var n = 0, t = setInterval(function () { if (hook() || ++n > 150) clearInterval(t); }, 400);
+    window.addEventListener('jouya-data-change', function () { later('emp'); later('exp'); later('part'); });
+
+    // ── سبک ──
+    var G = 'minmax(0,1.7fr) minmax(0,1fr) minmax(0,1fr) 40px', GP = 'minmax(0,1.5fr) repeat(4,minmax(0,1fr)) 40px';
+    var FL = '.apx-fl:not(#_f):not(#_h):not(#_i)', T = FL + ' :is(#employees-table,#expenses-table)', R = T + ' .apx-fr:not(#_g)';
+    var FB = ':is(#apx-fbar-exp,#apx-fbar-part,#apx-fbar-emp)';
+    var css = [
+        // فیلترهای فشرده (یک ردیفِ وسط‌چین)
+        FB + '{display:flex !important;flex-direction:row !important;flex-wrap:wrap !important;justify-content:center !important;align-items:center !important;gap:6px !important;max-width:none !important;margin:10px auto 8px !important;}',
+        FB + ' .apx-lrow,' + FB + ' .apx-lnav,' + FB + ' .apx-lflow,' + FB + ' .apx-lsel{display:contents !important;}',
+        FB + ' .apx-ldate{flex-basis:100%;}',
+        FB + ' .apx-lnav button,' + FB + ' select{font:inherit !important;font-size:13px !important;height:34px !important;min-height:34px !important;padding:0 12px !important;border-radius:10px !important;min-width:0 !important;width:auto !important;max-width:200px !important;line-height:normal !important;flex:0 0 auto !important;}',
+        FB + ' .apx-lcount{font-size:11.5px;margin-inline-start:4px;}',
+        // فهرستِ یکپارچه
+        FL + '{border:1px solid #E8E7E3 !important;border-radius:18px !important;background:#fff !important;padding:0 !important;margin:0 auto 90px !important;width:calc(100% - 24px) !important;max-width:none !important;box-shadow:none !important;overflow:visible !important;display:block !important;min-height:0 !important;height:auto !important;max-height:none !important;}',
+        T + '{min-height:0 !important;height:auto !important;}',
+        '.apx-fl.apx-fl-empty .apx-flab{display:none;}',
+        '.apx-fl .apx-flab{display:grid;grid-template-columns:' + G + ';gap:8px;padding:10px 16px;background:#F1F1EE;color:#646460;font-size:12px;font-weight:600;border-bottom:1px solid #E8E7E3;border-radius:18px 18px 0 0;}',
+        '.apx-fl-part .apx-flab{grid-template-columns:' + GP + ';}',
+        '.apx-fl .apx-flab span:nth-child(n+2){text-align:center;}',
+        T + ',' + T + ' tbody,' + T + ' tr,' + T + ' td{display:block !important;width:100% !important;border:0 !important;padding:0 !important;margin:0 !important;background:transparent !important;box-shadow:none !important;}',
+        T + ' thead{display:none !important;}',
+        T + ' tbody > tr + tr,.apx-fl-part > .apb-card + .apb-card{border-top:1px solid #E8E7E3 !important;}',
+        R + ',.apx-fl-part > .apb-card:not(#_f){display:grid !important;grid-template-columns:' + G + ' !important;gap:8px !important;align-items:center !important;padding:12px 16px !important;margin:0 !important;border:0 !important;border-radius:0 !important;box-shadow:none !important;background:transparent !important;position:relative !important;min-height:0 !important;transform:none !important;}',
+        '.apx-fl-part > .apb-card:not(#_f){grid-template-columns:' + GP + ' !important;}',
+        R + '::after,.apx-fl-part > .apb-card:not(#_f)::after{content:"";position:absolute;right:0;top:12px;bottom:12px;width:4px;border-radius:4px 0 0 4px;background:var(--apx-mark,#A3A29A);}',
+        R + ':hover,.apx-fl-part > .apb-card:hover{background:rgba(136,136,136,.06) !important;}',
+        R + ' > .product-card-cell-data{display:none !important;}',
+        R + ' > .product-card-main{grid-column:1 !important;grid-row:1 !important;display:flex !important;align-items:center !important;gap:10px !important;min-width:0 !important;margin:0 !important;}',
+        '.apx-fl .apx-fid{display:flex;flex-direction:column;min-width:0;gap:2px;}',
+        R + ' .apx-fid .product-card-name{font-size:14px !important;font-weight:800 !important;white-space:normal !important;overflow-wrap:anywhere;}',
+        '.apx-fl .apx-fsub{font-size:11.5px;color:#646460;overflow-wrap:anywhere;}.apx-fl .apx-fsub:empty{display:none;}',
+        R + ' .product-card-img{width:40px !important;height:40px !important;min-width:40px !important;border-radius:12px !important;background:#F1F1EE !important;color:var(--apx-mark,#646460) !important;display:flex !important;align-items:center !important;justify-content:center !important;}',
+        '.apx-fl .apx-fv{text-align:center;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;line-height:1.25;}',
+        '.apx-fl .apx-fv bdi{font-size:15px;font-weight:800;}.apx-fl .apx-fv small{font-size:11px;color:#646460;font-weight:600;}',
+        R + ' > .apx-fv1{grid-column:2 !important;grid-row:1 !important;display:flex !important;}' + R + ' > .apx-fv2{grid-column:3 !important;grid-row:1 !important;display:flex !important;}',
+        '.apx-fl .apx-fv span{font-size:12.5px;font-weight:800;}.apx-fl .apx-fg{color:#2F9E6B;}.apx-fl .apx-fx{color:#646460;}.apx-fl .apx-fx2{color:#D63139;}',
+        R + ' > .product-card-actions{grid-column:4 !important;grid-row:1 !important;justify-self:end !important;position:relative !important;margin:0 !important;left:auto !important;right:auto !important;top:auto !important;transform:none !important;}',
+        // شرکا
+        '.apx-fl-part{gap:0 !important;}',
+        '.apx-fl-part > .apb-card > .apb-head{grid-column:1;min-width:0;margin:0 !important;}',
+        '.apx-fl-part > .apb-card > .apb-head h4{margin:0 !important;font-size:14px;font-weight:800;display:flex;align-items:center;gap:6px;flex-wrap:wrap;}',
+        '.apx-fl-part > .apb-card > .apb-head p{margin:2px 0 0 !important;font-size:11.5px;color:#646460;}',
+        '.apx-fl-part > .apb-card > .apb-kv{font-size:0 !important;text-align:center;margin:0 !important;padding:0 !important;border:0 !important;background:transparent !important;min-width:0;}',
+        '.apx-fl-part > .apb-card > .apb-kv b{font-size:14.5px !important;font-weight:800;display:block;}',
+        '.apx-fl-part > .apb-card > .product-card-actions{grid-column:6;justify-self:end;position:relative;}',
+        '@media (max-width:600px){' +
+            '.apx-fl .apx-flab,' + R + '{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,.9fr) 30px !important;padding-left:8px !important;padding-right:12px !important;gap:6px !important;}' +
+            FL + '{width:calc(100% - 12px) !important;}' +
+            R + ' .product-card-img{width:34px !important;height:34px !important;min-width:34px !important;}' +
+            '.apx-fl .apx-fv bdi{font-size:13.5px;}' +
+            '.apx-fl-part .apx-flab{display:none;}' +
+            '.apx-fl-part > .apb-card:not(#_f){grid-template-columns:minmax(0,1fr) minmax(0,1fr) 30px !important;padding-left:8px !important;padding-right:12px !important;row-gap:8px !important;}' +
+            '.apx-fl-part > .apb-card > .apb-head{grid-column:1 / 3 !important;grid-row:1 !important;}' +
+            '.apx-fl-part > .apb-card > .product-card-actions{grid-column:3 !important;grid-row:1 !important;}' +
+            '.apx-fl-part > .apb-card > :nth-child(2){grid-column:1 !important;grid-row:2 !important;}.apx-fl-part > .apb-card > :nth-child(3){grid-column:2 / 4 !important;grid-row:2 !important;}' +
+            '.apx-fl-part > .apb-card > :nth-child(4){grid-column:1 !important;grid-row:3 !important;}.apx-fl-part > .apb-card > :nth-child(5){grid-column:2 / 4 !important;grid-row:3 !important;}' +
+            '.apx-fl-part > .apb-card > .apb-kv{font-size:11px !important;color:#646460;text-align:right;}' +
+            FB + ' .apx-lnav button,' + FB + ' select{font-size:12px !important;height:32px !important;min-height:32px !important;padding:0 9px !important;}' +
+        '}',
+        // تاریک
+        'body.dark-mode ' + FL + '{background:#1F201D !important;border-color:#34352F !important;}',
+        'body.dark-mode .apx-fl .apx-flab{background:#292927;color:#A3A29A;border-color:#34352F;}',
+        'body.dark-mode ' + T + ' tbody > tr + tr,body.dark-mode .apx-fl-part > .apb-card + .apb-card{border-top-color:#34352F !important;}',
+        'body.dark-mode .apx-fl .apx-fsub,body.dark-mode .apx-fl .apx-fv small,body.dark-mode .apx-fl-part > .apb-card > .apb-head p{color:#A3A29A;}',
+        'body.dark-mode ' + R + ' .product-card-img{background:#292927 !important;}',
+        'body.dark-mode .apx-fl .apx-fid .product-card-name,body.dark-mode .apx-fl .apx-fv bdi:not(.apx-fx2),body.dark-mode .apx-fl-part > .apb-card > .apb-head h4{color:#F2F1EC !important;}',
+        'body.dark-mode .apx-fl .apx-fg{color:#4CC38A;}body.dark-mode .apx-fl .apx-fx{color:#A3A29A;}body.dark-mode .apx-fl .apx-fx2{color:#F26B6B;}',
+        '@media (max-width:600px){body.dark-mode .apx-fl-part > .apb-card > .apb-kv{color:#A3A29A;}}'
+    ].join('\n');
+    try { var st = document.createElement('style'); st.id = 'apx-2120-fin'; st.textContent = css; (document.head || document.documentElement).appendChild(st); } catch (e) {}
+})();
+// ════════════════════════════════════════════════════════════════════════════════
+//  (APEX 2.1.20) APEX AI — دستیارِ مالک
+//  آیکن کنارِ پشتیبان‌گیری در هدرِ داشبورد → پنلِ جداگانه (مثلِ مرکزِ اعلانات): گفتگو، بارگذاریِ
+//  فایل برای تحلیل، ورودیِ صوتی (در صورتِ پشتیبانیِ دستگاه)، و ۱۰ پرسشِ پرکاربردِ مالک با جوابِ زنده.
+//  فقط برای مالک. همهٔ پاسخ‌ها از همان موتورهای خودِ برنامه (ماندهٔ اشخاص، مفادِ FIFO، خزانه‌ها، موجودی)
+//  خوانده می‌شوند؛ هیچ داده‌ای نوشته یا تغییر داده نمی‌شود. گفتگو فقط در حافظهٔ همین صفحه است.
+//  عملیات: بازکردنِ حسابِ شخص و ارسالِ خلاصهٔ حساب به واتساپِ همان شماره‌ای که در مشخصاتِ او ثبت است.
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    if (typeof document === 'undefined' || window.__apex2120ai) return;
+    window.__apex2120ai = true;
+
+    function $(id) { return document.getElementById(id); }
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function nd(s) { return String(s == null ? '' : s).replace(/[۰-۹]/g, function (c) { return '۰۱۲۳۴۵۶۷۸۹'.indexOf(c); }).replace(/[٠-٩]/g, function (c) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(c); }); }
+    function norm(s) { return nd(s).toLowerCase().replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[ۀة]/g, 'ه').replace(/[أإآ]/g, 'ا').replace(/[\u064B-\u065F\u0670]/g, '').replace(/[\s\u200c\-_.،,؟?!:؛]/g, ''); }
+    function num(v) { var n = parseFloat(nd(v)); return isNaN(n) ? 0 : n; }
+    function fmt(n) { n = Math.round((+n || 0) * 100) / 100; try { if (typeof formatNumber === 'function') return formatNumber(n); } catch (e) {} return String(n); }
+    function cur(c) { try { if (typeof getCurrencyLabel === 'function') return getCurrencyLabel(c) || c; } catch (e) {} return c || ''; }
+    function base() { try { if (typeof CurrencySystem !== 'undefined' && CurrencySystem.getBaseCode) return CurrencySystem.getBaseCode(); } catch (e) {} return 'AFN'; }
+    function D() { return (typeof db !== 'undefined' && db) ? db : window.db; }
+    function safe(f, d) { try { var r = f(); return r == null ? d : r; } catch (e) { return d; } }
+    function txs() { return safe(function () { return D().getTransactions() || []; }, []); }
+    function persons() { return safe(function () { return D().getPersons() || []; }, []); }
+    function products() { return safe(function () { var d = D(); return (d.getAllProducts && d.getAllProducts()) || d.getProducts() || []; }, []); }
+    function expenses() { return safe(function () { return D().getExpenses() || []; }, []); }
+    function cashboxes() { return safe(function () { return D().getCashboxes() || []; }, []); }
+    function currencies() { var c = safe(function () { return (CurrencySystem.getCurrencies() || []).map(function (x) { return x.code || x; }); }, []); if (c.indexOf(base()) < 0) c.unshift(base()); return c; }
+    function fmtMap(m) { var k = Object.keys(m || {}).filter(function (c) { return Math.abs(m[c]) > 0.004; }).sort(function (a, b) { return a === base() ? -1 : b === base() ? 1 : a.localeCompare(b); }); return k.length ? k.map(function (c) { return '<b dir="ltr">' + fmt(m[c]) + '</b> ' + esc(cur(c)); }).join(' · ') : '<b>0</b>'; }
+    function add(m, c, v) { m[c] = (m[c] || 0) + v; }
+
+    // ── نقش: فقط مالک ──
+    function isOwner() {
+        try { var b = window.APEX_BRIDGE, u = b && b.user ? b.user() : null; return !u || !u.role || u.role === 'owner'; } catch (e) { return true; }
+    }
+
+    // ── تاریخِ شمسی (ساعتِ کابل) ──
+    var FMT = null;
+    try { FMT = new Intl.DateTimeFormat('en-US-u-ca-persian', { timeZone: 'Asia/Kabul', year: 'numeric', month: '2-digit', day: '2-digit' }); } catch (e) {}
+    function dayOf(d) { if (!FMT) return 0; var v = {}; FMT.formatToParts(d).forEach(function (p) { v[p.type] = nd(p.value); }); return (+v.year) * 10000 + (+v.month) * 100 + (+v.day); }
+    function today(off) { return dayOf(new Date(Date.now() + (off || 0) * 86400000)); }
+    function keyOf(s) { var m = nd(s).match(/(1[2-5]\d\d)[\/\-](\d{1,2})[\/\-](\d{1,2})/); return m ? (+m[1]) * 10000 + (+m[2]) * 100 + (+m[3]) : 0; }
+    function txKey(t) { return keyOf(t && (t.date || t.dateTime || t.createdAt)); }
+    function period(q) {
+        var t = today();
+        if (/دیروز/.test(q)) { var y = today(-1); return { name: 'دیروز', ok: function (k) { return k === y; } }; }
+        if (/امروز/.test(q)) return { name: 'امروز', ok: function (k) { return k === t; } };
+        if (/هفته/.test(q)) { var s = {}; for (var i = 0; i < 7; i++) s[today(-i)] = 1; return { name: 'هفت روزِ اخیر', ok: function (k) { return !!s[k]; } }; }
+        if (/امسال|سال/.test(q)) return { name: 'امسال', ok: function (k) { return Math.floor(k / 10000) === Math.floor(t / 10000); } };
+        if (/ماه/.test(q)) return { name: 'این ماه', ok: function (k) { return Math.floor(k / 100) === Math.floor(t / 100); } };
+        return null;
+    }
+    function P(name) { return period(name); }
+
+    // ── موتورها (فقط خواندن) ──
+    function balances(p) {
+        var b = safe(function () { return (_computePersonBalance(p) || {}).balances; }, null) || {};
+        var out = {}; Object.keys(b).forEach(function (c) { var v = Math.round((parseFloat(b[c]) || 0) * 100) / 100; if (Math.abs(v) >= 0.005) out[c] = v; });
+        return out;
+    }
+    function sumTx(type, per) {
+        var m = {}, n = 0;
+        txs().forEach(function (t) { if (t.type !== type || !per.ok(txKey(t))) return; n++; add(m, t.currency || base(), num(t.totalAmount || t.amount)); });
+        return { m: m, n: n };
+    }
+    function salesOf(per) { return txs().filter(function (t) { return t.type === 'فروش' && per.ok(txKey(t)); }); }
+    function expOf(per) { return expenses().filter(function (e) { return per.ok(keyOf(e.date || e.dateTime || e.createdAt)); }); }
+    function profitOf(per) { return safe(function () { return _computeProfitSummary(salesOf(per), expOf(per), products()); }, null); }
+    function cbBal(b) { var m = {}; currencies().forEach(function (c) { var v = safe(function () { return parseFloat(D().getCashboxBalance(b, c)) || 0; }, 0); if (Math.abs(v) > 0.004) m[c] = v; }); return m; }
+    function debtTable(sign) {
+        var rows = [];
+        persons().forEach(function (p) {
+            var b = balances(p), m = {}, tot = 0;
+            Object.keys(b).forEach(function (c) { if (sign > 0 ? b[c] > 0 : b[c] < 0) { m[c] = Math.abs(b[c]); tot += Math.abs(b[c]) * rate(c); } });
+            if (Object.keys(m).length) rows.push({ p: p, m: m, tot: tot });
+        });
+        rows.sort(function (a, b) { return b.tot - a.tot; });
+        return rows;
+    }
+    function rate(c) { if (c === base()) return 1; var r = safe(function () { return (typeof _dayRateFor === 'function') ? _dayRateFor(c) : 0; }, 0); return r > 0 ? r : 1; }
+
+    // ── پاسخ‌ها ──
+    function card(title, rows, tips, actions) {
+        var h = '<div class="apx-ai-card"><div class="apx-ai-ct">' + title + '</div>';
+        if (rows && rows.length) h += '<div class="apx-ai-rows">' + rows.map(function (r) { return '<div class="apx-ai-r"><span>' + r[0] + '</span><span>' + r[1] + '</span></div>'; }).join('') + '</div>';
+        if (tips && tips.length) h += '<div class="apx-ai-tips">' + tips.map(function (t) { return '<div><i class="fas fa-lightbulb"></i> ' + t + '</div>'; }).join('') + '</div>';
+        h += '</div>';
+        return { html: h, actions: actions || [] };
+    }
+    var A = {
+        today: function () {
+            var per = P('امروز'), r = [];
+            [['فروش', 'فروش'], ['خرید', 'خرید'], ['دریافت', 'دریافت'], ['پرداخت', 'پرداخت']].forEach(function (x) { var s = sumTx(x[0], per); r.push([x[1] + ' (' + fmt(s.n) + ')', fmtMap(s.m)]); });
+            var em = {}; expOf(per).forEach(function (e) { add(em, e.currency || base(), num(e.amount)); }); r.push(['مصارف', fmtMap(em)]);
+            var pf = profitOf(per); if (pf) r.push(['مفادِ خالص', fmtMap(pf.netByCur)]);
+            var tips = []; if (!sumTx('فروش', per).n) tips.push('امروز هنوز فروشی ثبت نشده است.');
+            return card('خلاصهٔ امروز', r, tips);
+        },
+        sales: function (q) {
+            var per = period(q) || P('امروز'), s = sumTx('فروش', per), pf = profitOf(per);
+            var r = [['تعدادِ بل‌ها', '<b>' + fmt(s.n) + '</b>'], ['مجموعِ فروش', fmtMap(s.m)]];
+            if (pf) r.push(['مفادِ ناخالص', fmtMap(pf.grossByCur)]);
+            var rem = {}; salesOf(per).forEach(function (t) { var v = safe(function () { return calculateTxRemaining(t); }, num(t.remaining)); if (v > 0) add(rem, t.currency || base(), v); });
+            r.push(['باقی‌ماندهٔ دریافت‌نشده', fmtMap(rem)]);
+            var tips = []; if (Object.keys(rem).length) tips.push('بخشی از فروشِ ' + per.name + ' هنوز دریافت نشده؛ فهرستِ باقیداران را پیگیری کنید.');
+            return card('فروشِ ' + per.name, r, tips);
+        },
+        profit: function (q) {
+            var per = period(q) || P('ماه'), pf = profitOf(per);
+            if (!pf) return card('مفادِ ' + per.name, [['', 'محاسبهٔ مفاد در دسترس نیست']]);
+            var r = [['مفادِ ناخالصِ فروش', fmtMap(pf.grossByCur)], ['تخفیف‌ها', fmtMap(pf.discByCur)], ['مصارف', fmtMap(pf.expByCur)], ['مفادِ خالص', fmtMap(pf.netByCur)]];
+            if (pf.base) r.push(['مفادِ خالص به ' + esc(cur(pf.base)), '<b dir="ltr">' + fmt(pf.netBase) + '</b>']);
+            var tips = [];
+            if (pf.grossBase > 0 && pf.expBase / pf.grossBase > 0.5) tips.push('مصارف بیش از نیمِ مفادِ ناخالص است؛ بزرگ‌ترین کتگوری‌های مصرف را بررسی کنید.');
+            if (pf.netBase < 0) tips.push('مفادِ خالص منفی است؛ قیمت‌های فروش و مصارف را بازبینی کنید.');
+            if (pf.estimated) tips.push('برخی قیمت‌های خرید تخمینی است (قیمتِ خرید برای بعضی اجناس ثبت نشده).');
+            return card('مفاد و زیانِ ' + per.name, r, tips);
+        },
+        cash: function () {
+            var r = [], tot = {};
+            cashboxes().forEach(function (b) { var m = cbBal(b); Object.keys(m).forEach(function (c) { add(tot, c, m[c]); }); r.push([esc(b.name || 'خزانه'), fmtMap(m)]); });
+            r.push(['<b>مجموع</b>', fmtMap(tot)]);
+            var tips = []; Object.keys(tot).forEach(function (c) { if (tot[c] < 0) tips.push('موجودیِ ' + esc(cur(c)) + ' منفی است؛ ثبت‌های خزانه را بررسی کنید.'); });
+            return card('موجودیِ خزانه‌ها', r, tips);
+        },
+        debtors: function () {
+            var rows = debtTable(1), tot = {}; rows.forEach(function (x) { Object.keys(x.m).forEach(function (c) { add(tot, c, x.m[c]); }); });
+            var r = rows.slice(0, 10).map(function (x) { return ['<a href="#" data-ai-person="' + esc(x.p.id) + '">' + esc(x.p.name) + '</a>', fmtMap(x.m)]; });
+            r.push(['<b>مجموعِ باقیداری (' + fmt(rows.length) + ' نفر)</b>', fmtMap(tot)]);
+            var tips = rows.length ? ['برای یادآوری بنویسید: «حسابِ ' + esc(rows[0].p.name) + ' را به واتساپ بفرست».'] : ['هیچ کس از شما باقیداری ندارد.'];
+            return card('بیشترین باقیداران (از شما باقی دارند)', r, tips);
+        },
+        creditors: function () {
+            var rows = debtTable(-1), tot = {}; rows.forEach(function (x) { Object.keys(x.m).forEach(function (c) { add(tot, c, x.m[c]); }); });
+            var r = rows.slice(0, 10).map(function (x) { return ['<a href="#" data-ai-person="' + esc(x.p.id) + '">' + esc(x.p.name) + '</a>', fmtMap(x.m)]; });
+            r.push(['<b>مجموعِ طلبِ دیگران (' + fmt(rows.length) + ' نفر)</b>', fmtMap(tot)]);
+            return card('به این اشخاص بدهکارید (طلب دارند)', r, rows.length ? ['پیش از پرداخت، موجودیِ خزانه‌ها را با «موجودیِ خزانه‌ها» مقایسه کنید.'] : ['به هیچ کس بدهکار نیستید.']);
+        },
+        stock: function () {
+            var out = [], low = [];
+            products().forEach(function (p) { var s = num(p.stock), mn = num(p.minStock) || 5; if (s <= 0) out.push(p); else if (s <= mn) low.push(p); });
+            var r = out.slice(0, 15).map(function (p) { return ['<span class="apx-ai-out">' + esc(p.name) + '</span>', 'تمام‌شده (' + fmt(num(p.stock)) + ' ' + esc(p.unit || '') + ')']; })
+                .concat(low.slice(0, 15).map(function (p) { return ['<span class="apx-ai-low">' + esc(p.name) + '</span>', 'کمبود: ' + fmt(num(p.stock)) + ' ' + esc(p.unit || '')]; }));
+            r.push(['<b>جمع</b>', fmt(out.length) + ' تمام‌شده · ' + fmt(low.length) + ' کمبود']);
+            return card('اجناسِ تمام‌شده و کمبود', r, (out.length || low.length) ? ['برای اجناسِ پرفروشِ تمام‌شده زودتر سفارشِ خرید بدهید.'] : ['موجودیِ همهٔ اجناس کافی است.']);
+        },
+        top: function (q) {
+            var per = period(q) || P('ماه'), m = {};
+            salesOf(per).forEach(function (t) { (t.items || []).forEach(function (it) { var id = String(it.productId || it.name || ''); if (!id || /^svc-/i.test(id)) return; var x = m[id] || (m[id] = { n: it.productName || it.name || id, q: 0, a: {} }); x.q += num(it.quantity); add(x.a, t.currency || base(), num(it.quantity) * num(it.price)); }); });
+            var arr = Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return b.q - a.q; });
+            var r = arr.slice(0, 10).map(function (x, i) { return [(i + 1) + '. ' + esc(x.n), fmt(x.q) + ' عدد · ' + fmtMap(x.a)]; });
+            return card('پرفروش‌ترین اجناسِ ' + per.name, r.length ? r : [['', 'فروشی در این دوره ثبت نشده']], arr.length ? ['موجودیِ این اجناس را همیشه بالاتر از حدِ کمبود نگه دارید.'] : []);
+        },
+        expenses: function (q) {
+            var per = period(q) || P('ماه'), byCat = {}, tot = {};
+            expOf(per).forEach(function (e) { var c = e.category || 'سایر'; byCat[c] = byCat[c] || {}; add(byCat[c], e.currency || base(), num(e.amount)); add(tot, e.currency || base(), num(e.amount)); });
+            var r = Object.keys(byCat).map(function (c) { return [esc(c), fmtMap(byCat[c])]; });
+            if (!r.length) r.push(['', 'در این دوره مصرفی ثبت نشده است']);
+            r.push(['<b>مجموع</b>', fmtMap(tot)]);
+            var pf = profitOf(per), tips = [];
+            if (pf && pf.grossBase > 0 && pf.expBase > 0) tips.push('مصارف ' + fmt(pf.expBase / pf.grossBase * 100) + '٪ مفادِ ناخالصِ همین دوره است.');
+            return card('مصارفِ ' + per.name, r, tips);
+        },
+        stockValue: function () {
+            var v = safe(function () { return _computeCapitalBase(products()); }, null);
+            var r = [['تعدادِ اجناس', fmt(products().length)]];
+            if (v) r.push(['ارزشِ موجودی به بهای خرید', '<b dir="ltr">' + fmt(v.buyBase) + '</b> ' + esc(cur(v.base || base()))]);
+            return card('ارزشِ موجودیِ گدام', r, v && v.estimated ? ['بخشی از ارزش تخمینی است (قیمتِ خریدِ بعضی اجناس ثبت نشده).'] : []);
+        },
+        summary: function () {
+            var d = debtTable(1), c = debtTable(-1), td = {}, tc = {}, cash = {};
+            d.forEach(function (x) { Object.keys(x.m).forEach(function (k) { add(td, k, x.m[k]); }); });
+            c.forEach(function (x) { Object.keys(x.m).forEach(function (k) { add(tc, k, x.m[k]); }); });
+            cashboxes().forEach(function (b) { var m = cbBal(b); Object.keys(m).forEach(function (k) { add(cash, k, m[k]); }); });
+            return card('وضعیتِ کلیِ تجارت', [['نقدِ خزانه‌ها', fmtMap(cash)], ['باقیداری (طلبِ شما از دیگران)', fmtMap(td)], ['طلبِ دیگران از شما', fmtMap(tc)]]);
+        }
+    };
+    var QUICK = [
+        ['today', 'خلاصهٔ امروز چیست؟', 'fa-calendar-day'], ['sales', 'فروشِ امروز چقدر است؟', 'fa-cart-shopping'], ['profit', 'مفادِ این ماه چقدر است؟', 'fa-chart-line'],
+        ['cash', 'موجودیِ خزانه‌ها چقدر است؟', 'fa-vault'], ['debtors', 'چه کسانی از من باقیداری دارند؟', 'fa-user-clock'], ['creditors', 'من به چه کسانی بدهکارم؟', 'fa-hand-holding-dollar'],
+        ['stock', 'کدام اجناس تمام شده یا کمبود دارند؟', 'fa-boxes-stacked'], ['top', 'پرفروش‌ترین اجناسِ این ماه کدام‌اند؟', 'fa-ranking-star'], ['expenses', 'مصارفِ این ماه چقدر است؟', 'fa-receipt'],
+        ['stockValue', 'ارزشِ موجودیِ گدام چقدر است؟', 'fa-warehouse']
+    ];
+
+    // ── شخص / جنس در متنِ پرسش ──
+    function findIn(list, q, key) {
+        var nq = norm(q), best = null;
+        list.forEach(function (x) { var n = norm(x[key] || ''); if (n.length >= 2 && nq.indexOf(n) !== -1 && (!best || n.length > norm(best[key]).length)) best = x; });
+        return best;
+    }
+    function personAnswer(p, q) {
+        var b = balances(p), r = [];
+        Object.keys(b).forEach(function (c) { r.push([b[c] > 0 ? 'باقیداری (به شما بدهکار)' : 'طلب (شما به او بدهکارید)', '<b dir="ltr">' + fmt(Math.abs(b[c])) + '</b> ' + esc(cur(c))]); });
+        if (!r.length) r.push(['وضعیتِ حساب', 'تصفیه است']);
+        var mine = txs().filter(function (t) { return t.personId == p.id || t.customerId == p.id || t.supplierId == p.id; }).sort(function (a, z) { return txKey(z) - txKey(a); }).slice(0, 5);
+        mine.forEach(function (t) { r.push([esc(t.type) + ' · ' + esc(String(t.date || '').split(' ')[0]), '<b dir="ltr">' + fmt(num(t.totalAmount || t.amount)) + '</b> ' + esc(cur(t.currency || base()))]); });
+        var phone = String(p.phone || '').replace(/[^0-9+]/g, '');
+        var acts = [{ label: 'نمایشِ حساب', icon: 'fa-file-invoice', run: function () { close(); safe(function () { showPersonTransactions(p.id); }); } }];
+        if (phone) acts.push({ label: 'ارسالِ خلاصهٔ حساب در واتساپ', icon: 'fa-brands fa-whatsapp', wa: true, run: function () { safe(function () { _sendPersonBalanceMessage(p.id); }); } });
+        var tips = []; if (!phone) tips.push('برای ارسال در واتساپ، شمارهٔ تماسِ این شخص را در مشخصاتش ثبت کنید.');
+        if (Object.keys(b).some(function (c) { return b[c] > 0; })) tips.push('این شخص به شما باقی دارد؛ می‌توانید خلاصهٔ حساب را برایش بفرستید.');
+        var res = card('حسابِ ' + esc(p.name) + (phone ? ' <small dir="ltr">' + esc(p.phone) + '</small>' : ''), r, tips, acts);
+        // دستورِ صریح: «… حساب … به واتساپ بفرست» / «حساب … را باز کن/برو»
+        var wantWa = /واتس|واتساپ|whatsapp|wa\b/.test(q) && /بفرست|ارسال|روان|send/.test(q);
+        var wantGo = /برو|باز\s*کن|نشان\s*بده|نمایش/.test(q);
+        res.auto = function () {
+            if (wantWa && phone) { if (wantGo) { close(); safe(function () { showPersonTransactions(p.id); }); } safe(function () { _sendPersonBalanceMessage(p.id); }); return 'خلاصهٔ حسابِ ' + esc(p.name) + ' برای ارسال به شمارهٔ ' + esc(p.phone) + ' در واتساپ آماده شد.'; }
+            if (wantWa && !phone) return 'برای ' + esc(p.name) + ' شمارهٔ تماس ثبت نشده است.';
+            if (wantGo) { setTimeout(function () { close(); safe(function () { showPersonTransactions(p.id); }); }, 900); return 'حسابِ ' + esc(p.name) + ' باز می‌شود…'; }
+            return '';
+        };
+        return res;
+    }
+    function productAnswer(p, q) {
+        var r = [['موجودی', '<b dir="ltr">' + fmt(num(p.stock)) + '</b> ' + esc(p.unit || '')]];
+        var sp = p.salePrices || {}, pp = p.purchasePrices || {};
+        Object.keys(sp).forEach(function (c) { if (num(sp[c]) > 0) r.push(['قیمتِ فروش', '<b dir="ltr">' + fmt(sp[c]) + '</b> ' + esc(cur(c))]); });
+        if (!Object.keys(sp).length && num(p.salePriceAFN) > 0) r.push(['قیمتِ فروش', '<b dir="ltr">' + fmt(p.salePriceAFN) + '</b> ' + esc(cur('AFN'))]);
+        Object.keys(pp).forEach(function (c) { if (num(pp[c]) > 0) r.push(['قیمتِ خرید', '<b dir="ltr">' + fmt(pp[c]) + '</b> ' + esc(cur(c))]); });
+        var per = P('ماه'), q2 = 0; salesOf(per).forEach(function (t) { (t.items || []).forEach(function (it) { if (String(it.productId) === String(p.id)) q2 += num(it.quantity); }); });
+        r.push(['فروشِ این ماه', fmt(q2) + ' ' + esc(p.unit || '')]);
+        var tips = []; if (num(p.stock) <= 0) tips.push('این جنس تمام شده است.'); else if (num(p.stock) <= (num(p.minStock) || 5)) tips.push('موجودیِ این جنس کم است.');
+        return card('جنس: ' + esc(p.name), r, tips, [{ label: 'لیستِ ورودی و خروجی', icon: 'fa-right-left', run: function () { close(); safe(function () { showProductInOutList(p.id); }); } }]);
+    }
+    function route(q) {
+        var n = norm(q);
+        var p = findIn(persons(), q, 'name');
+        if (p && /حساب|بیلانس|باقی|طلب|بدهی|واتس|برو|باز|نشان|مانده/.test(n + q)) return personAnswer(p, q);
+        var pr = findIn(products(), q, 'name');
+        if (pr && !p) return productAnswer(pr, q);
+        if (/خلاصه.*امروز|امروز.*خلاصه|گزارش.*امروز/.test(q)) return A.today();
+        if (/باقیدار|بدهکار.*(من|به من)|از\s*من.*باقی|طلب.*من.*از/.test(q) && !/بدهکارم|طلب\s*دارند/.test(q)) return A.debtors();
+        if (/بدهکارم|طلب\s*دارند|به\s*چه\s*کس/.test(q)) return A.creditors();
+        if (/مفاد|سود|زیان|ضرر/.test(q)) return A.profit(q);
+        if (/پرفروش|بیشترین\s*فروش|پر\s*فروش/.test(q)) return A.top(q);
+        if (/فروش/.test(q)) return A.sales(q);
+        if (/خزانه|صندوق|نقد|پول/.test(q)) return A.cash();
+        if (/ارزش.*(موجودی|گدام|انبار)|(موجودی|گدام|انبار).*ارزش/.test(q)) return A.stockValue();
+        if (/تمام|کمبود|موجودی|گدام|انبار/.test(q)) return A.stock();
+        if (/مصرف|مصارف|هزینه/.test(q)) return A.expenses(q);
+        if (/وضعیت|کلی|چطور|حال\s*تجارت/.test(q)) return A.summary();
+        if (p) return personAnswer(p, q);
+        return { html: '<div class="apx-ai-card"><div class="apx-ai-ct">متوجه نشدم</div><div class="apx-ai-tips"><div>می‌توانید یکی از پرسش‌های بالا را بزنید یا مثلاً بنویسید: «حسابِ ' + esc((persons()[0] || {}).name || 'احمد') + ' را به واتساپ بفرست»، «مفادِ امروز»، «موجودیِ برنج».</div></div></div>', actions: [] };
+    }
+
+    // ── تحلیلِ فایل (فقط روی همین دستگاه) ──
+    function analyzeRows(name, rows) {
+        if (!rows.length) return card('فایل: ' + esc(name), [['', 'داده‌ای پیدا نشد']]);
+        var head = rows[0].map(function (x) { return String(x == null ? '' : x).trim(); }), body = rows.slice(1).filter(function (r) { return r.some(function (x) { return String(x == null ? '' : x).trim(); }); });
+        var r = [['تعدادِ ردیف‌ها', fmt(body.length)], ['ستون‌ها', esc(head.filter(Boolean).join('، ') || '—')]];
+        head.forEach(function (h, i) {
+            var vals = body.map(function (b) { return parseFloat(nd(String(b[i] == null ? '' : b[i])).replace(/[,٬\s]/g, '')); }).filter(function (v) { return !isNaN(v); });
+            if (vals.length >= Math.max(1, body.length * 0.6)) {
+                var s = vals.reduce(function (a, v) { return a + v; }, 0);
+                r.push(['«' + esc(h || ('ستون ' + (i + 1))) + '»', 'جمع: <b dir="ltr">' + fmt(s) + '</b> · میانگین: <b dir="ltr">' + fmt(s / vals.length) + '</b> · کمترین/بیشترین: <b dir="ltr">' + fmt(Math.min.apply(null, vals)) + ' / ' + fmt(Math.max.apply(null, vals)) + '</b>']);
+            }
+        });
+        return card('تحلیلِ فایل: ' + esc(name), r, ['فایل فقط روی همین دستگاه خوانده شد و در جایی ذخیره یا ارسال نشد.']);
+    }
+    function parseCSV(t) { var d = (t.split('\n')[0].split('\t').length > t.split('\n')[0].split(',').length) ? '\t' : ','; return t.split(/\r?\n/).map(function (l) { return l.split(d); }); }
+    function handleFile(f) {
+        if (!f) return;
+        var nm = f.name || 'فایل', ext = (nm.split('.').pop() || '').toLowerCase();
+        say('user', '<i class="fas fa-paperclip"></i> ' + esc(nm));
+        if (/^(csv|txt|tsv|json)$/.test(ext)) {
+            var fr = new FileReader();
+            fr.onload = function () {
+                var t = String(fr.result || ''), rows;
+                if (ext === 'json') { try { var j = JSON.parse(t); var arr = Array.isArray(j) ? j : (j && typeof j === 'object' ? Object.keys(j).map(function (k) { return { key: k, value: j[k] }; }) : []); var ks = arr.length && typeof arr[0] === 'object' ? Object.keys(arr[0]) : ['value']; rows = [ks].concat(arr.map(function (o) { return ks.map(function (k) { return o && typeof o === 'object' ? o[k] : o; }); })); } catch (e) { rows = []; } }
+                else rows = parseCSV(t);
+                reply(analyzeRows(nm, rows));
+            };
+            fr.readAsText(f); return;
+        }
+        if (/^(xlsx|xls)$/.test(ext)) {
+            var go = function () {
+                var fr2 = new FileReader();
+                fr2.onload = function () { try { var wb = XLSX.read(new Uint8Array(fr2.result), { type: 'array' }); var ws = wb.Sheets[wb.SheetNames[0]]; reply(analyzeRows(nm + ' — ' + wb.SheetNames[0], XLSX.utils.sheet_to_json(ws, { header: 1 }))); } catch (e) { reply(card('فایل: ' + esc(nm), [['', 'خواندنِ فایلِ اکسل ممکن نشد']])); } };
+                fr2.readAsArrayBuffer(f);
+            };
+            if (window.XLSX) go(); else { var s = document.createElement('script'); s.src = 'xlsx.full.min.js'; s.onload = go; s.onerror = function () { reply(card('فایل: ' + esc(nm), [['', 'کتابخانهٔ اکسل بارگذاری نشد']])); }; document.head.appendChild(s); }
+            return;
+        }
+        reply(card('فایل: ' + esc(nm), [['نوع', esc(ext.toUpperCase())], ['اندازه', fmt(Math.round((f.size || 0) / 1024)) + ' KB']],
+            ['تحلیلِ محتوای عکس و PDF به سرویسِ هوشِ مصنوعیِ ابری نیاز دارد که هنوز فعال نشده است. فایل‌های CSV، Excel، TXT و JSON همین‌جا تحلیل می‌شوند.']));
+    }
+
+    // ── پنل ──
+    var CSS = [
+        '.apx-ai-btn i{background:linear-gradient(135deg,#FF852F,#AE4400);-webkit-background-clip:text;background-clip:text;color:transparent !important;}',
+        '#apx-ai{position:fixed;inset:0;z-index:100000;display:flex;flex-direction:column;background:#F6F6F3;color:#21211F;direction:rtl;font-family:inherit;}',
+        '#apx-ai[hidden]{display:none !important;}',
+        '#apx-ai .apx-ai-bar{display:flex;align-items:center;gap:10px;padding:12px 14px;background:#1E3A5F;color:#fff;padding-top:max(12px,env(safe-area-inset-top));}',
+        '#apx-ai .apx-ai-bar b{flex:1;font-size:16px;display:flex;align-items:center;gap:8px;}',
+        '#apx-ai .apx-ai-bar b small{font-size:11px;font-weight:600;opacity:.75;}',
+        '#apx-ai .apx-ai-ib{width:38px;height:38px;border-radius:10px;border:0;background:rgba(255,255,255,.12);color:#fff;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:15px;}',
+        '#apx-ai .apx-ai-ib:hover{background:#FF852F;}',
+        '#apx-ai .apx-ai-log{flex:1;overflow:auto;padding:14px 12px 8px;display:flex;flex-direction:column;gap:10px;width:100%;max-width:920px;margin:0 auto;box-sizing:border-box;}',
+        '#apx-ai .apx-ai-m{max-width:88%;padding:10px 12px;border-radius:14px;font-size:13.5px;line-height:1.7;box-sizing:border-box;}',
+        '#apx-ai .apx-ai-m.u{align-self:flex-start;background:#FF852F;color:#201509;border-bottom-right-radius:4px;}',
+        '#apx-ai .apx-ai-m.a{align-self:flex-end;background:#fff;border:1px solid #E8E7E3;border-bottom-left-radius:4px;width:88%;}',
+        '#apx-ai .apx-ai-ct{font-weight:800;font-size:14px;margin-bottom:6px;}#apx-ai .apx-ai-ct small{font-weight:600;opacity:.7;margin-inline-start:6px;}',
+        '#apx-ai .apx-ai-rows{display:flex;flex-direction:column;}',
+        '#apx-ai .apx-ai-r{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid #EEEDE9;}#apx-ai .apx-ai-r:first-child{border-top:0;}',
+        '#apx-ai .apx-ai-r span:last-child{text-align:left;}',
+        '#apx-ai .apx-ai-r a{color:#176BD4;text-decoration:none;font-weight:700;}',
+        '#apx-ai .apx-ai-out{color:#D63139;font-weight:700;}#apx-ai .apx-ai-low{color:#C2410C;font-weight:700;}',
+        '#apx-ai .apx-ai-tips{margin-top:8px;padding:8px 10px;border-radius:10px;background:#FFF4EA;color:#7A3A00;font-size:12.5px;display:flex;flex-direction:column;gap:4px;}',
+        '#apx-ai .apx-ai-tips i{color:#FF852F;}',
+        '#apx-ai .apx-ai-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}',
+        '#apx-ai .apx-ai-acts button,#apx-ai .apx-ai-q{font:inherit;font-size:12.5px;border-radius:10px;border:1px solid #E8E7E3;background:#fff;color:#21211F;padding:7px 11px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;}',
+        '#apx-ai .apx-ai-acts button:hover,#apx-ai .apx-ai-q:hover{border-color:#FF852F;color:#AE4400;}',
+        '#apx-ai .apx-ai-acts button.wa{background:#25D366;border-color:#25D366;color:#fff;}',
+        '#apx-ai .apx-ai-qs{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px;margin-top:8px;}',
+        '#apx-ai .apx-ai-q i{color:#FF852F;width:16px;text-align:center;}',
+        '#apx-ai .apx-ai-in{display:flex;align-items:flex-end;gap:6px;padding:10px 12px;padding-bottom:max(10px,env(safe-area-inset-bottom));border-top:1px solid #E8E7E3;background:#fff;width:100%;box-sizing:border-box;}',
+        '#apx-ai .apx-ai-in > div{display:flex;align-items:flex-end;gap:6px;width:100%;max-width:920px;margin:0 auto;}',
+        '#apx-ai textarea{flex:1;min-height:42px;max-height:130px;resize:none;border:1px solid #E8E7E3;border-radius:12px;padding:10px 12px;font:inherit;font-size:14px;background:#F6F6F3;color:inherit;outline:0;box-sizing:border-box;}',
+        '#apx-ai textarea:focus{border-color:#FF852F;}',
+        '#apx-ai .apx-ai-tb{width:42px;height:42px;flex:0 0 42px;border-radius:12px;border:1px solid #E8E7E3;background:#fff;color:#646460;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:16px;}',
+        '#apx-ai .apx-ai-tb:hover{color:#AE4400;border-color:#FF852F;}',
+        '#apx-ai .apx-ai-tb.send{background:#FF852F;border-color:#FF852F;color:#201509;}',
+        '#apx-ai .apx-ai-tb.rec{background:#D63139;border-color:#D63139;color:#fff;animation:apxAiPulse 1s infinite;}',
+        '@keyframes apxAiPulse{50%{opacity:.6}}',
+        // تاریک (همان تمِ برنامه)
+        'body.dark-mode #apx-ai{background:#11120F;color:#F2F1EC;}',
+        'body.dark-mode #apx-ai .apx-ai-bar{background:#1F201D;border-bottom:1px solid #34352F;}',
+        'body.dark-mode #apx-ai .apx-ai-m.a{background:#1F201D;border-color:#34352F;}',
+        'body.dark-mode #apx-ai .apx-ai-r{border-color:#34352F;}',
+        'body.dark-mode #apx-ai .apx-ai-r a{color:#66ACFF;}',
+        'body.dark-mode #apx-ai .apx-ai-out{color:#F26B6B;}body.dark-mode #apx-ai .apx-ai-low{color:#FF9449;}',
+        'body.dark-mode #apx-ai .apx-ai-tips{background:#2A1F14;color:#FFC79A;}',
+        'body.dark-mode #apx-ai .apx-ai-acts button,body.dark-mode #apx-ai .apx-ai-q,body.dark-mode #apx-ai .apx-ai-tb{background:#1F201D;border-color:#34352F;color:#F2F1EC;}',
+        'body.dark-mode #apx-ai .apx-ai-tb.send{background:#FF852F;border-color:#FF852F;color:#201509;}',
+        'body.dark-mode #apx-ai .apx-ai-in{background:#1F201D;border-color:#34352F;}',
+        'body.dark-mode #apx-ai textarea{background:#11120F;border-color:#34352F;}'
+    ].join('\n');
+    try { var st = document.createElement('style'); st.id = 'apx-2120-ai'; st.textContent = CSS; (document.head || document.documentElement).appendChild(st); } catch (e) {}
+
+    var rec = null;
+    function build() {
+        if ($('apx-ai')) return $('apx-ai');
+        var el = document.createElement('div'); el.id = 'apx-ai'; el.hidden = true; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'APEX AI');
+        el.innerHTML = '<div class="apx-ai-bar"><button type="button" class="apx-ai-ib apx-ai-close" title="برگشت"><i class="fas fa-arrow-right"></i></button>' +
+            '<b><i class="fas fa-wand-magic-sparkles"></i> APEX AI <small>دستیارِ مالک</small></b>' +
+            '<button type="button" class="apx-ai-ib apx-ai-new" title="گفتگوی تازه"><i class="fas fa-rotate-right"></i></button></div>' +
+            '<div class="apx-ai-log" id="apx-ai-log"></div>' +
+            '<div class="apx-ai-in"><div><input type="file" id="apx-ai-file" accept=".csv,.txt,.tsv,.json,.xlsx,.xls,.pdf,image/*" hidden>' +
+            '<button type="button" class="apx-ai-tb apx-ai-att" title="بارگذاریِ فایل برای تحلیل"><i class="fas fa-paperclip"></i></button>' +
+            '<button type="button" class="apx-ai-tb apx-ai-mic" title="ورودیِ صوتی"><i class="fas fa-microphone"></i></button>' +
+            '<textarea id="apx-ai-q" rows="1" placeholder="بپرسید یا دستور بدهید…"></textarea>' +
+            '<button type="button" class="apx-ai-tb send apx-ai-send" title="ارسال"><i class="fas fa-paper-plane"></i></button></div></div>';
+        document.body.appendChild(el);
+        el.querySelector('.apx-ai-close').addEventListener('click', close);
+        el.querySelector('.apx-ai-new').addEventListener('click', function () { $('apx-ai-log').innerHTML = ''; intro(); });
+        el.querySelector('.apx-ai-send').addEventListener('click', send);
+        el.querySelector('.apx-ai-att').addEventListener('click', function () { $('apx-ai-file').click(); });
+        $('apx-ai-file').addEventListener('change', function () { var f = this.files && this.files[0]; this.value = ''; handleFile(f); });
+        el.querySelector('.apx-ai-mic').addEventListener('click', voice);
+        var ta = $('apx-ai-q');
+        ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+        ta.addEventListener('input', function () { ta.style.height = 'auto'; ta.style.height = Math.min(130, ta.scrollHeight) + 'px'; });
+        el.addEventListener('click', function (e) {
+            var a = e.target.closest && e.target.closest('[data-ai-person]');
+            if (a) { e.preventDefault(); var p = persons().filter(function (x) { return String(x.id) === a.getAttribute('data-ai-person'); })[0]; if (p) { say('user', esc(p.name)); reply(personAnswer(p, '')); } }
+            var qb = e.target.closest && e.target.closest('[data-ai-q]');
+            if (qb) { var k = qb.getAttribute('data-ai-q'), t = qb.getAttribute('data-ai-t'); say('user', esc(t)); reply(A[k](t)); }
+        });
+        document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !el.hidden) close(); });
+        return el;
+    }
+    function say(who, html) {
+        var log = $('apx-ai-log'); if (!log) return null;
+        var m = document.createElement('div'); m.className = 'apx-ai-m ' + (who === 'user' ? 'u' : 'a'); m.innerHTML = html;
+        log.appendChild(m); log.scrollTop = log.scrollHeight;
+        return m;
+    }
+    function reply(res) {
+        if (!res) return;
+        var m = say('ai', res.html);
+        if (m && res.actions && res.actions.length) {
+            var box = document.createElement('div'); box.className = 'apx-ai-acts';
+            res.actions.forEach(function (a) {
+                var b = document.createElement('button'); b.type = 'button'; if (a.wa) b.className = 'wa';
+                b.innerHTML = '<i class="' + (/fa-brands/.test(a.icon) ? a.icon : 'fas ' + a.icon) + '"></i> ' + esc(a.label);
+                b.addEventListener('click', function () { a.run(); });
+                box.appendChild(b);
+            });
+            m.appendChild(box);
+        }
+        if (res.auto) { var t = res.auto(); if (t) say('ai', '<div class="apx-ai-card"><div class="apx-ai-ct"><i class="fas fa-circle-check" style="color:#4CC38A"></i> ' + t + '</div></div>'); }
+        var log = $('apx-ai-log'); if (log) log.scrollTop = log.scrollHeight;
+    }
+    function intro() {
+        say('ai', '<div class="apx-ai-card"><div class="apx-ai-ct">سلام! من APEX AI هستم.</div><div>از داده‌های همین تجارت جواب می‌دهم، تحلیل و پیشنهاد می‌کنم، و می‌توانم حسابِ اشخاص را باز کنم یا خلاصهٔ حساب را به واتساپِ آن‌ها بفرستم. پرسش‌های پرکاربرد:</div>' +
+            '<div class="apx-ai-qs">' + QUICK.map(function (q) { return '<button type="button" class="apx-ai-q" data-ai-q="' + q[0] + '" data-ai-t="' + esc(q[1]) + '"><i class="fas ' + q[2] + '"></i>' + esc(q[1]) + '</button>'; }).join('') + '</div></div>');
+    }
+    function send() {
+        var ta = $('apx-ai-q'); if (!ta) return;
+        var q = String(ta.value || '').trim(); if (!q) return;
+        ta.value = ''; ta.style.height = 'auto';
+        say('user', esc(q));
+        var res; try { res = route(q); } catch (e) { res = card('خطا', [['', 'پاسخ آماده نشد: ' + esc(e && e.message)]]); }
+        reply(res);
+    }
+    function voice() {
+        var SR = window.SpeechRecognition || window.webkitSpeechRecognition, mic = document.querySelector('#apx-ai .apx-ai-mic');
+        if (!SR) { say('ai', '<div class="apx-ai-card"><div class="apx-ai-tips"><div>ورودیِ صوتی روی این دستگاه/مرورگر پشتیبانی نمی‌شود. می‌توانید از میکروفونِ کیبوردِ گوشی (تایپِ صوتی) استفاده کنید.</div></div></div>'); return; }
+        if (rec) { try { rec.stop(); } catch (e) {} return; }
+        try {
+            rec = new SR(); rec.lang = 'fa-IR'; rec.interimResults = true; rec.maxAlternatives = 1;
+            var ta = $('apx-ai-q'), finalT = '';
+            rec.onresult = function (e) { var s = ''; for (var i = e.resultIndex; i < e.results.length; i++) { if (e.results[i].isFinal) finalT += e.results[i][0].transcript; else s += e.results[i][0].transcript; } ta.value = (finalT + s).trim(); };
+            rec.onerror = function (e) { say('ai', '<div class="apx-ai-card"><div class="apx-ai-tips"><div>ورودیِ صوتی ممکن نشد (' + esc(e && e.error) + ').</div></div></div>'); };
+            rec.onend = function () { mic.classList.remove('rec'); rec = null; if (finalT.trim()) send(); };
+            mic.classList.add('rec'); rec.start();
+        } catch (e) { rec = null; mic.classList.remove('rec'); }
+    }
+    function open() {
+        if (!isOwner()) { try { showMessage('APEX AI', 'APEX AI فقط برای مالک در دسترس است.'); } catch (e) {} return; }
+        var el = build(); el.hidden = false;
+        if (!$('apx-ai-log').children.length) intro();
+        setTimeout(function () { try { $('apx-ai-q').focus(); } catch (e) {} }, 60);
+    }
+    function close() { var el = $('apx-ai'); if (el) el.hidden = true; if (rec) { try { rec.stop(); } catch (e) {} } }
+    window.apexAI = { open: open, close: close, ask: function (q) { open(); $('apx-ai-q').value = q; send(); }, answer: route, quick: QUICK.map(function (q) { return q[0]; }) };
+
+    // ── آیکن کنارِ پشتیبان‌گیری ──
+    function mount() {
+        var bk = document.querySelector('.dash-topbar-left .nd-topbar-backup');
+        if (!bk) return false;
+        var b = $('apx-ai-btn');
+        if (!b) {
+            b = document.createElement('button'); b.id = 'apx-ai-btn'; b.type = 'button'; b.className = 'dash-topbar-bell apx-ai-btn'; b.title = 'APEX AI — دستیارِ مالک';
+            b.innerHTML = '<i class="fas fa-wand-magic-sparkles"></i>';
+            b.addEventListener('click', open);
+            bk.parentNode.insertBefore(b, bk);
+        }
+        b.style.display = isOwner() ? '' : 'none';
+        return true;
+    }
+    var n = 0, t = setInterval(function () { if (mount() && ++n > 3) clearInterval(t); else if (++n > 120) clearInterval(t); }, 500);
+    window.addEventListener('apex-session-change', function () { mount(); });
 })();

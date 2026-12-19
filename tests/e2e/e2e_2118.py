@@ -120,11 +120,11 @@ async def lock(b, mod, W):
     T = 'LOCK %s %d ' % (mod, W)
     ctx, page, errs = await boot(b, W, path='/apex/index.html?apex_module=' + mod)
     await page.evaluate("() => { localStorage.setItem('dbLockHash', _hashLockPass('1234')); localStorage.setItem('dbLockEnabled', '1'); }")
-    await ctx.add_init_script("""(() => { window.__lkAt = null; var iv = setInterval(() => { var o = document.getElementById('app-lock-overlay'); if (o && o.style.display === 'flex') { window.__lkAt = window.__lkAt || {dcl: document.readyState, scripts: typeof _tryUnlockApp}; clearInterval(iv); } }, 5); })()""")
+    await ctx.add_init_script("""(() => { window.__lkAt = null; var iv = setInterval(() => { var o = document.getElementById('app-lock-overlay'); if (o && o.style.display === 'flex') { window.__lkAt = window.__lkAt || {dcl: document.readyState, scripts: typeof showSection};   /* (2.1.20) قفلِ سبک پیش از برنامه، _tryUnlockApp موقتِ خودش را دارد */ clearInterval(iv); } }, 5); })()""")
     await page.reload(); await page.wait_for_timeout(3500)
-    r = await page.evaluate("() => [window.__lkAt, document.getElementById('app-lock-overlay').style.display, !!document.getElementById('apx-lk-bio') && !document.getElementById('apx-lk-bio').hidden, !!document.getElementById('app-lock-input')]")
+    r = await page.evaluate("() => [window.__lkAt, document.getElementById('app-lock-overlay').style.display, !!(document.getElementById('apx-lk-bio') || document.getElementById('apx-gate-bio')) && !(document.getElementById('apx-lk-bio') || document.getElementById('apx-gate-bio')).hidden, !!document.getElementById('app-lock-input')]")
     check(T + 'lock appears before the heavy scripts; password + fingerprint both shown', r[0] and r[0]['scripts'] == 'undefined' and r[1] == 'flex' and r[2] and r[3], r)
-    await page.click('#apx-lk-bio'); await page.wait_for_timeout(500)
+    await page.evaluate("() => (document.getElementById('apx-gate-bio') || document.getElementById('apx-lk-bio')).click()"); await page.wait_for_timeout(500)
     m = await page.evaluate("() => document.getElementById('app-lock-error').textContent")
     check(T + 'fingerprint without sensor: clear message, password still works', len(m) > 10, m)
     await page.fill('#app-lock-input', '1234'); await page.evaluate("() => _tryUnlockApp()"); await page.wait_for_timeout(1500)
@@ -147,12 +147,12 @@ async def directory(b, mod, W, dark):
         var rows = [].filter.call(s.querySelectorAll('#persons-table tbody tr'), r => r.offsetParent && r.querySelector('.apx-dd'));
         var cnt = s.querySelector('.apx-dcount').textContent;
         var fm = document.getElementById('filter-menu-persons'), sm = document.getElementById('sort-menu-persons');
-        return [hdrBtns, rows.length, cnt, !!fm && !!fm.closest('.apx-dbar') && !!document.getElementById('filter-person-type').offsetParent, !!sm && !!sm.closest('.apx-dbar'),
+        return [hdrBtns, rows.length, cnt, !!fm && !!fm.closest('.apx-dbar') && s.querySelectorAll('.apx-dpills button').length >= 3, !!sm && !!sm.closest('.apx-dbar'),
             s.querySelectorAll('.apx-dm').length, rows.every(r => r.querySelector('.apx-dval') && r.querySelector('.apx-dtag')), document.documentElement.scrollWidth <= innerWidth + 1]; }""")
-    check(T + 'persons: no sort/filter in header; filters + sort below; summary cards; ledger rows', r[0] == 0 and r[1] == 8 and '8' in r[2] and r[3] and r[4] and r[5] == 2 and r[6] and r[7], r)
+    check(T + 'persons: no sort/filter in header; compact type pills + sort + status checkboxes; ledger rows', r[0] == 0 and r[1] == 8 and '8' in r[2] and r[3] and r[4] and r[5] == 3 and r[6] and r[7], r)
     # کارتِ خلاصه → فیلتر
     tot = await page.evaluate("() => [].map.call(document.querySelectorAll('#persons-list .apx-dm'), b => b.querySelector('.apx-dmv').textContent)")
-    await page.click('#persons-list .apx-dm[data-t="baqi"]'); await page.wait_for_timeout(300)
+    await page.click('#persons-list .apx-dm[data-t="talab"]'); await page.click('#persons-list .apx-dm[data-t="z"]'); await page.wait_for_timeout(300)   # (2.1.20) تیک‌ها: فقط باقیداران روشن
     r2 = await page.evaluate("() => [[].filter.call(document.querySelectorAll('#persons-table tbody tr'), r => r.offsetParent).length, [].every.call(document.querySelectorAll('#persons-table tbody tr'), r => !r.offsetParent || r.querySelector('.apx-dd').getAttribute('data-apx-t') === 'baqi'), document.querySelector('#persons-list .apx-dreset').textContent]")
     check(T + 'summary card filters debtors; reset label', r2[0] > 0 and r2[0] < 8 and r2[1] and r2[2] == 'پاک کردن', [tot, r2])
     await page.click('#persons-list .apx-dreset'); await page.wait_for_timeout(500)
@@ -160,10 +160,10 @@ async def directory(b, mod, W, dark):
     check(T + 'reset shows all', n == 8, n)
     # همان فیلترِ قبلی (نوع) هنوز کار می‌کند
     exp = await page.evaluate("() => db.getPersons().filter(p => p.category === 'تامین کننده').length")
-    await page.select_option('#filter-person-type', 'supplier'); await page.wait_for_timeout(700)
+    await page.click('#persons-list .apx-dpills button[data-v="supplier"]'); await page.wait_for_timeout(700)
     n2 = await page.evaluate("() => [].filter.call(document.querySelectorAll('#persons-table tbody tr'), r => r.offsetParent).length")
-    check(T + 'existing type filter still works inline', n2 == exp and 0 < n2 < 8, [n2, exp])
-    await page.click('#persons-list .apx-dreset'); await page.wait_for_timeout(500)
+    check(T + 'existing type filter still works (type pills)', n2 == exp and 0 < n2 < 8, [n2, exp])
+    await page.click('#persons-list .apx-dpills button[data-v="all"]'); await page.wait_for_timeout(500)
     # جستجو
     await page.fill('#global-search-persons', 'کریم'); await page.keyboard.up('m'); await page.wait_for_timeout(900)
     n3 = await page.evaluate("() => [].filter.call(document.querySelectorAll('#persons-table tbody tr'), r => r.offsetParent).length")
@@ -177,9 +177,9 @@ async def directory(b, mod, W, dark):
             return [hdr, wh, rows.length, s.querySelectorAll('.apx-dm').length, !!document.getElementById('filter-stock-status').closest('.apx-dbar'), rows.every(r => r.querySelector('.apx-dval') && r.querySelector('.apx-dprice')),
                 s.querySelector('.apx-dm[data-t=out] .apx-dmv').textContent.trim()]; }""")
         check(T + 'products: header keeps warehouse only; 3 status cards; filters below; ledger rows', p[0] == 0 and p[1] and p[2] == 3 and p[3] == 3 and p[4] and p[5] and p[6] == '3', p)
-        await page.click('#products-list .apx-dm[data-t="ok"]'); await page.wait_for_timeout(300)
+        await page.click('#products-list .apx-dm[data-t="out"]'); await page.wait_for_timeout(300)
         n4 = await page.evaluate("() => [].filter.call(document.querySelectorAll('#products-table tbody tr'), r => r.offsetParent).length")
-        check(T + 'products status card filters', n4 == 0, n4)
+        check(T + 'products status checkbox filters (out unticked → hidden)', n4 == 0, n4)
     check(T + 'no page errors', not errs, errs[:3])
     await ctx.close()
 

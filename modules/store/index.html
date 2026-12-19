@@ -5416,7 +5416,7 @@
     </div>
 
     <!-- صفحهٔ قفل برنامه (قفل ورود) — به‌صورت پیش‌فرض پنهان است -->
-    <div id="app-lock-overlay" class="jlk-overlay" style="display:none;"><script>/* (APEX 2.1.18) قفل فوراً پیش از بارِ اسکریپت‌های سنگین نمایش داده شود */try{if(localStorage.getItem('dbLockEnabled')==='1'&&localStorage.getItem('dbLockHash')&&!window.__appUnlocked){document.currentScript.parentNode.style.display='flex';}}catch(e){}</script>
+    <div id="app-lock-overlay" class="jlk-overlay" style="display:none;">
         <style>
             .jlk-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;
                 background:linear-gradient(135deg,#0f172a 0%,#1e293b 45%,#312e81 100%);
@@ -5526,6 +5526,8 @@
             </div>
         </div>
     </div>
+    <script src="apex-lockgate.js"></script>
+
 
     <!-- اسکریپت‌ها -->
     <!-- (jouya-store.js به ابتدای <head> منتقل شد) -->
@@ -6395,6 +6397,9 @@
         } catch (e) {}
         return false;
     }
+    // (APEX 2.1.20) قفلِ فعال: اول فقط صفحهٔ رمز؛ برنامه پس از ورود بار می‌شود (سبک و بدونِ تأخیرِ تایپ)
+    var run0 = run;
+    run = function () { var G = window.__apexLockGate; if (G && typeof G.then === 'function') G.then(run0, run0); else run0(); };
     var J = window.JouyaStore;
     if (J && J.ready && typeof J.ready.then === 'function' && J.version >= 2) {
         J.ready.then(function (st) { if (st && st.blocked) return; run(); }, function () { run(); });
