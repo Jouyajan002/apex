@@ -216,6 +216,42 @@ async def lock(b, mod):
     if r[0]: check(T + 'no strong-only restriction passed to the plugin', 'androidBiometryStrength' not in r[0], r[0])
     await ctx.close()
 
+async def aicloud(b, mod):
+    T = 'AICLOUD %s ' % mod
+    ctx, page, errs = await start(b, mod, 1366, True)
+    sent = []
+    mode = {'r': 'ok'}
+    async def h(route):
+        body = json.loads(route.request.post_data or '{}'); sent.append(body)
+        if mode['r'] == 'nokey': return await route.fulfill(status=503, content_type='application/json', body=json.dumps({'error': 'no_key'}))
+        pid = json.loads(body.get('context') or '{}').get('persons', [{}])[0].get('id', '')
+        return await route.fulfill(status=200, content_type='application/json', body=json.dumps({'answer': 'تحلیل:\n- **فروش** خوب است\n- مصارف کم است', 'action': {'type': 'open_person', 'id': pid}}))
+    await page.route('**/functions/v1/apex-ai', h)
+    await page.evaluate("() => { window.APEX_BRIDGE = Object.assign({}, window.APEX_BRIDGE || {}, { session: function () { return { access_token: 'tok' }; }, wsId: function () { return '11111111-2222-3333-4444-555555555555'; }, user: function () { return { role: 'owner' }; } }); showSection('dashboard'); }")
+    await page.wait_for_timeout(800)
+    await page.evaluate("() => apexAI.ask('وضعیتِ تجارتم را با سالِ گذشته از نظرِ بازاریابی مقایسه کن')"); await page.wait_for_timeout(1200)
+    r = await page.evaluate("() => { var a = document.querySelectorAll('#apx-ai .apx-ai-cloud'); var last = a[a.length - 1]; return [a.length, last ? last.textContent : '', last ? last.querySelectorAll('li').length : 0, !!(last && last.parentNode.querySelector('.apx-ai-acts button'))]; }")
+    ok = len(sent) >= 1 and sent[-1].get('workspace_id') and 'persons' in (sent[-1].get('context') or '') and isinstance(sent[-1].get('history'), list)
+    check(T + 'free question goes to the cloud function with workspace + live context; answer rendered with list + action', ok and r[0] >= 1 and 'فروش' in r[1] and r[2] == 2 and r[3], [r, list(sent[-1].keys()) if sent else None])
+    ck = json.loads(sent[-1]['context']) if sent else {}
+    check(T + 'context carries live business data (persons balances, products, periods, cash) and no phone numbers', all(k in ck for k in ['persons', 'products', 'periods', 'cashboxes']) and '"phone"' not in sent[-1]['context'], list(ck.keys()))
+    n0 = len(sent)
+    await page.evaluate("() => apexAI.ask('فروش امروز چقدر است؟')"); await page.wait_for_timeout(800)
+    check(T + 'known questions answered locally (no cloud call)', len(sent) == n0, len(sent) - n0)
+    await page.evaluate("() => apexAI.ask('چرا مفاد این ماه کم است؟ پیشنهاد بده')"); await page.wait_for_timeout(1200)
+    check(T + 'analysis questions: local answer + deeper cloud analysis', len(sent) == n0 + 1, len(sent) - n0)
+    # عکس → پیوست
+    await page.set_input_files('#apx-ai-file', files=[{'name': 'bill.png', 'mimeType': 'image/png', 'buffer': bytes.fromhex('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ff3f0300050001ff0f2a1c4f0000000049454e44ae426082')}])
+    await page.wait_for_timeout(1200)
+    att = sent[-1].get('attachment') if sent else None
+    check(T + 'image upload is sent for cloud analysis', bool(att) and att.get('media_type') == 'image/png' and len(att.get('data', '')) > 20, att and att.get('media_type'))
+    mode['r'] = 'nokey'
+    await page.evaluate("() => apexAI.ask('یک سوالِ آزادِ دیگر دربارهٔ بازار')"); await page.wait_for_timeout(1000)
+    t = await page.evaluate("() => { var a = document.querySelectorAll('#apx-ai .apx-ai-m.a'); return a[a.length - 1].textContent; }")
+    check(T + 'missing server key: clear message', 'کلید' in t, t[:120])
+    check(T + 'no page errors', not errs, errs[:3])
+    await ctx.close()
+
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
@@ -225,6 +261,7 @@ async def main():
             if not ONLY or 'pick' in ONLY: await pickers(b, mod)
             if not ONLY or 'ai' in ONLY:
                 for W in [1366, 390]: await ai(b, mod, W)
+            if not ONLY or 'ai' in ONLY: await aicloud(b, mod)
             if not ONLY or 'lock' in ONLY: await lock(b, mod)
             if not ONLY or 'part' in ONLY:
                 for W in [1366, 390]: await partners(b, mod, W)

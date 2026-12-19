@@ -7604,7 +7604,7 @@ setTimeout(function () {
         if (/مصرف|مصارف|هزینه/.test(q)) return A.expenses(q);
         if (/وضعیت|کلی|چطور|حال\s*تجارت/.test(q)) return A.summary();
         if (p) return personAnswer(p, q);
-        return { html: '<div class="apx-ai-card"><div class="apx-ai-ct">متوجه نشدم</div><div class="apx-ai-tips"><div>می‌توانید یکی از پرسش‌های بالا را بزنید یا مثلاً بنویسید: «حسابِ ' + esc((persons()[0] || {}).name || 'احمد') + ' را به واتساپ بفرست»، «مفادِ امروز»، «موجودیِ برنج».</div></div></div>', actions: [] };
+        return { html: '<div class="apx-ai-card"><div class="apx-ai-ct">متوجه نشدم</div><div class="apx-ai-tips"><div>می‌توانید یکی از پرسش‌های بالا را بزنید یا مثلاً بنویسید: «حسابِ ' + esc((persons()[0] || {}).name || 'احمد') + ' را به واتساپ بفرست»، «مفادِ امروز»، «موجودیِ برنج».</div></div></div>', actions: [], fallback: true };
     }
 
     // ── تحلیلِ فایل (فقط روی همین دستگاه) ──
@@ -7645,9 +7645,104 @@ setTimeout(function () {
             if (window.XLSX) go(); else { var s = document.createElement('script'); s.src = 'xlsx.full.min.js'; s.onload = go; s.onerror = function () { reply(card('فایل: ' + esc(nm), [['', 'کتابخانهٔ اکسل بارگذاری نشد']])); }; document.head.appendChild(s); }
             return;
         }
+        var mt = f.type || (ext === 'pdf' ? 'application/pdf' : ''), isImg = /^image\/(jpeg|png|gif|webp)$/.test(mt), isPdf = mt === 'application/pdf';
+        if ((isImg && f.size <= 5 * 1048576) || (isPdf && f.size <= 8 * 1048576)) {
+            var fr3 = new FileReader();
+            fr3.onload = function () {
+                var d = String(fr3.result || ''), i = d.indexOf(',');
+                var q = String(($('apx-ai-q') || {}).value || '').trim(); if (q) { $('apx-ai-q').value = ''; say('user', esc(q)); }
+                askCloud(q || 'این ' + (isPdf ? 'سند' : 'عکس') + ' را تحلیل کن و اگر به داده‌های تجارتِ من مربوط است مقایسه کن.', { media_type: mt, data: d.slice(i + 1) }, 'در حال تحلیلِ فایل…');
+            };
+            fr3.readAsDataURL(f); return;
+        }
         reply(card('فایل: ' + esc(nm), [['نوع', esc(ext.toUpperCase())], ['اندازه', fmt(Math.round((f.size || 0) / 1024)) + ' KB']],
-            ['تحلیلِ محتوای عکس و PDF به سرویسِ هوشِ مصنوعیِ ابری نیاز دارد که هنوز فعال نشده است. فایل‌های CSV، Excel، TXT و JSON همین‌جا تحلیل می‌شوند.']));
+            [(isImg || isPdf) ? 'فایل بزرگ است (حداکثر عکس ۵ و PDF ۸ مگابایت).' : 'این نوع فایل پشتیبانی نمی‌شود. CSV، Excel، TXT، JSON، عکس و PDF را بفرستید.']));
     }
+
+    // ── هوشِ مصنوعیِ ابری (Supabase Edge Function «apex-ai»؛ کلید فقط روی سرور) ──
+    var HIST = [];
+    function hist(role, text) { text = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 1500); if (text) { HIST.push({ role: role, text: text }); if (HIST.length > 12) HIST = HIST.slice(-12); } }
+    function textOf(html) { var d = document.createElement('div'); d.innerHTML = html; return d.textContent || ''; }
+    function context() {
+        var b = base(), C = {};
+        C.store = safe(function () { return (D().getSettings() || {}).storeName; }, '') || '';
+        C.module = safe(function () { return window.APEX_BRIDGE && APEX_BRIDGE.modTitle ? APEX_BRIDGE.modTitle() : ''; }, '');
+        C.base_currency = b; C.today = String(today()).replace(/^(\d{4})(\d\d)(\d\d)$/, '$1/$2/$3');
+        C.cashboxes = cashboxes().map(function (x) { return { name: x.name, balances: cbBal(x) }; });
+        C.persons = persons().slice(0, 600).map(function (p) { return { id: String(p.id), name: p.name, category: p.category || '', has_phone: !!String(p.phone || '').replace(/[^0-9]/g, ''), balance: balances(p) }; });
+        C.products = products().slice(0, 700).map(function (p) { return { id: String(p.id), name: p.name, category: p.categoryMain || '', unit: p.unit || '', stock: num(p.stock), min_stock: num(p.minStock) || 5, sale: p.salePrices || (num(p.salePriceAFN) ? { AFN: num(p.salePriceAFN) } : {}), buy: p.purchasePrices || (num(p.purchasePriceAFN) ? { AFN: num(p.purchasePriceAFN) } : {}) }; });
+        C.periods = {};
+        ['امروز', 'هفته', 'ماه', 'امسال'].forEach(function (k) {
+            var per = P(k), o = {};
+            ['فروش', 'خرید', 'دریافت', 'پرداخت'].forEach(function (t) { var x = sumTx(t, per); o[t] = { count: x.n, totals: x.m }; });
+            var em = {}; expOf(per).forEach(function (e) { add(em, e.currency || b, num(e.amount)); }); o['مصارف'] = em;
+            var pf = profitOf(per); if (pf) o['مفاد'] = { gross: pf.grossByCur, discounts: pf.discByCur, expenses: pf.expByCur, net: pf.netByCur, net_base: pf.netBase };
+            C.periods[per.name] = o;
+        });
+        var ec = {}; expOf(P('ماه')).forEach(function (e) { var c = e.category || 'سایر'; ec[c] = ec[c] || {}; add(ec[c], e.currency || b, num(e.amount)); }); C.expenses_by_category_month = ec;
+        var cv = safe(function () { return _computeCapitalBase(products()); }, null); if (cv) C.inventory_value = { amount: cv.buyBase, currency: cv.base || b };
+        var pn = {}; persons().forEach(function (p) { pn[String(p.id)] = p.name; });
+        C.recent_transactions = txs().slice().sort(function (a, z) { return txKey(z) - txKey(a); }).slice(0, 120).map(function (t) {
+            return { date: String(t.date || '').split(' ')[0], type: t.type, person: pn[String(t.personId || t.customerId || t.supplierId || '')] || t.customerName || '', amount: num(t.totalAmount || t.amount), currency: t.currency || b,
+                remaining: safe(function () { return calculateTxRemaining(t); }, null), bill: t.billNumber || '', items: (t.items || []).slice(0, 6).map(function (i) { return [i.productName || i.name || '', num(i.quantity), num(i.price)]; }) };
+        });
+        var s = JSON.stringify(C);
+        while (s.length > 76000 && C.recent_transactions.length > 10) { C.recent_transactions = C.recent_transactions.slice(0, Math.floor(C.recent_transactions.length * 0.7)); s = JSON.stringify(C); }
+        while (s.length > 76000 && C.products.length > 50) { C.products = C.products.slice(0, Math.floor(C.products.length * 0.7)); s = JSON.stringify(C); }
+        return s;
+    }
+    var CLOUD_ERR = {
+        no_session: 'برای پاسخِ هوشِ مصنوعیِ ابری باید با حسابِ مالک آنلاین وارد شده باشید (داده‌ها همگام باشند).',
+        no_key: 'سرویسِ ابریِ APEX AI روی سرور نصب است، ولی کلیدِ Anthropic هنوز در Supabase ثبت نشده است.',
+        owner_only: 'این بخش فقط برای مالکِ همین کسب‌وکار است.',
+        rate: 'پرسش‌ها زیاد شد؛ یک دقیقه بعد دوباره امتحان کنید.',
+        auth: 'نشستِ ورود منقضی شده است؛ یک بار از حساب خارج و دوباره وارد شوید.',
+        net: 'اتصال به سرویسِ ابری ممکن نشد؛ اینترنت را بررسی کنید.'
+    };
+    function cloud(q, att) {
+        var B = window.APEX_BRIDGE, CFG = window.APEX_CONFIG || {};
+        var S = safe(function () { return B.session(); }, null), ws = safe(function () { return B.wsId(); }, null);
+        if (!S || !S.access_token || !ws || !CFG.supabaseUrl) return Promise.resolve({ error: 'no_session' });
+        var body = { workspace_id: ws, question: q || '', context: context(), history: HIST.slice(-8) };
+        if (att) body.attachment = att;
+        return fetch(String(CFG.supabaseUrl).replace(/\/+$/, '') + '/functions/v1/apex-ai', {
+            method: 'POST', headers: { 'apikey': CFG.supabaseAnonKey, 'Authorization': 'Bearer ' + S.access_token, 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+        }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok && !j.error) j.error = r.status === 401 ? 'auth' : 'upstream'; return j; }); }, function () { return { error: 'net' }; });
+    }
+    function md(t) {
+        var lines = esc(t).split('\n'), out = '', inList = false;
+        lines.forEach(function (l) {
+            l = l.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+            var m = l.match(/^\s*(?:[-•*]|\d+[.)])\s+(.*)$/);
+            if (m) { if (!inList) { out += '<ul class="apx-ai-ul">'; inList = true; } out += '<li>' + m[1] + '</li>'; return; }
+            if (inList) { out += '</ul>'; inList = false; }
+            var h = l.match(/^#{1,4}\s+(.*)$/); if (h) { out += '<div class="apx-ai-ct">' + h[1] + '</div>'; return; }
+            out += l.trim() ? '<div>' + l + '</div>' : '<div class="apx-ai-sp"></div>';
+        });
+        if (inList) out += '</ul>';
+        return out;
+    }
+    function askCloud(q, att, label) {
+        var m = say('ai', '<div class="apx-ai-think"><span></span><span></span><span></span> ' + esc(label || 'در حال تحلیل…') + '</div>');
+        return cloud(q, att).then(function (r) {
+            if (m) m.remove();
+            if (!r || r.error || !r.answer) {
+                var e = (r && r.error) || 'net', t = CLOUD_ERR[e] || ('پاسخِ ابری آماده نشد' + (r && r.detail ? ' (' + esc(r.detail) + ')' : '') + '.');
+                say('ai', '<div class="apx-ai-card"><div class="apx-ai-tips"><div><i class="fas fa-cloud"></i> ' + t + '</div></div></div>');
+                return;
+            }
+            var acts = [];
+            if (r.action) {
+                var p = persons().filter(function (x) { return String(x.id) === r.action.id; })[0], pr = products().filter(function (x) { return String(x.id) === r.action.id; })[0];
+                if (p && r.action.type === 'open_person') acts.push({ label: 'نمایشِ حسابِ ' + p.name, icon: 'fa-file-invoice', run: function () { close(); safe(function () { showPersonTransactions(p.id); }); } });
+                if (p && r.action.type === 'whatsapp_person' && String(p.phone || '').replace(/[^0-9]/g, '')) acts.push({ label: 'ارسالِ خلاصهٔ حسابِ ' + p.name + ' در واتساپ', icon: 'fa-brands fa-whatsapp', wa: true, run: function () { safe(function () { _sendPersonBalanceMessage(p.id); }); } });
+                if (pr && r.action.type === 'open_product') acts.push({ label: 'ورودی و خروجیِ ' + pr.name, icon: 'fa-right-left', run: function () { close(); safe(function () { showProductInOutList(pr.id); }); } });
+            }
+            hist('assistant', r.answer);
+            reply({ html: '<div class="apx-ai-card apx-ai-cloud">' + md(r.answer) + '</div>', actions: acts });
+        });
+    }
+    var DEEP = /تحلیل|پیشنهاد|توصیه|چرا|مقایسه|پیش.?بینی|راهکار|بهتر|چطور|چگونه|ارزیابی|روند|استراتژی|مشوره|نظر/;
 
     // ── پنل ──
     var CSS = [
@@ -7686,6 +7781,11 @@ setTimeout(function () {
         '#apx-ai .apx-ai-tb.send{background:#FF852F;border-color:#FF852F;color:#201509;}',
         '#apx-ai .apx-ai-tb.rec{background:#D63139;border-color:#D63139;color:#fff;animation:apxAiPulse 1s infinite;}',
         '@keyframes apxAiPulse{50%{opacity:.6}}',
+        '#apx-ai .apx-ai-ul{margin:4px 0;padding-inline-start:18px;}#apx-ai .apx-ai-ul li{margin:2px 0;}#apx-ai .apx-ai-sp{height:6px;}',
+        '#apx-ai .apx-ai-think{display:flex;align-items:center;gap:4px;color:#646460;font-size:12.5px;}',
+        '#apx-ai .apx-ai-think span{width:6px;height:6px;border-radius:50%;background:#FF852F;animation:apxAiDot 1s infinite;}#apx-ai .apx-ai-think span:nth-child(2){animation-delay:.15s}#apx-ai .apx-ai-think span:nth-child(3){animation-delay:.3s}',
+        '@keyframes apxAiDot{50%{opacity:.25;transform:translateY(-2px)}}',
+        '#apx-ai .apx-ai-deep{margin-top:6px;}',
         // تاریک (همان تمِ برنامه)
         'body.dark-mode #apx-ai{background:#11120F;color:#F2F1EC;}',
         'body.dark-mode #apx-ai .apx-ai-bar{background:#1F201D;border-bottom:1px solid #34352F;}',
@@ -7716,7 +7816,7 @@ setTimeout(function () {
             '<button type="button" class="apx-ai-tb send apx-ai-send" title="ارسال"><i class="fas fa-paper-plane"></i></button></div></div>';
         document.body.appendChild(el);
         el.querySelector('.apx-ai-close').addEventListener('click', close);
-        el.querySelector('.apx-ai-new').addEventListener('click', function () { $('apx-ai-log').innerHTML = ''; intro(); });
+        el.querySelector('.apx-ai-new').addEventListener('click', function () { $('apx-ai-log').innerHTML = ''; HIST = []; intro(); });
         el.querySelector('.apx-ai-send').addEventListener('click', send);
         el.querySelector('.apx-ai-att').addEventListener('click', function () { $('apx-ai-file').click(); });
         $('apx-ai-file').addEventListener('change', function () { var f = this.files && this.files[0]; this.value = ''; handleFile(f); });
@@ -7728,7 +7828,7 @@ setTimeout(function () {
             var a = e.target.closest && e.target.closest('[data-ai-person]');
             if (a) { e.preventDefault(); var p = persons().filter(function (x) { return String(x.id) === a.getAttribute('data-ai-person'); })[0]; if (p) { say('user', esc(p.name)); reply(personAnswer(p, '')); } }
             var qb = e.target.closest && e.target.closest('[data-ai-q]');
-            if (qb) { var k = qb.getAttribute('data-ai-q'), t = qb.getAttribute('data-ai-t'); say('user', esc(t)); reply(A[k](t)); }
+            if (qb) { var k = qb.getAttribute('data-ai-q'), t = qb.getAttribute('data-ai-t'), rr = A[k](t); say('user', esc(t)); reply(rr); hist('user', t); hist('assistant', textOf(rr.html)); }
         });
         document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !el.hidden) close(); });
         return el;
@@ -7756,7 +7856,7 @@ setTimeout(function () {
         var log = $('apx-ai-log'); if (log) log.scrollTop = log.scrollHeight;
     }
     function intro() {
-        say('ai', '<div class="apx-ai-card"><div class="apx-ai-ct">سلام! من APEX AI هستم.</div><div>از داده‌های همین تجارت جواب می‌دهم، تحلیل و پیشنهاد می‌کنم، و می‌توانم حسابِ اشخاص را باز کنم یا خلاصهٔ حساب را به واتساپِ آن‌ها بفرستم. پرسش‌های پرکاربرد:</div>' +
+        say('ai', '<div class="apx-ai-card"><div class="apx-ai-ct">سلام! من APEX AI هستم.</div><div>از داده‌های همین تجارت جواب می‌دهم، تحلیل و پیشنهاد می‌کنم، و می‌توانم حسابِ اشخاص را باز کنم یا خلاصهٔ حساب را به واتساپِ آن‌ها بفرستم. پرسش‌های آزاد، تحلیل‌ها و عکس/PDF برای جواب به سرویسِ هوشِ مصنوعیِ ابری (همراه با خلاصهٔ دادهٔ همین تجارت) فرستاده می‌شوند. پرسش‌های پرکاربرد:</div>' +
             '<div class="apx-ai-qs">' + QUICK.map(function (q) { return '<button type="button" class="apx-ai-q" data-ai-q="' + q[0] + '" data-ai-t="' + esc(q[1]) + '"><i class="fas ' + q[2] + '"></i>' + esc(q[1]) + '</button>'; }).join('') + '</div></div>');
     }
     function send() {
@@ -7765,7 +7865,10 @@ setTimeout(function () {
         ta.value = ''; ta.style.height = 'auto';
         say('user', esc(q));
         var res; try { res = route(q); } catch (e) { res = card('خطا', [['', 'پاسخ آماده نشد: ' + esc(e && e.message)]]); }
+        if (res && res.fallback) { askCloud(q); hist('user', q); return; }
         reply(res);
+        hist('user', q); hist('assistant', textOf(res.html));
+        if (DEEP.test(q)) askCloud(q, null, 'تحلیلِ عمیق‌تر…');
     }
     function voice() {
         var SR = window.SpeechRecognition || window.webkitSpeechRecognition, mic = document.querySelector('#apx-ai .apx-ai-mic');
