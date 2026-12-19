@@ -2470,7 +2470,7 @@
         if (rep) rep.addEventListener('click', function () { var id = L.key(); if (id && typeof generateCashboxReport === 'function') generateCashboxReport(id); });
         // ساختِ دوبارهٔ tbody توسطِ برنامه → تزئین
         if (L.tbody && typeof MutationObserver !== 'undefined') {
-            L.mo = new MutationObserver(function () { schedule(name); });
+            L.mo = new MutationObserver(function () { if (_sch[name]) { clearTimeout(_sch[name]); _sch[name] = 0; } try { decorate(name); } catch (e) { schedule(name); } try { L.mo.takeRecords(); } catch (e) {} });   // (2.1.22) آراستن پیش از نمایش
             L.mo.observe(L.tbody, { childList: true });
         }
         schedule(name);
@@ -6788,7 +6788,7 @@ setTimeout(function () {
         bar.querySelector('.apx-dreset').addEventListener('click', function () { resetAll(k); });
         var q = $(L.search); if (q) q.addEventListener('input', function () { later(k); });
         var tb = table.querySelector('tbody');
-        if (tb && typeof MutationObserver !== 'undefined') new MutationObserver(function () { later(k); }).observe(tb, { childList: true });
+        if (tb && typeof MutationObserver !== 'undefined') { var mo = new MutationObserver(function () { clearTimeout(_t[k]); try { decorate(k); apply(k); } catch (e) { later(k); } try { mo.takeRecords(); } catch (e) {} }); mo.observe(tb, { childList: true }); }   // (2.1.22) پیش از نمایش
         later(k);
         return true;
     }
@@ -7280,12 +7280,12 @@ setTimeout(function () {
             if (hooked[k]) return;
             var t = $(L[k].table), tb = t && t.querySelector('tbody'); if (!tb) return;
             hooked[k] = true;
-            if (typeof MutationObserver !== 'undefined') new MutationObserver(function () { later(k); }).observe(tb, { childList: true });
+            if (typeof MutationObserver !== 'undefined') { var mo = new MutationObserver(function () { clearTimeout(_t[k]); try { decorate(k); } catch (e) { later(k); } try { mo.takeRecords(); } catch (e) {} }); mo.observe(tb, { childList: true }); }
             later(k);
         });
         if (!hooked.part) {
             var pl = $('apb-plist');
-            if (pl) { hooked.part = true; if (typeof MutationObserver !== 'undefined') new MutationObserver(function () { later('part'); }).observe(pl, { childList: true }); later('part'); }
+            if (pl) { hooked.part = true; if (typeof MutationObserver !== 'undefined') { var mp = new MutationObserver(function () { clearTimeout(_t.part); try { decoratePart(); } catch (e) { later('part'); } try { mp.takeRecords(); } catch (e) {} }); mp.observe(pl, { childList: true }); } later('part'); }
         }
         return hooked.emp && hooked.exp && hooked.part;
     }
@@ -7749,6 +7749,10 @@ setTimeout(function () {
         '.apx-ai-btn i{background:linear-gradient(135deg,#FF852F,#AE4400);-webkit-background-clip:text;background-clip:text;color:transparent !important;}',
         '#apx-ai{position:fixed;inset:0;z-index:100000;display:flex;flex-direction:column;background:#F6F6F3;color:#21211F;direction:rtl;font-family:inherit;}',
         '#apx-ai[hidden]{display:none !important;}',
+        // (2.1.22) اسکرول فقط داخلِ پنجره؛ صفحهٔ پشت (داشبورد) تکان نخورد
+        '#apx-ai{height:100vh;height:100dvh;overscroll-behavior:contain;}',
+        '#apx-ai .apx-ai-log{min-height:0;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;}',
+        'html.apx-ai-open,html.apx-ai-open body{overflow:hidden !important;overscroll-behavior:none !important;}',
         '#apx-ai .apx-ai-bar{display:flex;align-items:center;gap:10px;padding:12px 14px;background:#1E3A5F;color:#fff;padding-top:max(12px,env(safe-area-inset-top));}',
         '#apx-ai .apx-ai-bar b{flex:1;font-size:16px;display:flex;align-items:center;gap:8px;}',
         '#apx-ai .apx-ai-bar b small{font-size:11px;font-weight:600;opacity:.75;}',
@@ -7886,10 +7890,11 @@ setTimeout(function () {
     function open() {
         if (!isOwner()) { try { showMessage('APEX AI', 'APEX AI فقط برای مالک در دسترس است.'); } catch (e) {} return; }
         var el = build(); el.hidden = false;
+        try { document.documentElement.classList.add('apx-ai-open'); } catch (e) {}
         if (!$('apx-ai-log').children.length) intro();
         setTimeout(function () { try { $('apx-ai-q').focus(); } catch (e) {} }, 60);
     }
-    function close() { var el = $('apx-ai'); if (el) el.hidden = true; if (rec) { try { rec.stop(); } catch (e) {} } }
+    function close() { var el = $('apx-ai'); if (el) el.hidden = true; try { document.documentElement.classList.remove('apx-ai-open'); } catch (e) {} if (rec) { try { rec.stop(); } catch (e) {} } }
     window.apexAI = { open: open, close: close, ask: function (q) { open(); $('apx-ai-q').value = q; send(); }, answer: route, quick: QUICK.map(function (q) { return q[0]; }) };
 
     // ── آیکن کنارِ پشتیبان‌گیری ──
@@ -7908,4 +7913,68 @@ setTimeout(function () {
     }
     var n = 0, t = setInterval(function () { if (mount() && ++n > 3) clearInterval(t); else if (++n > 120) clearInterval(t); }, 500);
     window.addEventListener('apex-session-change', function () { mount(); });
+})();
+// ════════════════════════════════════════════════════════════════════════════════
+//  (APEX 2.1.22) روانیِ جابه‌جایی و چند اصلاحِ ظاهری — فقط ظاهر/رفتارِ نمایش؛ هیچ داده یا منطقی تغییر نمی‌کند
+//   ۱) جابه‌جاییِ بخش‌ها: ورودِ کوتاه و نرمِ بخش (فقط شفافیت، بدونِ جابه‌جایی)؛ ردیف‌ها پیش از نمایش آراسته می‌شوند
+//   ۲) فیلترها: متنِ هیچ فیلتر/ترتیبی (به‌ویژه در اندروید و وبِ موبایل) بریده یا ناپدید نشود
+//   ۳) «لیست ورودی و خروجی جنس»: نمبرِ بل و تاریخ نزدیکِ نامِ معامله، جای کافی برای سه‌نقطه؛ زدنِ سه‌نقطه کارت را باز نمی‌کند
+//   ۴) دسکتاپ/وب: متنِ ردیف‌های لیست‌ها کمی بزرگ‌تر
+//   ۵) موبایل: نوارِ جستجوی «لیست اشخاص» مثلِ «لیست اجناس» در خطِ زیرِ عنوان
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    if (typeof document === 'undefined' || window.__apex2122ui) return;
+    window.__apex2122ui = true;
+
+    var ARROW = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238A8A85' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\")";
+    var BAR = ':is(.apx-dbar,.apx-lbar,#apx-fbar-exp,#apx-fbar-part,#apx-fbar-emp,#apx-fbar-cash)';
+    var X = ':not(#_k):not(#_l)';
+    var css = [
+        // ۱) ورودِ بخش‌ها: کوتاه و فقط شفافیت (پیش‌تر ۰٫۳۵ ثانیه از شفافیتِ صفر با جابه‌جایی)
+        '@keyframes apxSecIn{from{opacity:.55}to{opacity:1}}',
+        'body section.section.active:not(.apex-dlg):not(.apex-dlg-host):not(#_s){animation:apxSecIn .14s ease-out both !important;}',
+        // ۲) فیلترهای فشرده: هیچ دکمه/انتخابگری فشرده نشود؛ در صورتِ کمبودِ جا به خطِ بعد برود
+        BAR + ' button' + X + ',' + BAR + ' select' + X + ',' + BAR + ' .apx-chip' + X + '{flex-shrink:0 !important;max-width:100% !important;}',
+        BAR + ' select' + X + '{-webkit-appearance:none !important;appearance:none !important;height:auto !important;min-height:34px !important;line-height:1.4 !important;' +
+            'padding:6px 12px 6px 28px !important;background-image:' + ARROW + ' !important;background-repeat:no-repeat !important;background-position:left 10px center !important;background-size:10px 6px !important;' +
+            'width:auto !important;min-width:-webkit-max-content !important;min-width:max-content !important;text-overflow:clip !important;white-space:nowrap !important;box-sizing:border-box !important;}',
+        BAR + ' select' + X + ' option{white-space:normal;}',
+        BAR + ' button' + X + '{height:auto !important;min-height:34px !important;line-height:1.35 !important;white-space:nowrap !important;}',
+        '@media (max-width:600px){' + BAR + ' select' + X + ',' + BAR + ' button' + X + '{min-height:32px !important;}}',
+        // ۳) ورودی و خروجیِ جنس
+        'body #product-inout-list .apx-li' + X + ',body #product-inout-list .apx-lhead' + X + '{grid-template-columns:24% 20% 14% 17% minmax(0,1fr) 48px !important;}',
+        'body #product-inout-list .apx-li .apx-c5' + X + '{align-self:stretch !important;min-height:44px;cursor:pointer;}',
+        'body #product-inout-list .apx-li .apx-c5 .sales-card-kebab' + X + '{width:40px !important;height:40px !important;border-radius:10px !important;}',
+        '@media (max-width:600px){body #product-inout-list .apx-li' + X + ',body #product-inout-list .apx-lhead' + X + '{grid-template-columns:25% 19% 14% 16% minmax(0,1fr) 40px !important;}' +
+            'body #product-inout-list .apx-li .apx-c5 .sales-card-kebab' + X + '{width:36px !important;height:40px !important;}}',
+        // ۴) دسکتاپ/وب: متنِ ردیف‌ها کمی بزرگ‌تر
+        '@media (min-width:769px){' +
+            'body .apx-li .apx-ty' + X + '{font-size:14.5px !important;}body .apx-li small' + X + ',body .apx-li .apx-why' + X + '{font-size:12.5px !important;}' +
+            'body .apx-li .apx-party' + X + ',body .apx-li .apx-bill' + X + '{font-size:13px !important;}body .apx-li .apx-tm' + X + '{font-size:12px !important;}body .apx-li .apx-tm2' + X + '{font-size:14px !important;}' +
+            'body .apx-li .apx-bill2' + X + '{font-size:11.5px !important;}body .apx-li .apx-c3 bdi' + X + ',body .apx-li .apx-c4 bdi' + X + '{font-size:18px !important;}' +
+            'body .apx-li .apx-price' + X + '{font-size:14.5px !important;}body .apx-li .apx-c6' + X + '{font-size:15px !important;}body .apx-li .apx-st' + X + '{font-size:13.5px !important;}' +
+            'body .apx-dir .apx-did .person-card-name' + X + ',body .apx-dir .apx-did .product-card-name' + X + '{font-size:15px !important;}' +
+            'body .apx-dir .apx-dsub' + X + '{font-size:12.5px !important;}body .apx-dir .apx-dval bdi' + X + ',body .apx-dir .apx-dprice bdi' + X + '{font-size:16.5px !important;}' +
+            'body .apx-dir .apx-dval small' + X + ',body .apx-dir .apx-dprice small' + X + '{font-size:12px !important;}body .apx-dir .apx-dtag span' + X + '{font-size:13.5px !important;}' +
+            'body .apx-fl .apx-fid .product-card-name' + X + '{font-size:15px !important;}body .apx-fl .apx-fsub' + X + '{font-size:12.5px !important;}' +
+            'body .apx-fl .apx-fv bdi' + X + '{font-size:16.5px !important;}body .apx-fl .apx-fv small' + X + '{font-size:12px !important;}body .apx-fl .apx-fv span' + X + '{font-size:13.5px !important;}' +
+            'body .apx-fl-part > .apb-card > .apb-head h4' + X + '{font-size:15px !important;}body .apx-fl-part > .apb-card > .apb-kv b' + X + '{font-size:15.5px !important;}' +
+        '}',
+        // ۵) موبایل: جستجوی اشخاص در خطِ زیرِ عنوان (مثلِ اجناس)
+        '@media (max-width:600px){body #persons-list .list-header-filter' + X + '{flex-wrap:wrap !important;}' +
+            'body #persons-list #global-search-persons' + X + '{flex:1 1 100% !important;order:20 !important;width:100% !important;min-width:0 !important;max-width:none !important;margin-inline:0 !important;}}'
+    ].join('\n');
+    try { var st = document.createElement('style'); st.id = 'apx-2122-ui'; st.textContent = css; (document.head || document.documentElement).appendChild(st); } catch (e) {}
+
+    // ۳) سه‌نقطهٔ ورودی و خروجی: زدن روی خانهٔ سه‌نقطه (یا خودِ دکمه) فقط منوی عملیات را باز کند، نه کارتِ معامله را
+    function onKebabCell(e) {
+        var t = e.target; if (!t || !t.closest) return;
+        var cell = t.closest('#product-inout-list .apx-li .apx-c5'); if (!cell) return;
+        e.stopPropagation();
+        if (e.type !== 'click') return;
+        e.preventDefault();
+        var btn = cell.querySelector('.sales-card-kebab'); if (!btn) return;
+        try { btn.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false, cancelable: true, view: window })); } catch (er) {}
+    }
+    document.addEventListener('click', onKebabCell, true);
 })();
