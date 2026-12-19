@@ -1790,12 +1790,12 @@
                 if (ta === tb2) return (parseFloat(b.id) || 0) - (parseFloat(a.id) || 0);
                 return ta < tb2 ? 1 : -1;
             });
-            for (var i = 0; i < txs.length && out.length < 10; i++) {
+            for (var i = 0; i < txs.length && out.length < 5; i++) {
                 var t = txs[i];
                 var type = t.type === 'برگشت' ? ('برگشت از ' + (t.returnType || '')) : t.type;
                 var party = t.personName || t.customerName || t.supplierName || t.partyName || '---';
                 var cur = t.currency || baseCode();
-                for (var j = 0; j < t.items.length && out.length < 10; j++) {
+                for (var j = 0; j < t.items.length && out.length < 5; j++) {
                     var it = t.items[j];
                     if (!it || it.isService || it.productId == null || /^svc-/i.test(String(it.productId)) || String(it.productId) === 'WASTE-BILL') continue;
                     var p = prods[String(it.productId)];
@@ -1818,7 +1818,7 @@
     function movesMeasureMode(on) {
         var tb = document.getElementById('nd-moves-body');
         if (!tb || !_rows.length) return;
-        tb.innerHTML = on ? _rows.slice(0, 1).join('') : _rows.join('');
+        tb.innerHTML = _rows.join('');   // (APEX 2.1.17) همان ۵ ردیف هم در سنجش و هم در نمایش
     }
 
     // ─────────── بستن / بازکردنِ کارت‌ها ───────────
@@ -5540,7 +5540,8 @@ setTimeout(function () {
                 title = (c[1].textContent || '').trim(); amt = (c[2].textContent || '').trim(); end = (c[3] ? c[3].textContent : '').trim();
                 sub = t + (tx ? ' · ' + when(tx) : '');
             } else {   // گردشِ محصولات: جنس، نوع، طرفِ حساب، قیمت
-                title = (c[0].textContent || '').trim(); t = (c[1].textContent || '').trim();
+                var qn = c[0].querySelector('.nd-mv-qty'), qt = qn ? (qn.textContent || '').trim() : '';   // (2.1.17) نام و مقدار جدا
+                title = qn ? ((c[0].textContent || '').replace(qn.textContent || '', '').trim() + (qt ? ' — ' + qt : '')) : (c[0].textContent || '').trim(); t = (c[1].textContent || '').trim();
                 hk = TYPE_HUE.hasOwnProperty(t) ? TYPE_HUE[t] : 2; ic = TYPE_ICON[t] || 'fa-box';
                 sub = t + ' · ' + (c[2].textContent || '').trim(); amt = (c[3] ? c[3].textContent : '').trim(); end = '';
             }
@@ -5938,4 +5939,277 @@ setTimeout(function () {
     setTimeout(checkTeamReset, 2500);
     setInterval(checkTeamReset, 30000);
     window.__apxLock = { emailRecovery: emailRecovery, newPassForm: newPassForm, bioSupport: bioSupport, bioEnroll: bioEnroll, bioVerify: bioVerify, checkTeamReset: checkTeamReset, state: bioState };
+})();
+
+// ════════════════════════════════════════════════════════════════════════════════
+//  (APEX 2.1.17) داشبورد: «آخرین معاملات» و «گردشِ محصولات» هر کدام ۵ ردیف (همهٔ نسخه‌ها)، و در
+//  ویب/دسکتاپ کلِ داشبورد به بزرگ‌ترین اندازه‌ای که بدونِ اسکرول در صفحه جا می‌شود بزرگ/کوچک می‌شود.
+//  فقط چیدمان و اندازه: هیچ عدد، محاسبه یا داده‌ای عوض نمی‌شود.
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    'use strict';
+    if (window.__apx2117fit) return; window.__apx2117fit = true;
+
+    var ROWS = 5, SMAX = 1.8, SMIN = 0.45, MINW = 1100;   // MINW: کم‌ترین پهنای چیدمانِ سه‌ستونه (تا متن‌ها نشکنند)
+
+    // ── ۵ ردیف برای «آخرین معاملات» ──
+    function trimRecent() {
+        try {
+            var tb = document.getElementById('nd-recent-body');
+            if (!tb || tb.querySelector('.nd-recent-empty')) return;
+            while (tb.rows.length > ROWS) tb.deleteRow(tb.rows.length - 1);
+            for (var i = 0; i < tb.rows.length; i++) {          // ردیف‌های پنهانِ پمپ (nd-recent-extra) پیدا شوند
+                if (tb.rows[i].style.display === 'none') tb.rows[i].style.display = '';
+            }
+            if (Array.isArray(window.__ndRecentRows) && window.__ndRecentRows.length > ROWS) window.__ndRecentRows = window.__ndRecentRows.slice(0, ROWS);
+        } catch (e) {}
+    }
+    function wrapRecent() {
+        var r = window.ndRenderRecent;
+        if (typeof r === 'function' && !r.__apx2117) {
+            var w = function () { var out = r.apply(this, arguments); trimRecent(); return out; };
+            w.__apx2117 = true;
+            try { window.ndRenderRecent = w; } catch (e) {}
+        }
+        try { window._ndFillRecent = trimRecent; window._ndRecentReset = trimRecent; } catch (e) {}
+        trimRecent();
+    }
+
+    // ── جاگیریِ داشبورد در ویب/دسکتاپ: بزرگ‌ترین مقیاسِ ممکن بدونِ اسکرول ──
+    var orig = window.ndFitDashboardHeight;
+    function deficit(g) { try { return (typeof ndDashDeficit === 'function') ? ndDashDeficit(g) : (g.scrollHeight - g.clientHeight); } catch (e) { return 0; } }
+    function clearScale(g) {
+        try { if (typeof ndClearDashScale === 'function') ndClearDashScale(g); else { g.style.transform = ''; g.style.transformOrigin = ''; g.style.width = ''; g.style.marginBottom = ''; } } catch (e) {}
+    }
+    function setH(g, h) { g.style.height = h + 'px'; g.style.maxHeight = h + 'px'; }
+    // بلندیِ لازم برای دیده‌شدنِ کاملِ همه‌چیز (با پهنای فعلی)، از یک بلندیِ کم آغاز
+    function need(g, from, cap) {
+        var h = from;
+        for (var i = 0; i < 16; i++) {
+            setH(g, h);
+            var d = deficit(g);
+            if (d <= 1) return h;
+            h = h + d + 4;
+            if (h > cap) return cap;
+        }
+        return h;
+    }
+    function chartDpr(s) {
+        try {
+            var c = window._advStatsChart;
+            if (!c || !c.options) return;
+            var want = (window.devicePixelRatio || 1) * Math.max(1, s);
+            if (c.options.devicePixelRatio !== want) { c.options.devicePixelRatio = want; c.resize && c.resize(); }
+        } catch (e) {}
+    }
+    function fit() {
+        var grid = document.getElementById('nd-grid');
+        var sec = document.getElementById('dashboard');
+        var active = !!(sec && sec.classList.contains('active'));
+        if (!grid || (window.innerWidth || 0) <= 768 || !active || typeof orig !== 'function') {
+            var o = (typeof orig === 'function') ? orig.apply(this, arguments) : undefined;
+            trimRecent();
+            return o;
+        }
+        try {
+            if (document.body) document.body.classList.add('nd-dash-fit');
+            clearScale(grid); trimRecent();
+            var top = grid.getBoundingClientRect().top;
+            var vh = window.innerHeight || document.documentElement.clientHeight || 0;
+            var bottom = vh, bn = document.querySelector('.bottom-nav');
+            if (bn) { var br = bn.getBoundingClientRect(); if (br.height > 0 && br.top > 0 && br.top < vh) bottom = br.top; }
+            var avail = Math.floor(bottom - top - 8);
+            if (!(avail > 220)) return;
+            grid.classList.add('nd-fit');
+            var cv = document.getElementById('weekly-sales-chart');
+            if (cv) { cv.style.height = '60px'; cv.style.maxHeight = '60px'; }
+
+            // ۱) بلندیِ لازم در پهنای کامل → مقیاسِ نخست
+            var H = need(grid, Math.max(200, Math.floor(avail / SMAX)), avail / SMIN);
+            var pw = (grid.parentElement && grid.parentElement.clientWidth) || grid.clientWidth || window.innerWidth;
+            var capW = pw / MINW;                     // نمایشگرِ باریک (مثلِ تبلتِ ایستاده): ستون‌ها تنگ نشوند
+            var s = Math.max(SMIN, Math.min(SMAX, capW, avail / H));
+            // ۲) با پهنای مقیاس‌خورده دوباره سنجیده می‌شود (شکستنِ متن‌ها عوض می‌شود)
+            var rtl = false;
+            try { rtl = getComputedStyle(grid).direction === 'rtl'; } catch (e) {}
+            var applyS = function (v) {
+                if (Math.abs(v - 1) < 0.015) { clearScale(grid); setH(grid, avail); return 1; }
+                grid.style.width = (100 / v) + '%';
+                grid.style.transformOrigin = rtl ? 'top right' : 'top left';
+                grid.style.transform = 'scale(' + v + ')';
+                setH(grid, Math.floor(avail / v));
+                grid.style.marginBottom = Math.round(avail - avail / v) + 'px';
+                return v;
+            };
+            for (var k = 0; k < 8; k++) {
+                s = applyS(s);
+                var d = deficit(grid);                // خواندن → چیدمانِ تازه
+                if (d <= 1 || s <= SMIN) break;
+                var ns = avail / (avail / s + d + 4);
+                if (ns >= s) ns = s * 0.97;
+                s = Math.max(SMIN, ns);
+            }
+            grid.setAttribute('data-apx-scale', String(Math.round(s * 1000) / 1000));
+            try { if (typeof ndSizeChartCanvas === 'function') ndSizeChartCanvas(); } catch (e) {}
+            chartDpr(s);
+            trimRecent();
+            try {
+                var cb = document.querySelector('#dashboard .nd-chart > .nd-card-body');
+                if (cb && cv) setTimeout(function () {
+                    try {
+                        var over = cb.scrollHeight - cb.clientHeight;
+                        if (over > 1) {
+                            var nh = Math.max(60, (parseInt(cv.style.height, 10) || 60) - over - 2);
+                            cv.style.height = nh + 'px'; cv.style.maxHeight = nh + 'px';
+                            if (window._advStatsChart && window._advStatsChart.resize) window._advStatsChart.resize();
+                        }
+                    } catch (e3) {}
+                }, 90);
+            } catch (e) {}
+            try { if (typeof ndFitBrandText === 'function') ndFitBrandText(); } catch (e) {}
+        } catch (e) {}
+    }
+    if (typeof orig === 'function') { try { window.ndFitDashboardHeight = fit; } catch (e) {} }
+
+    // ── کارتِ «آخرین معاملات» در ویب/دسکتاپ: ردیف‌ها پهن و بلندتر تا فضای کارت پر و خوانا باشد ──
+    var css = '@media (min-width:769px){' +
+        '#dashboard:not(#_y) .nd-grid.nd-fit .nd-recent{flex:1 1 auto !important;}' +
+        '#dashboard:not(#_y) .nd-grid.nd-fit .nd-left.apx-mv .nd-moves{flex:1 1 auto !important;min-height:0 !important;}' +
+        '#dashboard:not(#_y) .nd-grid.nd-fit .nd-moves > .nd-card-body{overflow:hidden !important;}' +
+        '#dashboard:not(#_y) .nd-grid.nd-fit .nd-fx{flex:0 0 auto !important;}' +
+        '#dashboard:not(#_y) .nd-grid.nd-fit .nd-fx > .nd-card-body{overflow:hidden !important;}' +   // بدونِ نوارِ پیمایشِ چندپیکسلی؛ کمبودِ واقعی را جاگیری می‌سنجد
+        // ردیف‌های فشرده‌تر؛ اگر کارت بلندتر بود، ردیف‌ها یک‌دست فضای کارت را پر می‌کنند
+        '#dashboard:not(#_y) .nd-grid.nd-fit .nd-recent,#dashboard:not(#_y) .nd-grid.nd-fit .nd-moves{display:flex !important;flex-direction:column !important;}' +
+        '#dashboard:not(#_y) .nd-grid.nd-fit .nd-recent > .nd-card-body,#dashboard:not(#_y) .nd-grid.nd-fit .nd-moves > .nd-card-body{flex:1 1 auto !important;min-height:0 !important;display:flex !important;flex-direction:column !important;padding-top:2px !important;padding-bottom:8px !important;}' +
+        '#dashboard:not(#_y) .nd-grid.nd-fit .apx-dl{flex:1 1 auto;display:flex !important;flex-direction:column;min-height:0;}' +
+        '#dashboard:not(#_y) .nd-grid.nd-fit .apx-lr{flex:1 1 auto;min-height:42px;max-height:76px;padding:4px 3px;}' +
+        '#dashboard:not(#_y) .nd-grid.nd-fit .apx-lr::before{height:26px;}' +
+        '#dashboard:not(#_y) .nd-grid.nd-fit .apx-lr .apx-lt{width:28px;height:28px;font-size:13px;}' +
+        '#dashboard:not(#_y) .nd-grid.nd-fit .apx-lr small{margin-top:0;}' +
+        '#dashboard:not(#_y) .nd-grid.nd-fit .nd-card > .nd-card-head{padding-top:9px !important;padding-bottom:2px !important;}' +
+        '#dashboard:not(#_y) .nd-grid.nd-fit .nd-list-grid{gap:5px !important;}' +
+        '#dashboard:not(#_y) .nd-grid.nd-fit .nd-lbtn{min-height:36px !important;padding-top:5px !important;padding-bottom:5px !important;}' +
+        '#dashboard:not(#_y) .nd-grid.nd-fit .nd-lists > .nd-card-body{padding-top:4px !important;padding-bottom:10px !important;}' +
+        '}' +
+        // موبایل: ۵ ردیف کامل و بدونِ پیمایشِ داخلِ کارت
+        '@media (max-width:768px){#dashboard:not(#_y) .nd-recent > .nd-card-body,#dashboard:not(#_y) .nd-moves > .nd-card-body{max-height:none !important;height:auto !important;overflow:visible !important;}}';
+    try { var st = document.createElement('style'); st.id = 'apx-2117-fit'; st.textContent = css; (document.head || document.documentElement).appendChild(st); } catch (e) {}
+
+    var n = 0, t = setInterval(function () {
+        if (typeof window.ndRenderRecent === 'function') { wrapRecent(); }
+        if (typeof orig !== 'function' && typeof window.ndFitDashboardHeight === 'function') { orig = window.ndFitDashboardHeight; window.ndFitDashboardHeight = fit; }
+        if (++n > 40) clearInterval(t);
+    }, 250);
+    wrapRecent();
+    window.__apxDashFit = { fit: fit, trimRecent: trimRecent };
+})();
+
+// ════════════════════════════════════════════════════════════════════════════════
+//  (APEX 2.1.17) گزارش‌های باز (اشخاص، خزانه/مالی، اجناس، مفاد، کارمند، و PDFِ بخشِ گزارش‌ها) لحظه‌ای:
+//  اگر هنگامِ بازبودنِ پیش‌نمایشِ گزارش اطلاعات عوض شود (ثبت/ویرایش، یا رسیدنِ اطلاعات از دستگاهِ
+//  دیگر)، همان گزارش با همان فیلترها دوباره ساخته می‌شود؛ پس PDF/اشتراکی که از آن گرفته می‌شود همیشه
+//  آخرین اطلاعات را دارد. خودِ محاسبهٔ گزارش‌ها دست نمی‌خورد — همان تابعِ قبلی دوباره اجرا می‌شود.
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    'use strict';
+    if (window.__apx2117rep) return; window.__apx2117rep = true;
+
+    var NAMES = ['generatePersonReport', 'generateCashboxReport', '_rpPersonsPdf', 'downloadPersonReportFile', 'downloadCategoryReportFile',
+        'downloadProductsReport', 'downloadAllPersonsReport', 'downloadAllFinanceReport', 'downloadProfitReport', '_apexEmpReport', 'PumpStation.meterReportPdf'];
+    function owner(n) { var i = n.indexOf('.'); return i < 0 ? [window, n] : [window[n.slice(0, i)], n.slice(i + 1)]; }
+    function getFn(n) { var o = owner(n); return o[0] ? o[0][o[1]] : undefined; }
+    var cur = null, live = null, seq = 0, dry = null;
+
+    function wrapOverlay() {
+        var o = window.__ppOpenMobileOverlay;
+        if (typeof o !== 'function' || o.__apx2117) return typeof o === 'function';
+        var w = function (rawHtml, assetsHead, extraCss, meta) {
+            if (dry) { dry.push([rawHtml, assetsHead, extraCss, meta]); return; }
+            var out = o.apply(this, arguments);
+            try {
+                var ov = document.getElementById('jouya-pp-overlay');
+                if (ov) {
+                    if (cur && !(meta && meta.billRegen)) { ov.setAttribute('data-apx-live', String(cur.id)); live = { id: cur.id, name: cur.name, args: cur.args }; }
+                    else { ov.removeAttribute('data-apx-live'); live = null; }
+                }
+            } catch (e) {}
+            return out;
+        };
+        w.__apx2117 = true;
+        try { window.__ppOpenMobileOverlay = w; } catch (e) {}
+        return true;
+    }
+    function wrapGen(n) {
+        var f = getFn(n), own = owner(n);
+        if (typeof f !== 'function' || f.__apx2117) return;
+        var w = function () {
+            var outer = !cur;
+            if (outer) cur = { id: ++seq, name: n, args: Array.prototype.slice.call(arguments) };
+            try { return f.apply(this, arguments); } finally { if (outer) cur = null; }
+        };
+        w.__apx2117 = true;
+        try { own[0][own[1]] = w; } catch (e) {}
+    }
+    function wrapAll() { var ok = wrapOverlay(); NAMES.forEach(wrapGen); return ok; }
+
+    // جای پیمایشِ کاربر در پیش‌نمایش نگه داشته می‌شود
+    function scrollState(ov) {
+        var st = [];
+        try {
+            Array.prototype.forEach.call(ov.querySelectorAll('*'), function (e) { if (e.scrollTop > 0 && e.className) st.push([String(e.className).split(' ')[0], e.scrollTop, e.scrollLeft]); });
+            var fr = ov.querySelector('iframe'); if (fr && fr.contentWindow) st.push(['#frame', fr.contentWindow.scrollY || 0, fr.contentWindow.scrollX || 0]);
+        } catch (e) {}
+        return st;
+    }
+    function restore(st) {
+        var go = function () {
+            try {
+                var ov = document.getElementById('jouya-pp-overlay'); if (!ov) return;
+                st.forEach(function (s) {
+                    if (s[0] === '#frame') { var fr = ov.querySelector('iframe'); if (fr && fr.contentWindow) fr.contentWindow.scrollTo(s[2], s[1]); return; }
+                    var e = ov.querySelector('.' + s[0].replace(/[^\w-]/g, '')); if (e) { e.scrollTop = s[1]; e.scrollLeft = s[2]; }
+                });
+            } catch (e) {}
+        };
+        setTimeout(go, 80); setTimeout(go, 350);
+    }
+
+    var tries = 0, timer = null;
+    function refresh() {
+        timer = null;
+        var ov = document.getElementById('jouya-pp-overlay');
+        if (!ov || !live || ov.getAttribute('data-apx-live') !== String(live.id)) return;
+        if (document.getElementById('jouya-pp-sharemenu') || ov.querySelector('.jouya-pp-busy')) {   // کاربر در حالِ اشتراک است → کمی بعد
+            if (++tries < 40) timer = setTimeout(refresh, 1000);
+            return;
+        }
+        tries = 0;
+        var f = getFn(live.name);
+        if (typeof f !== 'function') return;
+        // ساختِ دوباره بدونِ نمایش (پیام‌ها خاموش) تا سندِ تازه به دست آید
+        var calls = [], sm = window.showMessage;
+        dry = calls;
+        try { window.showMessage = function () {}; f.apply(owner(live.name)[0], live.args); } catch (e) {}
+        finally { dry = null; window.showMessage = sm; }
+        if (calls.length !== 1) return;                 // گزارش دیگر ساخته نمی‌شود (مثلاً حذفِ شخص) → همان قبلی می‌ماند
+        var st = scrollState(ov), keep = live;
+        // اورلیِ قبلی با بستنِ عادیِ خودش پاک می‌شود (شنونده‌ها برداشته شوند)، ولی پنجرهٔ چاپِ باز بسته نشود
+        try {
+            var cl = window.__jouyaPreviewOverlayClose, hb = window.__hbCloseTauriPrintWindow;
+            if (typeof cl === 'function') {
+                if (typeof hb === 'function') window.__hbCloseTauriPrintWindow = function () {};
+                try { cl(); } finally { if (typeof hb === 'function') window.__hbCloseTauriPrintWindow = hb; }
+            }
+        } catch (e) {}
+        cur = keep;
+        try { window.__ppOpenMobileOverlay.apply(window, calls[0]); } catch (e) {} finally { cur = null; }
+        restore(st);
+    }
+    function schedule() { if (!live) return; clearTimeout(timer); tries = 0; timer = setTimeout(refresh, 450); }
+    window.addEventListener('jouya-data-change', schedule);
+    window.addEventListener('jouya-currency-change', schedule);
+
+    var n = 0, t = setInterval(function () { wrapAll(); if (++n > 60) clearInterval(t); }, 300);   // توابعی که دیرتر بار می‌شوند (مثلِ پمپ) هم پوشانده شوند
+    wrapAll();
+    window.__apxRepLive = { refresh: refresh, state: function () { return live; } };
 })();

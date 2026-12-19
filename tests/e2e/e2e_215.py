@@ -135,7 +135,7 @@ async def dash(b, mod, W):
     await page.evaluate("() => showSection('dashboard')"); await page.wait_for_timeout(1600)
     st = await page.evaluate("""() => [document.querySelectorAll('#dashboard .nd-card .apx-dc-x').length, document.querySelectorAll('#dashboard .nd-card:not([aria-hidden="true"])').length,
         document.querySelector('#nd-moves-body tr td').textContent, document.querySelectorAll('#nd-moves-body tr').length, document.documentElement.scrollWidth <= innerWidth + 1]""")
-    check(T + 'every card has close; moves list 10 rows; no overflow', st[0] == st[1] and st[3] == 10 and 'برنج' in st[2] and st[4], st)
+    check(T + 'every card has close; moves list 5 rows (2.1.17); no overflow', st[0] == st[1] and st[3] == 5 and 'برنج' in st[2] and st[4], st)
     # close fin + fx → colA empty, colB takes width
     w0 = await page.evaluate("() => Math.round(document.querySelector('#dashboard .nd-chart').getBoundingClientRect().width)")
     await page.evaluate("() => { document.querySelector('#dashboard .nd-fin .apx-dc-x').click(); document.querySelector('#dashboard .nd-fx .apx-dc-x').click(); }"); await page.wait_for_timeout(600)
