@@ -41,6 +41,7 @@
             onOpen: function (dd) { bindPicker(dd, 'pf-s', function (id) { var b = D.balance(id); dd.$('#pf-b').innerHTML = 'باقیِ فیس: <b style="color:' + (b > 0 ? 'var(--bad)' : 'var(--ok)') + '">' + money(b) + ' ' + cur() + '</b>'; if (b > 0 && !dd.$('#pf-a').value) dd.$('#pf-a').value = b; }); } });
     }
     UI.payForm = payForm;
+    UI.expForm = function (x) { expForm(x); };
     function genForm() {
         if (H.ro()) return;
         var d = dlg({ title: 'ثبتِ فیسِ ماهانه', size: 'sm', body: '<label class="fl">ماه</label><select class="in" id="g-m">' + monthOpts() + '</select><label class="fl">صنف</label><select class="in" id="g-c">' + classOpts('', 'همهٔ صنف‌ها') + '</select><div id="g-pv" class="muted" style="margin-top:10px;line-height:1.9"></div>',
@@ -76,67 +77,75 @@
             onOpen: function (dd) { bindPicker(dd, 'o-s'); dd.$('#o-w').onchange = function () { dd.$('#o-cw').hidden = this.value !== 'c'; dd.$('#o-sw').hidden = this.value !== 's'; }; } });
     }
     var FQ = { tab: 'due', m: '', c: '', q: '' };
-    UI.reg('fees', { title: 'فیس', render: function (el, arg) {
+    function finTiles(cur) { return UI.tiles([['due', 'fa-hand-holding-dollar', 'باقی‌دارانِ فیس', 'fees', { tab: 'due' }], ['inv', 'fa-file-invoice', 'فیس‌های ثبت‌شده', 'fees', { tab: 'inv' }], ['pay', 'fa-sack-dollar', 'دریافت‌ها', 'fees', { tab: 'pay' }], ['exp', 'fa-receipt', 'مصارف', 'exp']], cur); }
+    function editInv(id) {
+        if (H.ro()) return; var i = DB.get('inv', id); if (!i) return;
+        var d = dlg({ title: 'ویرایشِ فیس', size: 'sm', body: '<label class="fl">مبلغ</label><input class="in" id="ei-a" inputmode="decimal" value="' + esc(i.amount) + '"><label class="fl">تخفیف</label><input class="in" id="ei-d" inputmode="decimal" value="' + esc(i.discount || 0) + '"><label class="fl">یادداشت</label><input class="in" id="ei-n" value="' + esc(i.note || '') + '">',
+            buttons: [{ label: 'ذخیره', cls: 'pri', fn: function () { i.amount = E.num(val(d, 'ei-a')); i.discount = E.num(val(d, 'ei-d')); i.note = val(d, 'ei-n'); DB.put('inv', i); d.close(); } }, { label: 'انصراف' }] });
+    }
+    function remind(ids, bal) {
+        if (H.ro()) return;
+        var set = D.settings();
+        var msgs = ids.map(function (id) { var s = DB.get('students', id); if (!s || !s.phone) return null; var text = WA.fill(set.tplFee, D.vars(s, { amount: money(bal[id] || D.balance(id)) })); return { to: s.phone, text: text, params: [text], sid: id, kind: 'fee' }; }).filter(Boolean);
+        if (!msgs.length) { toast('برای انتخاب‌شده‌ها شمارهٔ واتساپ ثبت نشده است.', true); return; }
+        WA.queue(msgs).then(function (x) { toast(x.sent ? fa(x.sent) + ' یادآوری فرستاده شد.' : fa(x.queued) + ' یادآوری آمادهٔ ارسال است.', false, x.sent ? null : { label: 'ارسال', fn: function () { UI.go('wa'); } }); });
+    }
+    UI.reg('fees', { title: 'امور مالی', render: function (el, arg) {
         if (arg && arg.tab) FQ.tab = arg.tab;
         var bal = D.balances(), mk = FQ.m || E.monthKey(E.today()), r = E.monthRange(mk);
         var billed = 0, got = 0, dueAll = 0;
         DB.all('inv').forEach(function (i) { if (i.date >= r[0] && i.date <= r[1]) billed += (+i.amount || 0) - (+i.discount || 0); });
         DB.all('pay').forEach(function (p) { if (p.date >= r[0] && p.date <= r[1]) got += +p.amount || 0; });
         D.students().forEach(function (s) { if ((bal[s.id] || 0) > 0) dueAll += bal[s.id]; });
-        el.innerHTML = '<div class="kpis"><div class="kpi"><div class="ic"><i class="fas fa-file-invoice"></i></div><div><b>' + money(billed) + '</b><span>فیسِ ثبت‌شدهٔ ' + E.monthName(mk) + '</span></div></div>' +
-            '<div class="kpi"><div class="ic g"><i class="fas fa-sack-dollar"></i></div><div><b>' + money(got) + '</b><span>دریافتِ ' + E.monthName(mk) + '</span></div></div>' +
-            '<div class="kpi"><div class="ic r"><i class="fas fa-hand-holding-dollar"></i></div><div><b>' + money(dueAll) + '</b><span>مجموعِ باقی‌ها ' + cur() + '</span></div></div></div>' +
-            '<div class="card"><div class="bar"><button class="btn pri" id="f-pay"><i class="fas fa-money-bill-wave"></i>دریافتِ فیس</button><button class="btn" id="f-gen"><i class="fas fa-calendar-plus"></i>ثبتِ فیسِ ماهانه</button><button class="btn" id="f-oth"><i class="fas fa-plus"></i>فیسِ دیگر</button></div>' +
-            '<div class="tabs">' + [['due', 'باقی‌داران'], ['inv', 'فیس‌های ثبت‌شده'], ['pay', 'دریافت‌ها']].map(function (t) { return '<button data-t="' + t[0] + '" class="' + (FQ.tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>' +
-            '<div class="bar"><input class="in grow" id="f-q" placeholder="جستجوی متعلم…" value="' + esc(FQ.q) + '"><select class="in" id="f-c">' + classOpts(FQ.c, 'همهٔ صنف‌ها') + '</select>' + (FQ.tab !== 'due' ? '<select class="in" id="f-m">' + monthOpts(mk) + '</select>' : '') + '<span class="sp"></span><button class="btn" id="f-csv"><i class="fas fa-file-csv"></i>اکسل</button><button class="btn" id="f-prt"><i class="fas fa-print"></i>چاپ</button></div><div id="f-list"></div></div>';
         var rows = [], head = [];
+        var title = { due: 'باقی‌دارانِ فیس', inv: 'فیس‌های ثبت‌شدهٔ ' + E.monthName(mk), pay: 'دریافت‌های ' + E.monthName(mk) };
+        var body = UI.page(el, { title: 'امور مالی', search: { ph: 'جستجوی متعلم (نام یا کد)', value: FQ.q, on: function (v) { FQ.q = v; draw(); } },
+            tools: [{ icon: 'fas fa-ellipsis-vertical', title: 'گزینه‌ها', menu: function () { return [
+                { icon: 'fa-calendar-plus', label: 'ثبتِ فیسِ ماهانه', fn: genForm },
+                { icon: 'fa-plus', label: 'فیسِ دیگر (شمولیت، کتاب، …)', fn: otherFee },
+                '-',
+                { icon: 'fa-file-csv', label: 'خروجیِ اکسل (CSV)', fn: function () { H.saveFile('fees-' + FQ.tab + '-' + E.today() + '.csv', H.csv([head].concat(rows)), 'text/csv'); } },
+                { icon: 'fa-print', label: 'چاپ', fn: function () { H.printHTML(title[FQ.tab], '<table><tr>' + head.map(function (x) { return '<th>' + esc(x) + '</th>'; }).join('') + '</tr>' + rows.map(function (q) { return '<tr>' + q.map(function (c) { return '<td>' + esc(typeof c === 'number' ? money(c) : c) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>'); } }]; } }],
+            fab: { label: 'دریافتِ فیس', icon: 'fa-money-bill-wave', fn: function () { payForm(); } } });
+        body.insertAdjacentHTML('beforeend', finTiles(FQ.tab) +
+            '<div class="pills"><select class="pb" id="f-c">' + classOpts(FQ.c, 'همهٔ صنف‌ها') + '</select>' + (FQ.tab !== 'due' ? '<select class="pb" id="f-m">' + monthOpts(mk) + '</select>' : '') + '</div>' +
+            '<div class="pills"><span class="chip b">ثبت‌شدهٔ ' + E.monthName(mk) + ' ' + money(billed) + '</span><span class="chip g">دریافت ' + money(got) + '</span><span class="chip r">مجموعِ باقی‌ها ' + money(dueAll) + ' ' + cur() + '</span></div>' +
+            '<div id="f-list"></div>');
+        UI.bindTiles(el);
         var match = function (s) { return s && (!FQ.c || s.classId === FQ.c) && (!FQ.q || (s.name + ' ' + (s.code || '')).toUpperCase().indexOf(E.en(FQ.q).toUpperCase()) !== -1); };
+        var bindKb = function (L, menu) { $$('[data-kb]', L).forEach(function (b) { b.onclick = function (ev) { ev.stopPropagation(); UI.kmenu(b, menu(b.getAttribute('data-kb'))); }; }); };
+        var stuItems = function (sid) { return [{ icon: 'fa-id-badge', label: 'پروفایل و حسابِ متعلم', fn: function () { UI.studentView(sid); } }, { icon: 'fa-money-bill-wave', label: 'دریافتِ فیس', fn: function () { payForm(sid); } }]; };
         var draw = function () {
             var L = $('#f-list'); rows = [];
             if (FQ.tab === 'due') {
                 var l = D.students().filter(match).map(function (s) { return { s: s, b: bal[s.id] || 0 }; }).filter(function (x) { return x.b > 0.009; }).sort(function (a, b) { return b.b - a.b; });
                 head = ['متعلم', 'صنف', 'واتساپ', 'باقی']; rows = l.map(function (x) { return [x.s.name, D.clsName(x.s.classId), x.s.phone || '', x.b]; });
-                L.innerHTML = l.length ? '<div class="bar"><label class="chk" style="margin:0"><input type="checkbox" id="f-all" checked> همه</label><span class="sp"></span><button class="btn wa" id="f-rem"><i class="fab fa-whatsapp"></i>یادآوری به والدین</button></div><div class="tw"><table class="t"><thead><tr><th></th><th>متعلم</th><th>صنف</th><th class="hm">واتساپ</th><th class="num">باقی</th><th></th></tr></thead><tbody>' +
-                    l.map(function (x) { return '<tr><td style="width:30px"><input type="checkbox" class="f-ck" value="' + x.s.id + '" checked></td><td><div class="who">' + UI.h.avatar(x.s) + '<div>' + esc(x.s.name) + '<small>' + esc(x.s.code || '') + '</small></div></div></td><td>' + esc(D.clsName(x.s.classId)) + '</td><td class="hm"><span class="ph">' + esc(x.s.phone || '—') + '</span></td><td class="num" style="color:var(--bad);font-weight:700">' + money(x.b) + '</td><td class="act"><button class="btn sm ok" data-pay="' + x.s.id + '">دریافت</button></td></tr>'; }).join('') + '</tbody></table></div>' : H.empty('fa-circle-check', 'هیچ باقی‌ای نیست.');
+                L.innerHTML = l.length ? '<div class="bar" style="justify-content:center"><label class="chk" style="margin:0"><input type="checkbox" id="f-all" checked> انتخابِ همه</label><button class="btn wa" id="f-rem"><i class="fab fa-whatsapp"></i>یادآوری به والدینِ انتخاب‌شده‌ها</button></div>' +
+                    '<div class="cnt">' + fa(l.length) + ' باقی‌دار</div><div class="lst"><table><thead><tr><th></th><th>متعلم</th><th>صنف</th><th class="hm">واتساپ</th><th class="c">باقی</th><th></th></tr></thead><tbody>' +
+                    l.map(function (x) { return '<tr class="rw" data-id="' + x.s.id + '"><td class="st" style="--sc:#dc2626;width:40px"><input type="checkbox" class="f-ck" value="' + x.s.id + '" checked style="width:18px;height:18px;accent-color:var(--org)"></td><td><div class="who">' + UI.h.avatar(x.s) + '<div><b>' + esc(x.s.name) + '</b><small>' + esc(x.s.code || '') + '</small></div></div></td><td>' + esc(D.clsName(x.s.classId)) + '</td><td class="hm"><span class="ph">' + esc(x.s.phone || '—') + '</span></td><td class="c"><span class="v" style="color:var(--bad)">' + money(x.b) + '<small>' + cur() + '</small></span></td><td class="k">' + UI.kb(x.s.id) + '</td></tr>'; }).join('') + '</tbody></table></div>'
+                    : '<div class="card">' + H.empty('fa-circle-check', 'هیچ باقی‌ای نیست.') + '</div>';
                 var all = $('#f-all'); if (all) all.onchange = function () { $$('.f-ck').forEach(function (c) { c.checked = all.checked; }); };
-                var rem = $('#f-rem'); if (rem) rem.onclick = function () {
-                    if (H.ro()) return;
-                    var ids = $$('.f-ck').filter(function (c) { return c.checked; }).map(function (c) { return c.value; }), set = D.settings();
-                    var msgs = ids.map(function (id) { var s = DB.get('students', id); if (!s || !s.phone) return null; var text = WA.fill(set.tplFee, D.vars(s, { amount: money(bal[id]) })); return { to: s.phone, text: text, params: [text], sid: id, kind: 'fee' }; }).filter(Boolean);
-                    if (!msgs.length) { toast('برای انتخاب‌شده‌ها شمارهٔ واتساپ ثبت نشده است.', true); return; }
-                    WA.queue(msgs).then(function (x) { toast(x.sent ? fa(x.sent) + ' یادآوری فرستاده شد.' : fa(x.queued) + ' یادآوری آمادهٔ ارسال است.', false, x.sent ? null : { label: 'ارسال', fn: function () { UI.go('wa'); } }); });
-                };
-                $$('[data-pay]', L).forEach(function (b) { b.onclick = function () { payForm(b.getAttribute('data-pay')); }; });
+                var rem = $('#f-rem'); if (rem) rem.onclick = function () { remind($$('.f-ck').filter(function (c) { return c.checked; }).map(function (c) { return c.value; }), bal); };
+                UI.bindRows(L, function (id) { UI.studentView(id); }, function (id) { return stuItems(id).concat([{ icon: 'fa-whatsapp', fab: true, label: 'یادآوری به والدین', fn: function () { remind([id], bal); } }]); });
             } else if (FQ.tab === 'inv') {
                 var li = DB.all('inv').filter(function (i) { return i.date >= r[0] && i.date <= r[1] && match(DB.get('students', i.sid)); }).sort(function (a, b) { return a.date < b.date ? 1 : -1; });
                 head = ['تاریخ', 'متعلم', 'صنف', 'عنوان', 'مبلغ', 'تخفیف', 'خالص']; rows = li.map(function (i) { var s = DB.get('students', i.sid); return [E.jdate(i.date), s.name, D.clsName(s.classId), i.title || ('فیسِ ' + E.monthName(i.period)), i.amount, i.discount || 0, (+i.amount || 0) - (+i.discount || 0)]; });
-                L.innerHTML = li.length ? '<div class="tw"><table class="t"><thead><tr><th>تاریخ</th><th>متعلم</th><th class="hm">صنف</th><th>عنوان</th><th class="num">مبلغ</th><th class="num hm">تخفیف</th><th></th></tr></thead><tbody>' +
-                    li.map(function (i) { var s = DB.get('students', i.sid); return '<tr><td>' + E.jdate(i.date) + '</td><td>' + esc(s.name) + '</td><td class="hm">' + esc(D.clsName(s.classId)) + '</td><td>' + esc(i.title || ('فیسِ ' + E.monthName(i.period))) + '</td><td class="num">' + money(i.amount) + '</td><td class="num hm">' + money(i.discount || 0) + '</td><td class="act"><button class="ibtn" data-ei="' + esc(i.id) + '"><i class="fas fa-pen"></i></button><button class="ibtn" data-di="' + esc(i.id) + '"><i class="fas fa-trash-can"></i></button></td></tr>'; }).join('') + '</tbody></table></div>' : H.empty('fa-file-invoice', 'در ' + E.monthName(mk) + ' فیسی ثبت نشده است.');
-                $$('[data-di]', L).forEach(function (b) { b.onclick = function () { if (H.ro()) return; ask('این فیس حذف شود؟', 'حذف', true).then(function (ok) { if (ok) DB.del('inv', b.getAttribute('data-di')); }); }; });
-                $$('[data-ei]', L).forEach(function (b) { b.onclick = function () {
-                    if (H.ro()) return; var i = DB.get('inv', b.getAttribute('data-ei'));
-                    var d = dlg({ title: 'ویرایشِ فیس', size: 'sm', body: '<label class="fl">مبلغ</label><input class="in" id="ei-a" inputmode="decimal" value="' + esc(i.amount) + '"><label class="fl">تخفیف</label><input class="in" id="ei-d" inputmode="decimal" value="' + esc(i.discount || 0) + '"><label class="fl">یادداشت</label><input class="in" id="ei-n" value="' + esc(i.note || '') + '">',
-                        buttons: [{ label: 'ذخیره', cls: 'pri', fn: function () { i.amount = E.num(val(d, 'ei-a')); i.discount = E.num(val(d, 'ei-d')); i.note = val(d, 'ei-n'); DB.put('inv', i); d.close(); } }, { label: 'انصراف' }] });
-                }; });
+                L.innerHTML = li.length ? '<div class="cnt">' + fa(li.length) + ' فیس</div><div class="lst"><table><thead><tr><th>متعلم</th><th>عنوان</th><th class="c hm">تاریخ</th><th class="c">مبلغ</th><th class="c hm">تخفیف</th><th></th></tr></thead><tbody>' +
+                    li.map(function (i) { var s = DB.get('students', i.sid); return '<tr class="rw" data-id="' + esc(i.id) + '"><td class="st" style="--sc:#0369a1"><div class="who">' + UI.h.avatar(s) + '<div><b>' + esc(s.name) + '</b><small>' + esc(D.clsName(s.classId)) + '</small></div></div></td><td>' + esc(i.title || ('فیسِ ' + E.monthName(i.period))) + '</td><td class="c hm">' + E.jdate(i.date) + '</td><td class="c"><span class="v">' + money(i.amount) + '<small>' + cur() + '</small></span></td><td class="c hm">' + money(i.discount || 0) + '</td><td class="k">' + UI.kb(i.id) + '</td></tr>'; }).join('') + '</tbody></table></div>'
+                    : '<div class="card">' + H.empty('fa-file-invoice', 'در ' + E.monthName(mk) + ' فیسی ثبت نشده است.') + '</div>';
+                UI.bindRows(L, editInv, function (id) { var i = DB.get('inv', id); return [{ icon: 'fa-pen', label: 'ویرایش', fn: function () { editInv(id); } }].concat(i ? stuItems(i.sid) : []).concat(['-', { icon: 'fa-trash-can', label: 'حذف', danger: true, fn: function () { if (H.ro()) return; ask('این فیس حذف شود؟', 'حذف', true).then(function (ok) { if (ok) DB.del('inv', id); }); } }]); });
             } else {
                 var lp = DB.all('pay').filter(function (p) { return p.date >= r[0] && p.date <= r[1] && match(DB.get('students', p.sid)); }).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : (b.createdAt || 0) - (a.createdAt || 0); });
                 head = ['رسید', 'تاریخ', 'متعلم', 'صنف', 'مبلغ', 'روش', 'یادداشت']; rows = lp.map(function (p) { var s = DB.get('students', p.sid); return [p.no, E.jdate(p.date), s.name, D.clsName(s.classId), p.amount, p.method, p.note]; });
                 var tot = 0; lp.forEach(function (p) { tot += +p.amount || 0; });
-                L.innerHTML = lp.length ? '<div class="muted" style="margin-bottom:6px">مجموع: <b>' + money(tot) + ' ' + cur() + '</b></div><div class="tw"><table class="t"><thead><tr><th class="num">رسید</th><th>تاریخ</th><th>متعلم</th><th class="hm">صنف</th><th class="num">مبلغ</th><th class="hm">روش</th><th></th></tr></thead><tbody>' +
-                    lp.map(function (p) { var s = DB.get('students', p.sid); return '<tr><td class="num">' + fa(p.no || '') + '</td><td>' + E.jdate(p.date) + '</td><td>' + esc(s.name) + '</td><td class="hm">' + esc(D.clsName(s.classId)) + '</td><td class="num" style="color:var(--ok)">' + money(p.amount) + '</td><td class="hm">' + esc(p.method || '') + '</td><td class="act"><button class="ibtn" data-rp="' + p.id + '" title="رسید"><i class="fas fa-print"></i></button><button class="ibtn" data-dp="' + p.id + '"><i class="fas fa-trash-can"></i></button></td></tr>'; }).join('') + '</tbody></table></div>' : H.empty('fa-sack-dollar', 'در ' + E.monthName(mk) + ' دریافتی ثبت نشده است.');
-                $$('[data-rp]', L).forEach(function (b) { b.onclick = function () { receipt(DB.get('pay', b.getAttribute('data-rp'))); }; });
-                $$('[data-dp]', L).forEach(function (b) { b.onclick = function () { if (H.ro()) return; ask('این دریافت حذف شود؟ (باقیِ متعلم دوباره زیاد می‌شود)', 'حذف', true).then(function (ok) { if (ok) DB.del('pay', b.getAttribute('data-dp')); }); }; });
+                L.innerHTML = lp.length ? '<div class="cnt">' + fa(lp.length) + ' دریافت — مجموع ' + money(tot) + ' ' + cur() + '</div><div class="lst"><table><thead><tr><th>متعلم</th><th class="c">رسید</th><th class="c hm">تاریخ</th><th class="c">مبلغ</th><th class="hm">روش</th><th></th></tr></thead><tbody>' +
+                    lp.map(function (p) { var s = DB.get('students', p.sid); return '<tr class="rw" data-id="' + p.id + '"><td class="st" style="--sc:#16a34a"><div class="who">' + UI.h.avatar(s) + '<div><b>' + esc(s.name) + '</b><small>' + esc(D.clsName(s.classId)) + '</small></div></div></td><td class="c">' + fa(p.no || '') + '</td><td class="c hm">' + E.jdate(p.date) + '</td><td class="c"><span class="v" style="color:var(--ok)">' + money(p.amount) + '<small>' + cur() + '</small></span></td><td class="hm">' + esc(p.method || '') + '</td><td class="k">' + UI.kb(p.id) + '</td></tr>'; }).join('') + '</tbody></table></div>'
+                    : '<div class="card">' + H.empty('fa-sack-dollar', 'در ' + E.monthName(mk) + ' دریافتی ثبت نشده است.') + '</div>';
+                UI.bindRows(L, function (id) { receipt(DB.get('pay', id)); }, function (id) { var p = DB.get('pay', id); return [{ icon: 'fa-print', label: 'چاپِ رسید', fn: function () { receipt(p); } }].concat(p ? stuItems(p.sid) : []).concat(['-', { icon: 'fa-trash-can', label: 'حذف', danger: true, fn: function () { if (H.ro()) return; ask('این دریافت حذف شود؟ (باقیِ متعلم دوباره زیاد می‌شود)', 'حذف', true).then(function (ok) { if (ok) DB.del('pay', id); }); } }]); });
             }
         };
-        $$('.tabs button', el).forEach(function (b) { b.onclick = function () { FQ.tab = b.getAttribute('data-t'); UI.refresh(); }; });
-        $('#f-q', el).oninput = function () { FQ.q = this.value; draw(); };
-        $('#f-c', el).onchange = function () { FQ.c = this.value; draw(); };
-        var fm = $('#f-m', el); if (fm) fm.onchange = function () { FQ.m = this.value; UI.refresh(); };
-        $('#f-pay', el).onclick = function () { payForm(); };
-        $('#f-gen', el).onclick = genForm;
-        $('#f-oth', el).onclick = otherFee;
-        $('#f-csv', el).onclick = function () { H.saveFile('fees-' + FQ.tab + '-' + E.today() + '.csv', H.csv([head].concat(rows)), 'text/csv'); };
-        $('#f-prt', el).onclick = function () { H.printHTML({ due: 'باقی‌دارانِ فیس', inv: 'فیس‌های ثبت‌شدهٔ ' + E.monthName(mk), pay: 'دریافت‌های ' + E.monthName(mk) }[FQ.tab], '<table><tr>' + head.map(function (x) { return '<th>' + esc(x) + '</th>'; }).join('') + '</tr>' + rows.map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + esc(typeof c === 'number' ? money(c) : c) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>'); };
+        $('#f-c', body).onchange = function () { FQ.c = this.value; draw(); };
+        var fm = $('#f-m', body); if (fm) fm.onchange = function () { FQ.m = this.value; UI.refresh(); };
         draw();
     } });
 
@@ -172,26 +181,37 @@
         return { rows: r, max: mx };
     }
     UI.examResults = results;
+    UI.examForm = function () { examForm(); };
+    function examMenu(x, inDetail) {
+        if (!x) return [];
+        return [inDetail ? null : { icon: 'fa-pen-to-square', label: 'ثبتِ نمره‌ها و نتایج', fn: function () { UI.go('exams', { id: x.id }); } },
+            { icon: 'fa-pen', label: 'ویرایشِ امتحان', fn: function () { examForm(x); } },
+            { icon: 'fa-chart-column', label: 'گزارشِ نتایج', fn: function () { UI.go('reports', { tab: 'exam', exam: x.id }); } },
+            inDetail ? { icon: 'fa-print', label: 'چاپِ جدولِ نتایج', fn: function () { var b = document.getElementById('x-print'); if (b) b.click(); } } : null,
+            inDetail ? { icon: 'fa-id-card', label: 'چاپِ کارنامه‌ها', fn: function () { var b = document.getElementById('x-cards'); if (b) b.click(); } } : null,
+            '-', { icon: 'fa-trash-can', label: 'حذفِ امتحان', danger: true, fn: function () { if (H.ro()) return; ask('امتحانِ «' + esc(x.title) + '» و همهٔ نمره‌هایش حذف شود؟', 'حذف', true).then(function (ok) { if (!ok) return; DB.all('marks').filter(function (m) { return m.examId === x.id; }).forEach(function (m) { DB.del('marks', m.id); }); DB.del('exams', x.id); UI.go('exams'); }); } }];
+    }
     UI.reg('exams', { title: 'امتحانات و نتایج', noAuto: true, onChange: function () { if (!document.querySelector('input.mk')) UI.refresh(); }, render: function (el, arg) {
         var x = arg && arg.id ? DB.get('exams', arg.id) : null;
         if (!x) {
             var l = DB.all('exams').sort(function (a, b) { return a.date < b.date ? 1 : -1; });
-            el.innerHTML = '<div class="bar"><button class="btn pri" id="x-new"><i class="fas fa-plus"></i>امتحانِ تازه</button></div>' + (l.length ? '<div class="grid3">' + l.map(function (e) {
-                var n = DB.all('marks').filter(function (m) { return m.examId === e.id; }).length, tot = D.inClass(e.classId).length;
-                return '<div class="card" style="margin:0;cursor:pointer" data-id="' + e.id + '"><h3><i class="fas fa-file-signature" style="color:var(--pri)"></i>' + esc(e.title) + '</h3><div class="muted">' + esc(D.clsName(e.classId)) + ' · ' + E.jdate(e.date) + '</div><div class="muted">' + fa((e.subjects || []).length) + ' مضمون · نمره برای ' + fa(n) + ' از ' + fa(tot) + ' متعلم</div><div class="prog" style="margin-top:8px"><i style="width:' + (tot ? Math.round(n * 100 / tot) : 0) + '%;background:var(--pri)"></i></div></div>';
-            }).join('') + '</div>' : '<div class="card">' + H.empty('fa-file-signature', 'هنوز امتحانی ساخته نشده است.') + '</div>');
-            $('#x-new', el).onclick = function () { if (!D.classes().length) { toast('اول صنف بسازید.', true); return; } examForm(); };
-            $$('[data-id]', el).forEach(function (c) { c.onclick = function () { UI.go('exams', { id: c.getAttribute('data-id') }); }; });
+            var body0 = UI.page(el, { title: 'امتحانات و نتایج', fab: { label: 'امتحانِ تازه', icon: 'fa-plus', fn: function () { if (!D.classes().length) { toast('اول صنف بسازید.', true); return; } examForm(); } } });
+            body0.insertAdjacentHTML('beforeend', '<div class="cnt">' + fa(l.length) + ' امتحان</div>' + (l.length ? '<div class="lst"><table><thead><tr><th>امتحان</th><th class="hm">صنف</th><th class="c">تاریخ</th><th class="c">نمره‌ها</th><th></th></tr></thead><tbody>' + l.map(function (e) {
+                var n = DB.all('marks').filter(function (m) { return m.examId === e.id; }).length, tot = D.inClass(e.classId).length, up = e.date >= E.today();
+                return '<tr class="rw" data-id="' + e.id + '"><td class="st" style="--sc:' + (up ? '#be185d' : '#2563eb') + '"><div class="who"><span class="av" style="background:#fce7f3;color:#be185d"><i class="fas fa-file-signature"></i></span><div><b>' + esc(e.title) + '</b><small>' + fa((e.subjects || []).length) + ' مضمون' + (up ? ' · پیشِ رو' : '') + '</small></div></div></td><td class="hm">' + esc(D.clsName(e.classId)) + '</td><td class="c">' + E.jdate(e.date) + '</td>' +
+                    '<td class="c"><span class="v">' + fa(n) + ' / ' + fa(tot) + '<small><span class="prog" style="display:block;width:70px;margin:4px auto 0"><i style="width:' + (tot ? Math.round(n * 100 / tot) : 0) + '%;background:var(--org)"></i></span></small></span></td><td class="k">' + UI.kb(e.id) + '</td></tr>';
+            }).join('') + '</tbody></table></div>' : '<div class="card">' + H.empty('fa-file-signature', 'هنوز امتحانی ساخته نشده است.') + '</div>'));
+            UI.bindRows(body0, function (id) { UI.go('exams', { id: id }); }, function (id) { return examMenu(DB.get('exams', id)); });
             return;
         }
         var R = results(x), subs = x.subjects || [];
-        el.innerHTML = '<div class="card"><div class="bar"><button class="btn" id="x-back"><i class="fas fa-arrow-right"></i>همهٔ امتحانات</button><b style="font-size:16px">' + esc(x.title) + '</b><span class="muted">' + esc(D.clsName(x.classId)) + ' · ' + E.jdate(x.date) + '</span><span class="sp"></span>' +
+        var bodyX = UI.page(el, { title: x.title, back: function () { UI.go('exams'); }, tools: [{ icon: 'fas fa-ellipsis-vertical', title: 'گزینه‌ها', menu: function () { return examMenu(x, true); } }] });
+        bodyX.insertAdjacentHTML('beforeend', '<div class="card"><div class="bar"><span class="chip b">' + esc(D.clsName(x.classId)) + '</span><span class="chip">' + E.jdate(x.date) + '</span><span class="sp"></span>' +
             '<button class="btn" id="x-edit"><i class="fas fa-pen"></i>ویرایش</button><button class="btn" id="x-print"><i class="fas fa-print"></i>جدولِ نتایج</button><button class="btn" id="x-cards"><i class="fas fa-id-card"></i>کارنامه‌ها</button><button class="btn wa" id="x-wa"><i class="fab fa-whatsapp"></i>نتیجه به والدین</button><button class="btn bad" id="x-del"><i class="fas fa-trash-can"></i></button></div>' +
             '<p class="muted" style="margin:0 0 8px">نمره‌ها هنگامِ نوشتن ذخیره می‌شوند. نمرهٔ کامل: ' + fa(R.max) + '</p>' +
             '<div class="tw"><table class="t"><thead><tr><th>متعلم</th>' + subs.map(function (s) { return '<th class="num">' + esc(s.name) + '<br><small class="muted">' + fa(s.max) + '</small></th>'; }).join('') + '<th class="num">مجموع</th><th class="num">٪</th><th class="num">درجه</th><th class="num">رتبه</th></tr></thead><tbody>' +
             R.rows.map(function (r) { return '<tr data-s="' + r.s.id + '"><td><div class="who">' + UI.h.avatar(r.s) + '<div>' + esc(r.s.name) + '<small>' + esc(r.s.code || '') + '</small></div></div></td>' + subs.map(function (sb) { var v = r.sc[sb.name]; return '<td class="num"><input class="in mk" data-sub="' + esc(sb.name) + '" data-max="' + sb.max + '" value="' + (v == null ? '' : fa(v)) + '" inputmode="decimal" style="width:70px;min-width:0;text-align:center;padding:6px"></td>'; }).join('') +
-                '<td class="num" data-tot><b>' + (r.any ? fa(r.tot) : '—') + '</b></td><td class="num" data-pct>' + (r.any ? fa(r.pct) : '—') + '</td><td class="num" data-g>' + (r.any ? '<span class="pill ' + (r.fail || r.pct < 50 ? 'r' : 'g') + '">' + r.g + '</span>' : '') + '</td><td class="num">' + (r.rank ? fa(r.rank) : '') + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
-        $('#x-back', el).onclick = function () { UI.go('exams'); };
+                '<td class="num" data-tot><b>' + (r.any ? fa(r.tot) : '—') + '</b></td><td class="num" data-pct>' + (r.any ? fa(r.pct) : '—') + '</td><td class="num" data-g>' + (r.any ? '<span class="pill ' + (r.fail || r.pct < 50 ? 'r' : 'g') + '">' + r.g + '</span>' : '') + '</td><td class="num">' + (r.rank ? fa(r.rank) : '') + '</td></tr>'; }).join('') + '</tbody></table></div></div>');
         $('#x-edit', el).onclick = function () { examForm(x); };
         $('#x-del', el).onclick = function () { if (H.ro()) return; ask('امتحانِ «' + esc(x.title) + '» و همهٔ نمره‌هایش حذف شود؟', 'حذف', true).then(function (ok) { if (!ok) return; DB.all('marks').filter(function (m) { return m.examId === x.id; }).forEach(function (m) { DB.del('marks', m.id); }); DB.del('exams', x.id); UI.go('exams'); }); };
         var timers = {};
@@ -230,8 +250,10 @@
     var TT = { classId: '', teacher: '' };
     UI.reg('tt', { title: 'تقسیمِ اوقات', render: function (el, arg) {
         if (arg && arg.classId) { TT.classId = arg.classId; TT.teacher = ''; }
+        if (arg && arg.teacher) TT.teacher = arg.teacher;
+        var bodyT = UI.page(el, { title: 'تقسیمِ اوقات', tools: [{ icon: 'fas fa-print', title: 'چاپ', fn: function () { var b = document.getElementById('tt-p'); if (b) b.click(); } }] });
         var cl = D.classes(), set = D.settings(), days = (set.days || DEF_DAYS()).slice().sort(function (a, b) { return ((a + 1) % 7) - ((b + 1) % 7); }), P = Math.max(1, Math.min(12, +set.periods || 6));
-        if (!cl.length) { el.innerHTML = '<div class="card">' + H.empty('fa-chalkboard', 'اول صنف‌ها را بسازید.') + '</div>'; return; }
+        if (!cl.length) { bodyT.insertAdjacentHTML('beforeend', '<div class="card">' + H.empty('fa-chalkboard', 'اول صنف‌ها را بسازید.') + '</div>'); return; }
         if (!TT.teacher && (!TT.classId || !D.cls(TT.classId))) TT.classId = cl[0].id;
         var head = '<tr><th>ساعت</th>' + days.map(function (d) { return '<th class="num">' + DAYN[d] + '</th>'; }).join('') + '</tr>';
         var grid;
@@ -242,8 +264,8 @@
             var t = DB.get('tt', TT.classId) || { cells: {} };
             grid = head + Array.apply(null, Array(P)).map(function (_, p) { return '<tr><th class="num">' + fa(p + 1) + '</th>' + days.map(function (d) { var c = (t.cells || {})[d + '|' + p], tch = c && c.tid && DB.get('staff', c.tid); return '<td data-c="' + d + '|' + p + '">' + (c && c.sub ? esc(c.sub) + '<small>' + esc(tch ? tch.name : '') + '</small>' : '<small>+</small>') + '</td>'; }).join('') + '</tr>'; }).join('');
         }
-        el.innerHTML = '<div class="card"><div class="bar"><select class="in" id="tt-c">' + classOpts(TT.teacher ? '' : TT.classId, TT.teacher ? 'انتخابِ صنف' : null) + '</select><span class="muted">یا</span><select class="in" id="tt-t">' + opt(D.staff().map(function (s) { return { v: s.id, l: s.name }; }), TT.teacher, 'برنامهٔ یک استاد') + '</select><span class="sp"></span><button class="btn" id="tt-p"><i class="fas fa-print"></i>چاپ</button></div>' +
-            '<div class="tw"><table class="t tt">' + grid + '</table></div><p class="muted" style="margin:8px 0 0">' + (TT.teacher ? 'برنامهٔ هفته‌وارِ استاد از روی تقسیمِ اوقاتِ صنف‌ها.' : 'روی هر خانه بزنید تا مضمون و استاد را بنویسید. تعدادِ ساعت‌ها و روزها در «تنظیمات».') + '</p></div>';
+        bodyT.insertAdjacentHTML('beforeend', '<div class="pills"><select class="pb" id="tt-c">' + classOpts(TT.teacher ? '' : TT.classId, TT.teacher ? 'انتخابِ صنف' : null) + '</select><span class="muted">یا</span><select class="pb" id="tt-t">' + opt(D.staff().map(function (s) { return { v: s.id, l: s.name }; }), TT.teacher, 'برنامهٔ یک استاد') + '</select><span class="sp"></span><button class="btn" id="tt-p"><i class="fas fa-print"></i>چاپ</button></div>' +
+            '<div class="tw"><table class="t tt">' + grid + '</table></div><p class="muted" style="margin:8px 0 0">' + (TT.teacher ? 'برنامهٔ هفته‌وارِ استاد از روی تقسیمِ اوقاتِ صنف‌ها.' : 'روی هر خانه بزنید تا مضمون و استاد را بنویسید. تعدادِ ساعت‌ها و روزها در «تنظیمات».') + '</p></div>');
         $('#tt-c', el).onchange = function () { if (this.value) { TT.classId = this.value; TT.teacher = ''; UI.refresh(); } };
         $('#tt-t', el).onchange = function () { TT.teacher = this.value; UI.refresh(); };
         $('#tt-p', el).onclick = function () { H.printHTML('تقسیمِ اوقات — ' + (TT.teacher ? (DB.get('staff', TT.teacher) || {}).name : D.clsName(TT.classId)), '<table>' + $('.tt', el).innerHTML.replace(/<small>\+<\/small>/g, '') + '</table>'); };
@@ -264,7 +286,7 @@
 
     // ═════════════ مصارف ═════════════
     var CATS = ['معاش', 'کرایه', 'برق و آب', 'قرطاسیه', 'ترمیمات', 'ترانسپورت', 'پذیرایی', 'دیگر'];
-    var XQ = { m: '', cat: '' };
+    var XQ = { m: '', cat: '', q: '' };
     function expForm(x) {
         if (H.ro()) return;
         x = x || { date: E.today(), cat: 'دیگر' };
@@ -275,46 +297,62 @@
                 DB.put('exp', Object.assign({}, x, { cat: val(d, 'xe-c') || 'دیگر', amount: a, date: dt || E.today(), note: val(d, 'xe-n') })); d.close();
             } }, { label: 'انصراف' }] });
     }
+    function expMenu(id) {
+        return [{ icon: 'fa-pen', label: 'ویرایش', fn: function () { expForm(DB.get('exp', id)); } },
+            '-', { icon: 'fa-trash-can', label: 'حذف', danger: true, fn: function () { if (H.ro()) return; ask('این مصرف حذف شود؟', 'حذف', true).then(function (ok) { if (ok) DB.del('exp', id); }); } }];
+    }
     UI.reg('exp', { title: 'مصارف', render: function (el) {
         var mk = XQ.m || E.monthKey(E.today()), r = E.monthRange(mk);
-        var l = DB.all('exp').filter(function (x) { return x.date >= r[0] && x.date <= r[1] && (!XQ.cat || x.cat === XQ.cat); }).sort(function (a, b) { return a.date < b.date ? 1 : -1; });
-        var tot = 0, by = {}; l.forEach(function (x) { tot += +x.amount || 0; by[x.cat] = (by[x.cat] || 0) + (+x.amount || 0); });
+        var all = DB.all('exp').filter(function (x) { return x.date >= r[0] && x.date <= r[1] && (!XQ.cat || x.cat === XQ.cat); }).sort(function (a, b) { return a.date < b.date ? 1 : -1; });
         var cats = {}; DB.all('exp').forEach(function (x) { cats[x.cat] = 1; }); CATS.forEach(function (c) { cats[c] = 1; });
-        el.innerHTML = '<div class="card"><div class="bar"><select class="in" id="xq-m">' + monthOpts(mk) + '</select><select class="in" id="xq-c">' + opt(Object.keys(cats), XQ.cat, 'همهٔ کتگوری‌ها') + '</select><span class="sp"></span><button class="btn pri" id="xq-add"><i class="fas fa-plus"></i>مصرفِ تازه</button><button class="btn" id="xq-csv"><i class="fas fa-file-csv"></i>اکسل</button></div>' +
-            '<div class="bar"><span class="pill b">مجموع: ' + money(tot) + ' ' + cur() + '</span>' + Object.keys(by).map(function (c) { return '<span class="pill m">' + esc(c) + ': ' + money(by[c]) + '</span>'; }).join('') + '</div>' +
-            (l.length ? '<div class="tw"><table class="t"><thead><tr><th>تاریخ</th><th>کتگوری</th><th>شرح</th><th class="num">مبلغ</th><th></th></tr></thead><tbody>' + l.map(function (x) { return '<tr><td>' + E.jdate(x.date) + '</td><td>' + esc(x.cat) + '</td><td>' + esc(x.note || '') + '</td><td class="num">' + money(x.amount) + '</td><td class="act"><button class="ibtn" data-e="' + x.id + '"><i class="fas fa-pen"></i></button><button class="ibtn" data-d="' + x.id + '"><i class="fas fa-trash-can"></i></button></td></tr>'; }).join('') + '</tbody></table></div>' : H.empty('fa-receipt', 'در ' + E.monthName(mk) + ' مصرفی ثبت نشده است.')) + '</div>';
-        $('#xq-m', el).onchange = function () { XQ.m = this.value; UI.refresh(); };
-        $('#xq-c', el).onchange = function () { XQ.cat = this.value; UI.refresh(); };
-        $('#xq-add', el).onclick = function () { expForm(); };
-        $('#xq-csv', el).onclick = function () { H.saveFile('expenses-' + mk + '.csv', H.csv([['تاریخ', 'کتگوری', 'شرح', 'مبلغ']].concat(l.map(function (x) { return [E.jdate(x.date), x.cat, x.note, x.amount]; }))), 'text/csv'); };
-        $$('[data-e]', el).forEach(function (b) { b.onclick = function () { expForm(DB.get('exp', b.getAttribute('data-e'))); }; });
-        $$('[data-d]', el).forEach(function (b) { b.onclick = function () { if (H.ro()) return; ask('این مصرف حذف شود؟', 'حذف', true).then(function (ok) { if (ok) DB.del('exp', b.getAttribute('data-d')); }); }; });
+        var body = UI.page(el, { title: 'امور مالی', search: { ph: 'جستجوی مصارف (شرح یا کتگوری)', value: XQ.q || '', on: function (v) { XQ.q = v; draw(); } },
+            tools: [{ icon: 'fas fa-file-csv', title: 'خروجیِ اکسل', fn: function () { H.saveFile('expenses-' + mk + '.csv', H.csv([['تاریخ', 'کتگوری', 'شرح', 'مبلغ']].concat(all.map(function (x) { return [E.jdate(x.date), x.cat, x.note, x.amount]; }))), 'text/csv'); } }],
+            fab: { label: 'مصرفِ جدید', icon: 'fa-plus', fn: function () { expForm(); } } });
+        body.insertAdjacentHTML('beforeend', finTiles('exp') + '<div class="pills"><select class="pb" id="xq-m">' + monthOpts(mk) + '</select><select class="pb" id="xq-c">' + opt(Object.keys(cats), XQ.cat, 'همهٔ کتگوری‌ها') + '</select></div><div class="pills" id="xq-chips"></div><div id="xq-list"></div>');
+        UI.bindTiles(el);
+        var draw = function () {
+            var q = (XQ.q || '').trim(), l = all.filter(function (x) { return !q || ((x.note || '') + ' ' + x.cat).indexOf(q) !== -1; });
+            var tot = 0, by = {}; l.forEach(function (x) { tot += +x.amount || 0; by[x.cat] = (by[x.cat] || 0) + (+x.amount || 0); });
+            $('#xq-chips').innerHTML = '<span class="chip r">مجموع ' + money(tot) + ' ' + cur() + '</span>' + Object.keys(by).map(function (c) { return '<span class="chip">' + esc(c) + ' ' + money(by[c]) + '</span>'; }).join('');
+            $('#xq-list').innerHTML = l.length ? '<div class="lst"><table><thead><tr><th>شرح</th><th>کتگوری</th><th class="c hm">تاریخ</th><th class="c">مبلغ</th><th></th></tr></thead><tbody>' + l.map(function (x) {
+                return '<tr class="rw" data-id="' + x.id + '"><td class="st" style="--sc:#dc2626"><div class="who"><span class="av" style="background:#fee2e2;color:#b91c1c"><i class="fas ' + (x.cat === 'معاش' ? 'fa-money-check-dollar' : 'fa-receipt') + '"></i></span><div><b>' + esc(x.note || x.cat) + '</b><small>' + E.jdate(x.date) + '</small></div></div></td><td>' + esc(x.cat) + '</td><td class="c hm">' + E.jdate(x.date) + '</td><td class="c"><span class="v" style="color:var(--bad)">' + money(x.amount) + '<small>' + cur() + '</small></span></td><td class="k">' + UI.kb(x.id) + '</td></tr>';
+            }).join('') + '</tbody></table></div>' : '<div class="card">' + H.empty('fa-receipt', 'در ' + E.monthName(mk) + ' مصرفی ثبت نشده است.') + '</div>';
+            UI.bindRows($('#xq-list'), function (id) { expForm(DB.get('exp', id)); }, expMenu);
+        };
+        $('#xq-m', body).onchange = function () { XQ.m = this.value; UI.refresh(); };
+        $('#xq-c', body).onchange = function () { XQ.cat = this.value; UI.refresh(); };
+        draw();
     } });
 
     // ═════════════ اعلانات ═════════════
+    function noticeForm() {
+        if (H.ro()) return;
+        var d = dlg({ title: 'اعلانِ تازه', body: '<label class="fl">عنوان *</label><input class="in" id="n-t"><label class="fl">متن *</label><textarea class="in" id="n-b" rows="6"></textarea><label class="fl">برای</label><select class="in" id="n-c">' + classOpts('', 'همهٔ مکتب') + '</select><label class="chk"><input type="checkbox" id="n-wa" checked> فرستادن به واتساپِ والدین</label>',
+            buttons: [{ label: 'ثبت', cls: 'pri', fn: function () {
+                var t = val(d, 'n-t'), b = val(d, 'n-b'), c = val(d, 'n-c'); if (!t || !b) { toast('عنوان و متن را بنویسید.', true); return false; }
+                var n = { title: t, body: b, target: c, date: E.today(), sent: 0 };
+                if (d.$('#n-wa').checked) n.sent = sendNotice(n);
+                DB.put('notices', n); d.close();
+            } }, { label: 'انصراف' }] });
+    }
+    UI.noticeForm = noticeForm;
+    function sendNotice(n) {
+        var seen = {}, st = D.settings();
+        var msgs = D.students().filter(function (s) { return (!n.target || s.classId === n.target) && s.phone; }).filter(function (s) { var k = WA.intl(s.phone); if (seen[k]) return false; seen[k] = 1; return true; })
+            .map(function (s) { var text = (st.name ? st.name + ' — ' : '') + n.title + '\n' + n.body; return { to: s.phone, text: text, params: [text], sid: s.id, kind: 'notice' }; });
+        WA.queue(msgs).then(function (x) { toast(x.sent ? fa(x.sent) + ' پیام فرستاده شد.' : fa(x.queued) + ' پیام آمادهٔ ارسال است.', false, x.sent || !x.queued ? null : { label: 'ارسال', fn: function () { UI.go('wa'); } }); });
+        return msgs.length;
+    }
     UI.reg('notices', { title: 'اعلانات', render: function (el) {
         var l = DB.all('notices').sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
-        el.innerHTML = '<div class="bar"><button class="btn pri" id="n-new"><i class="fas fa-bullhorn"></i>اعلانِ تازه</button></div>' + (l.length ? l.map(function (n) {
-            return '<div class="card"><h3><i class="fas fa-bullhorn" style="color:var(--acc)"></i>' + esc(n.title) + '<span class="sp"></span><small class="muted">' + E.jdate(n.date) + ' · ' + (n.target ? esc(D.clsName(n.target)) : 'همهٔ مکتب') + (n.sent ? ' · واتساپ: ' + fa(n.sent) : '') + '</small><button class="ibtn" data-p="' + n.id + '"><i class="fas fa-print"></i></button><button class="ibtn" data-d="' + n.id + '"><i class="fas fa-trash-can"></i></button></h3><div style="white-space:pre-wrap;line-height:2">' + esc(n.body) + '</div></div>';
-        }).join('') : '<div class="card">' + H.empty('fa-bullhorn', 'هنوز اعلانی ثبت نشده است.') + '</div>');
-        $('#n-new', el).onclick = function () {
-            if (H.ro()) return;
-            var d = dlg({ title: 'اعلانِ تازه', body: '<label class="fl">عنوان *</label><input class="in" id="n-t"><label class="fl">متن *</label><textarea class="in" id="n-b" rows="6"></textarea><label class="fl">برای</label><select class="in" id="n-c">' + classOpts('', 'همهٔ مکتب') + '</select><label class="chk"><input type="checkbox" id="n-wa" checked> فرستادن به واتساپِ والدین</label>',
-                buttons: [{ label: 'ثبت', cls: 'pri', fn: function () {
-                    var t = val(d, 'n-t'), b = val(d, 'n-b'), c = val(d, 'n-c'); if (!t || !b) { toast('عنوان و متن را بنویسید.', true); return false; }
-                    var n = { title: t, body: b, target: c, date: E.today(), sent: 0 };
-                    if (d.$('#n-wa').checked) {
-                        var seen = {}, st = D.settings();
-                        var msgs = D.students().filter(function (s) { return (!c || s.classId === c) && s.phone; }).filter(function (s) { var k = WA.intl(s.phone); if (seen[k]) return false; seen[k] = 1; return true; })
-                            .map(function (s) { var text = (st.name ? st.name + ' — ' : '') + t + '\n' + b; return { to: s.phone, text: text, params: [text], sid: s.id, kind: 'notice' }; });
-                        n.sent = msgs.length;
-                        WA.queue(msgs).then(function (x) { toast(x.sent ? fa(x.sent) + ' پیام فرستاده شد.' : fa(x.queued) + ' پیام آمادهٔ ارسال است.', false, x.sent || !x.queued ? null : { label: 'ارسال', fn: function () { UI.go('wa'); } }); });
-                    }
-                    DB.put('notices', n); d.close();
-                } }, { label: 'انصراف' }] });
-        };
-        $$('[data-d]', el).forEach(function (b) { b.onclick = function () { if (H.ro()) return; ask('این اعلان حذف شود؟', 'حذف', true).then(function (ok) { if (ok) DB.del('notices', b.getAttribute('data-d')); }); }; });
-        $$('[data-p]', el).forEach(function (b) { b.onclick = function () { var n = DB.get('notices', b.getAttribute('data-p')); H.printHTML(n.title, '<div style="white-space:pre-wrap;line-height:2.2;font-size:15px">' + esc(n.body) + '</div>'); }; });
+        var body = UI.page(el, { title: 'لیست اعلانات', fab: { label: 'اعلانِ تازه', icon: 'fa-bullhorn', fn: noticeForm } });
+        body.insertAdjacentHTML('beforeend', '<div class="cnt">' + fa(l.length) + ' اعلان</div>' + (l.length ? '<div class="lst"><table><tbody>' + l.map(function (n) {
+            return '<tr class="rw" data-id="' + n.id + '"><td class="st" style="--sc:#ea580c"><div class="who" style="align-items:flex-start"><span class="av" style="background:#ffedd5;color:#c2410c"><i class="fas fa-bullhorn"></i></span><div><b>' + esc(n.title) + '</b><small>' + E.jdate(n.date) + ' · ' + (n.target ? esc(D.clsName(n.target)) : 'همهٔ مکتب') + (n.sent ? ' · واتساپ: ' + fa(n.sent) : '') + '</small><div style="white-space:pre-wrap;line-height:1.9;margin-top:6px;font-size:13.5px">' + esc(n.body) + '</div></div></div></td><td class="k">' + UI.kb(n.id) + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : '<div class="card">' + H.empty('fa-bullhorn', 'هنوز اعلانی ثبت نشده است.') + '</div>'));
+        UI.bindRows(body, null, function (id) { var n = DB.get('notices', id); return [
+            { icon: 'fa-print', label: 'چاپ', fn: function () { H.printHTML(n.title, '<div style="white-space:pre-wrap;line-height:2.2;font-size:15px">' + esc(n.body) + '</div>'); } },
+            { icon: 'fa-whatsapp', fab: true, label: 'فرستادنِ دوباره به والدین', fn: function () { if (H.ro()) return; ask('این اعلان دوباره به والدین فرستاده شود؟', 'ارسال').then(function (ok) { if (ok) { n.sent = (n.sent || 0) + sendNotice(n); DB.put('notices', n); } }); } },
+            '-', { icon: 'fa-trash-can', label: 'حذف', danger: true, fn: function () { if (H.ro()) return; ask('این اعلان حذف شود؟', 'حذف', true).then(function (ok) { if (ok) DB.del('notices', id); }); } }]; });
     } });
 
     // ═════════════ پیام‌های واتساپ ═════════════
@@ -324,31 +362,31 @@
         var auto = WA.auto(), all = DB.all('walog');
         var l = all.filter(function (m) { return (WQ.st === 'all' || (WQ.st === 'pending' ? (m.status === 'pending' || m.status === 'failed') : m.status === WQ.st)) && (!WQ.q || (m.text + ' ' + m.to).indexOf(WQ.q) !== -1); }).sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
         var pend = all.filter(function (m) { return m.status === 'pending' || m.status === 'failed'; });
-        el.innerHTML = '<div class="card"><h3><i class="fab fa-whatsapp" style="color:#16a34a"></i>' + (auto ? 'ارسالِ خودکار فعال است' : 'ارسال با برنامهٔ واتساپِ همین دستگاه') + '<span class="sp"></span><button class="btn sm" data-go="settings">تنظیم</button></h3>' +
-            '<p class="muted" style="margin:0;line-height:2">' + (auto ? 'پیام‌ها خودبه‌خود از شمارهٔ واتساپِ مکتب به والدین فرستاده می‌شوند. پیام‌های ناموفق را می‌توانید دوباره بفرستید.' : 'هر پیام با زدنِ «ارسال» در واتساپ باز می‌شود؛ فقط دکمهٔ فرستادن را در واتساپ بزنید. برای ارسالِ خودکار، «تنظیمات ← واتساپ» را ببینید.') + '</p></div>' +
-            '<div class="card"><div class="bar"><select class="in" id="w-st">' + opt([{ v: 'pending', l: 'ارسال‌نشده (' + fa(pend.length) + ')' }, { v: 'sent', l: 'فرستاده‌شده' }, { v: 'all', l: 'همه' }], WQ.st) + '</select><input class="in grow" id="w-q" placeholder="جستجو…" value="' + esc(WQ.q) + '"><span class="sp"></span>' +
-            (pend.length ? (auto ? '<button class="btn wa" id="w-all"><i class="fab fa-whatsapp"></i>ارسالِ همه (' + fa(pend.length) + ')</button>' : '<button class="btn wa" id="w-next"><i class="fab fa-whatsapp"></i>ارسالِ بعدی</button>') + '<button class="btn" id="w-skip"><i class="fas fa-ban"></i>رد کردنِ همه</button>' : '') +
-            '<button class="btn" id="w-clean" title="پاک کردنِ پیام‌های فرستاده‌شدهٔ قدیمی‌تر از ۳۰ روز"><i class="fas fa-broom"></i></button></div>' +
-            (l.length ? '<div class="tw"><table class="t"><thead><tr><th>زمان</th><th>گیرنده</th><th class="hm">نوع</th><th>متن</th><th>وضعیت</th><th></th></tr></thead><tbody>' + l.slice(0, 300).map(function (m) {
-                var s = m.sid && DB.get('students', m.sid);
-                return '<tr><td class="muted" style="white-space:nowrap">' + E.fmtTs(m.at) + '</td><td>' + esc(s ? s.name : '') + '<br><span class="ph muted">' + esc(m.to) + '</span></td><td class="hm">' + (KIND[m.kind] || '') + '</td><td style="max-width:360px"><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="' + esc(m.text) + '">' + esc(m.text) + '</div>' + (m.error ? '<small style="color:var(--bad)">' + esc(m.error) + '</small>' : '') + '</td>' +
-                    '<td><span class="pill ' + (m.status === 'sent' ? 'g' : m.status === 'failed' ? 'r' : m.status === 'skipped' ? 'm' : 'o') + '">' + ({ sent: 'فرستاده شد', failed: 'ناموفق', pending: 'در انتظار', skipped: 'رد شد' }[m.status] || m.status) + '</span></td>' +
-                    '<td class="act">' + (m.status !== 'sent' ? '<button class="btn sm wa" data-s="' + m.id + '">ارسال</button>' : '<button class="ibtn" data-s="' + m.id + '" title="دوباره"><i class="fas fa-rotate-right"></i></button>') + '<button class="ibtn" data-d="' + m.id + '"><i class="fas fa-trash-can"></i></button></td></tr>';
-            }).join('') + '</tbody></table></div>' : H.empty('fa-comments', 'پیامی نیست.')) + '</div>';
-        $$('[data-go]', el).forEach(function (b) { b.onclick = function () { UI.go('settings', { tab: 'wa' }); }; });
-        $('#w-st', el).onchange = function () { WQ.st = this.value; UI.refresh(); };
-        $('#w-q', el).oninput = function () { WQ.q = this.value; clearTimeout(UI._wqt); UI._wqt = setTimeout(UI.refresh, 300); };
         var manual = function (m) { WA.open(m.to, m.text); m.status = 'sent'; m.sentAt = Date.now(); m.error = null; DB.put('walog', m); };
-        $$('[data-s]', el).forEach(function (b) { b.onclick = function () {
-            var m = DB.get('walog', b.getAttribute('data-s')); if (!m) return;
-            if (auto) { m.status = 'pending'; DB.put('walog', m, true); WA.sendPending([m.id]).then(function (r) { toast(r.sent ? 'فرستاده شد.' : 'ارسال ناموفق بود.', !r.sent); UI.refresh(); }); }
-            else manual(m);
-        }; });
-        $$('[data-d]', el).forEach(function (b) { b.onclick = function () { DB.del('walog', b.getAttribute('data-d')); }; });
-        var all2 = $('#w-all', el); if (all2) all2.onclick = function () { all2.disabled = true; all2.textContent = 'در حالِ ارسال…'; WA.sendPending().then(function (r) { toast(fa(r.sent) + ' فرستاده شد' + (r.failed ? '، ' + fa(r.failed) + ' ناموفق' : '') + '.', !!r.failed); UI.refresh(); }); };
-        var nx = $('#w-next', el); if (nx) nx.onclick = function () { var m = pend.sort(function (a, b) { return (a.at || 0) - (b.at || 0); })[0]; if (m) manual(m); };
-        var sk = $('#w-skip', el); if (sk) sk.onclick = function () { ask('همهٔ ' + fa(pend.length) + ' پیامِ ارسال‌نشده رد شوند؟', 'رد کردن', true).then(function (ok) { if (ok) DB.putMany('walog', pend.map(function (m) { m.status = 'skipped'; return m; })); }); };
-        $('#w-clean', el).onclick = function () { var old = Date.now() - 30 * 86400000, x = all.filter(function (m) { return (m.status === 'sent' || m.status === 'skipped') && (m.at || 0) < old; }); if (!x.length) { toast('پیامِ قدیمی برای پاک کردن نیست.'); return; } ask(fa(x.length) + ' پیامِ قدیمی پاک شود؟', 'پاک کردن').then(function (ok) { if (ok) x.forEach(function (m) { DB.del('walog', m.id); }); }); };
+        var sendOne = function (m) { if (auto) { m.status = 'pending'; DB.put('walog', m, true); WA.sendPending([m.id]).then(function (r) { toast(r.sent ? 'فرستاده شد.' : 'ارسال ناموفق بود.', !r.sent); UI.refresh(); }); } else manual(m); };
+        var body = UI.page(el, { title: 'پیام‌های واتساپ', search: { ph: 'جستجوی پیام‌ها (متن یا شماره)', value: WQ.q, on: function (v) { WQ.q = v; UI.refresh(); } },
+            tools: [{ icon: 'fas fa-ellipsis-vertical', title: 'گزینه‌ها', menu: function () { return [
+                { icon: 'fa-gear', label: 'تنظیمِ واتساپ', fn: function () { UI.go('settings', { tab: 'wa' }); } },
+                pend.length ? { icon: 'fa-ban', label: 'رد کردنِ همهٔ ارسال‌نشده‌ها', fn: function () { ask('همهٔ ' + fa(pend.length) + ' پیامِ ارسال‌نشده رد شوند؟', 'رد کردن', true).then(function (ok) { if (ok) DB.putMany('walog', pend.map(function (m) { m.status = 'skipped'; return m; })); }); } } : null,
+                { icon: 'fa-broom', label: 'پاک کردنِ پیام‌های قدیمی (۳۰ روز)', fn: function () { var old = Date.now() - 30 * 86400000, x = all.filter(function (m) { return (m.status === 'sent' || m.status === 'skipped') && (m.at || 0) < old; }); if (!x.length) { toast('پیامِ قدیمی برای پاک کردن نیست.'); return; } ask(fa(x.length) + ' پیامِ قدیمی پاک شود؟', 'پاک کردن').then(function (ok) { if (ok) x.forEach(function (m) { DB.del('walog', m.id); }); }); } }]; } }],
+            fab: pend.length ? { label: auto ? 'ارسالِ همه (' + fa(pend.length) + ')' : 'ارسالِ بعدی', icon: 'fa-paper-plane', fn: function () {
+                if (auto) { WA.sendPending().then(function (r) { toast(fa(r.sent) + ' فرستاده شد' + (r.failed ? '، ' + fa(r.failed) + ' ناموفق' : '') + '.', !!r.failed); UI.refresh(); }); }
+                else { var m = pend.sort(function (a, b) { return (a.at || 0) - (b.at || 0); })[0]; if (m) manual(m); }
+            } } : null });
+        body.insertAdjacentHTML('beforeend', '<div class="card" style="display:flex;gap:12px;align-items:center"><span class="qi c5" style="width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-size:18px"><i class="fab fa-whatsapp"></i></span><div style="flex:1"><b>' + (auto ? 'ارسالِ خودکار فعال است' : 'ارسال با برنامهٔ واتساپِ همین دستگاه') + '</b><div class="muted" style="font-size:12.5px;line-height:1.9">' + (auto ? 'پیام‌ها خودبه‌خود از شمارهٔ واتساپِ مکتب به والدین فرستاده می‌شوند.' : 'هر پیام با زدنِ «ارسال» در واتساپ باز می‌شود؛ فقط دکمهٔ فرستادن را در واتساپ بزنید.') + '</div></div><button class="btn sm" id="w-set">تنظیم</button></div>' +
+            '<div class="pills">' + UI.pills([['pending', 'ارسال‌نشده (' + fa(pend.length) + ')'], ['sent', 'فرستاده‌شده'], ['all', 'همه']], WQ.st, 'w') + '</div><div class="cnt">' + fa(l.length) + ' پیام</div>' +
+            (l.length ? '<div class="lst"><table><thead><tr><th>گیرنده</th><th>متن</th><th class="c hm">زمان</th><th class="c">وضعیت</th><th></th></tr></thead><tbody>' + l.slice(0, 300).map(function (m) {
+                var s = m.sid && DB.get('students', m.sid), sc = m.status === 'sent' ? '#16a34a' : m.status === 'failed' ? '#dc2626' : m.status === 'skipped' ? '#94a3b8' : '#d97706';
+                return '<tr class="rw" data-id="' + m.id + '"><td class="st" style="--sc:' + sc + '"><b>' + esc(s ? s.name : '') + '</b><br><span class="ph muted" style="font-size:12px">' + esc(m.to) + '</span><br><small class="muted">' + (KIND[m.kind] || '') + '</small></td><td style="max-width:380px"><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="' + esc(m.text) + '">' + esc(m.text) + '</div>' + (m.error ? '<small style="color:var(--bad)">' + esc(m.error) + '</small>' : '') + '</td>' +
+                    '<td class="c hm muted" style="font-size:12px">' + E.fmtTs(m.at) + '</td><td class="c"><span class="pill ' + (m.status === 'sent' ? 'g' : m.status === 'failed' ? 'r' : m.status === 'skipped' ? 'm' : 'o') + '">' + ({ sent: 'فرستاده شد', failed: 'ناموفق', pending: 'در انتظار', skipped: 'رد شد' }[m.status] || m.status) + '</span></td><td class="k">' + UI.kb(m.id) + '</td></tr>';
+            }).join('') + '</tbody></table></div>' : '<div class="card">' + H.empty('fa-comments', 'پیامی نیست.') + '</div>'));
+        $('#w-set', body).onclick = function () { UI.go('settings', { tab: 'wa' }); };
+        $$('[data-w]', body).forEach(function (b) { b.onclick = function () { WQ.st = b.getAttribute('data-w'); UI.refresh(); }; });
+        UI.bindRows(body, function (id) { var m = DB.get('walog', id); if (m && m.status !== 'sent') sendOne(m); }, function (id) { var m = DB.get('walog', id); if (!m) return []; return [
+            { icon: m.status === 'sent' ? 'fa-rotate-right' : 'fa-paper-plane', label: m.status === 'sent' ? 'فرستادنِ دوباره' : 'ارسال', fn: function () { sendOne(m); } },
+            { icon: 'fa-copy', label: 'کاپیِ متن', fn: function () { try { navigator.clipboard.writeText(m.text); toast('کاپی شد.'); } catch (e) {} } },
+            m.sid ? { icon: 'fa-id-badge', label: 'پروفایلِ متعلم', fn: function () { UI.studentView(m.sid); } } : null,
+            '-', { icon: 'fa-trash-can', label: 'حذف', danger: true, fn: function () { DB.del('walog', id); } }]; });
     } });
 
     // ═════════════ گزارش‌ها ═════════════
@@ -409,9 +447,10 @@
         var isMoney = { fees: [2, 3, 4], fin: [1, 2, 3] }[RQ.tab] || [];
         var cell = function (c, i) { return typeof c === 'number' ? (isMoney.indexOf(i) !== -1 ? money(c) : fa(c)) : /^\d{1,2}:\d{2}$/.test(String(c)) ? fa(c) : esc(c); };
         var table = rows.length ? '<div class="tw"><table class="t"><thead><tr>' + head.map(function (h, i) { return '<th' + (i ? ' class="num"' : '') + '>' + esc(h) + '</th>'; }).join('') + '</tr></thead><tbody>' + rows.map(function (q) { return '<tr>' + q.map(function (c, i) { var colr = RQ.tab === 'att' && c === 'غ' ? ' style="color:var(--bad);font-weight:700"' : RQ.tab === 'att' && c === 'ت' ? ' style="color:var(--warn)"' : ''; return '<td' + (i ? ' class="num"' : '') + colr + '>' + cell(c, i) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>' : '';
-        el.innerHTML = '<div class="tabs">' + tabs.map(function (t) { return '<button data-t="' + t[0] + '" class="' + (RQ.tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>' +
-            '<div class="card"><div class="bar">' + ctl + '<span class="sp"></span><button class="btn" id="r-csv"><i class="fas fa-file-csv"></i>اکسل</button><button class="btn" id="r-prt"><i class="fas fa-print"></i>چاپ</button></div><h3>' + esc(title) + '</h3>' + html + (html && RQ.tab !== 'fin' ? '' : table || (html ? '' : H.empty('fa-chart-column', 'اطلاعاتی برای نمایش نیست.'))) + '</div>';
-        $$('.tabs button', el).forEach(function (b) { b.onclick = function () { RQ.tab = b.getAttribute('data-t'); UI.refresh(); }; });
+        var bodyR = UI.page(el, { title: 'گزارشات', tools: [{ icon: 'fas fa-file-csv', title: 'خروجیِ اکسل', fn: function () { document.getElementById('r-csv').click(); } }, { icon: 'fas fa-print', title: 'چاپ', fn: function () { document.getElementById('r-prt').click(); } }] });
+        bodyR.insertAdjacentHTML('beforeend', '<div class="pills">' + UI.pills(tabs, RQ.tab, 't') + '</div>' +
+            '<div class="pills">' + ctl.replace(/class="in"/g, 'class="pb"') + '<button class="pb" id="r-csv" hidden></button><button class="pb" id="r-prt" hidden></button></div><div class="card"><h3>' + esc(title) + '</h3>' + html.replace('<div class="tw">', '<div class="lst">') + (html && RQ.tab !== 'fin' ? '' : (table ? table.replace('<div class="tw"><table class="t">', '<div class="lst"><table>') : '') || (html ? '' : H.empty('fa-chart-column', 'اطلاعاتی برای نمایش نیست.'))) + '</div>');
+        $$('[data-t]', bodyR).forEach(function (b) { b.onclick = function () { RQ.tab = b.getAttribute('data-t'); UI.refresh(); }; });
         var c = $('#r-c', el); if (c) c.onchange = function () { if (RQ.tab === 'gate') RQ.gc = this.value; else RQ.classId = this.value; UI.refresh(); };
         var m2 = $('#r-m', el); if (m2) m2.onchange = function () { RQ.month = this.value; UI.refresh(); };
         var x3 = $('#r-x', el); if (x3) x3.onchange = function () { RQ.exam = this.value; UI.refresh(); };
@@ -426,9 +465,9 @@
         if (arg && arg.tab) STAB = arg.tab;
         var st = D.settings(), S = Auth.session(), owner = Auth.isOwner();
         var tabs = [['school', 'مکتب'], ['att', 'حاضری و ساعت‌ها'], ['wa', 'واتساپ'], ['data', 'پشتیبان و اطلاعات'], ['acc', 'حساب']];
-        var h = '<div class="tabs">' + tabs.map(function (t) { return '<button data-t="' + t[0] + '" class="' + (STAB === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div><div class="card">';
+        var h = '<div class="pills">' + UI.pills(tabs, STAB, 't') + '</div><div class="card">';
         if (STAB === 'school') {
-            h += '<div class="fg"><div><label>نامِ مکتب یا مرکزِ آموزشی</label><input class="in" id="st-name" value="' + esc(st.name) + '"></div><div><label>شمارهٔ تماس</label><input class="in" id="st-phone" dir="ltr" value="' + esc(st.phone) + '"></div>' +
+            h += '<div class="fg"><div><label>نامِ مکتب یا مرکزِ آموزشی</label><input class="in" id="st-name" value="' + esc(st.name) + '"></div><div><label>نامِ مدیر / مسئول</label><input class="in" id="st-owner" value="' + esc(st.owner || '') + '"></div><div><label>شمارهٔ تماس</label><input class="in" id="st-phone" dir="ltr" value="' + esc(st.phone) + '"></div>' +
                 '<div class="full"><label>آدرس</label><input class="in" id="st-addr" value="' + esc(st.address) + '"></div><div><label>سالِ تعلیمی</label><input class="in" id="st-year" value="' + esc(st.year) + '" placeholder="مثلاً ۱۴۰۵"></div><div><label>واحدِ پول</label><input class="in" id="st-cur" value="' + esc(st.currency) + '"></div>' +
                 '<div class="full"><label>نشان (لوگو)</label><div class="bar" style="margin:0">' + (st.logo ? '<img src="' + esc(st.logo) + '" style="width:54px;height:54px;object-fit:contain;border-radius:8px;border:1px solid var(--line)">' : '') + '<input type="file" accept="image/*" id="st-logo">' + (st.logo ? '<button class="btn sm" id="st-lx">حذف</button>' : '') + '</div></div></div>' +
                 '<div class="bar" style="margin-top:14px"><button class="btn pri" id="st-save">ذخیره</button></div>';
@@ -468,13 +507,13 @@
                 : '<p>حالتِ مهمان: ' + fa(Auth.guestDaysLeft()) + ' روز باقی‌مانده. اطلاعات فقط روی همین دستگاه است.</p><button class="btn pri" id="ac-reg">ساختِ حساب با کدِ فعال‌سازی</button>';
         }
         h += '</div>';
-        el.innerHTML = h;
-        $$('.tabs button', el).forEach(function (b) { b.onclick = function () { STAB = b.getAttribute('data-t'); UI.refresh(); }; });
+        UI.page(el, { title: 'تنظیمات' }).insertAdjacentHTML('beforeend', h);
+        $$('[data-t]', el).forEach(function (b) { b.onclick = function () { STAB = b.getAttribute('data-t'); UI.refresh(); }; });
         var save = $('#st-save', el);
         if (save) save.onclick = function () {
             if (H.ro() || H.ownerOnly()) return;
             var o = {};
-            if (STAB === 'school') { o = { name: val({ $: function (s) { return $(s, el); } }, 'st-name'), phone: $('#st-phone', el).value.trim(), address: $('#st-addr', el).value.trim(), year: $('#st-year', el).value.trim(), currency: $('#st-cur', el).value.trim() }; }
+            if (STAB === 'school') { o = { name: val({ $: function (s) { return $(s, el); } }, 'st-name'), phone: $('#st-phone', el).value.trim(), owner: $('#st-owner', el).value.trim(), address: $('#st-addr', el).value.trim(), year: $('#st-year', el).value.trim(), currency: $('#st-cur', el).value.trim() }; }
             else if (STAB === 'att') { o = { startTime: $('#st-start', el).value, lateAfter: $('#st-late', el).value, endTime: $('#st-end', el).value, periods: Math.max(1, Math.min(12, E.num($('#st-per', el).value) || 6)), days: $$('.st-day', el).filter(function (c) { return c.checked; }).map(function (c) { return +c.value; }) }; }
             else if (STAB === 'wa') { $$('.st-n', el).forEach(function (c) { o[c.getAttribute('data-k')] = c.checked; }); $$('.st-tpl', el).forEach(function (t) { o[t.getAttribute('data-k')] = t.value.trim() || UI.d.DEF[t.getAttribute('data-k')]; }); }
             D.saveSettings(o); toast('ذخیره شد.');

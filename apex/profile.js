@@ -156,6 +156,7 @@
     // ─────────── کسب‌وکارهای من ───────────
     function cachedBiz() {
         var c = B.rjson(P + 'acct_ws', null), out = {}, list = (c && c.list) || [];
+        if (c && c.email && email() && String(c.email).toLowerCase() !== String(email()).toLowerCase()) list = [];   // (2.1.24) فهرستِ حسابِ دیگری روی همین دستگاه
         list.forEach(function (w) { if (w && w.business_type && !out[w.business_type]) out[w.business_type] = { type: w.business_type, name: w.name || '', role: w.role || '' }; });
         if (!out[MOD]) out[MOD] = { type: MOD, name: '', role: B.cloudRole() };
         return Object.keys(out).map(function (k) { return out[k]; }).filter(function (x) { return modById(x.type); });
@@ -163,7 +164,7 @@
     function refreshBiz(cb) {
         if (!B.onUnified || !B.session()) return;
         B.rpc('apex_my_workspaces', {}).then(function (list) {
-            if (Array.isArray(list)) { B.rset(P + 'acct_ws', JSON.stringify({ at: Date.now(), list: list })); cb && cb(); }
+            if (Array.isArray(list)) { B.rset(P + 'acct_ws', JSON.stringify({ at: Date.now(), list: list, email: email() })); cb && cb(); }
         }).catch(function () {});
     }
     // رفتن به کسب‌وکارِ دیگر. اگر آن کسب‌وکار روی این دستگاه نشستِ فعال دارد → فوری؛
@@ -177,7 +178,22 @@
             if (LA && (!known || (extra && A.isNative && A.isNative()))) { setTimeout(function () { LA(type, h || null); }, 500); return; }   // (2.1.23) برنامهٔ تازه روی نسخهٔ نصب‌شدهٔ قبلی
             setTimeout(function () { if (h) A.handoffReload(h, type); else { B.rset(P + 'active_module', type); location.reload(); } }, 500);
         };
-        if ((A.hasSession && A.hasSession(type)) || (window.APEX_HAS_SESSION && window.APEX_HAS_SESSION(type))) { go(null); return; }
+        if (hasLocalSession(type)) { go(null); return; }
+        // (2.1.24) مهمان → همان برنامه هم به‌صورتِ مهمان (اطلاعاتِ هر برنامه جدا)
+        if (!B.session()) {
+            if (isGuestHere() || B.rget(P + 'guest:' + type) === '1') { go({ mode: 'guest' }); return; }
+            if (A.openAuth) { A.openAuth({ tab: 'login', module: type }); return; }
+        }
+        if (B.rget(P + 'guest:' + type) === '1' && !cachedBiz().some(function (x) { return x.type === type; })) { go({ mode: 'guest' }); return; }   // آن برنامه در این حساب نیست ولی روی دستگاه مهمان است
+        if (navigator.onLine === false) { B.toast('برای بارِ اول باز کردنِ این برنامه روی این دستگاه اینترنت لازم است.'); return; }
+        // (2.1.24) حسابِ واردشده → نشستِ جدا برای برنامهٔ مقصد، بی‌پرسیدنِ دوبارهٔ رمز (اگر آن برنامه پشتیبانی کند)
+        if (SESSION_APPS[type]) {
+            B.toast('در حالِ باز کردنِ «' + esc(B.modTitle(type)) + '»…');
+            forkSession(type).then(function (sess) { go({ mode: 'session', session: sess, email: email() }); }, function () { askPw(); });
+            return;
+        }
+        askPw();
+        function askPw() {
         var em = email();
         var d = B.dialog('<h3>رفتن به «' + esc(B.modTitle(type)) + '»</h3>' +
             '<p>برای بارِ اول روی این دستگاه، رمزِ حسابِ <b dir="ltr">' + esc(em || '—') + '</b> را وارد کنید.</p>' +
@@ -201,6 +217,33 @@
         d.$('#apx-sw-ok').onclick = ok;
         d.$('#apx-sw-pw').addEventListener('keydown', function (e) { if (e.key === 'Enter') ok(); });
         setTimeout(function () { try { d.$('#apx-sw-pw').focus(); } catch (e) {} }, 50);
+        }
+    }
+    // برنامه‌هایی که «ورود با نشستِ جدا» را می‌پذیرند (بی‌رمز)
+    var SESSION_APPS = { education: 1 };
+    function forkSession(type) {
+        var S = B.session(); if (!S || !S.access_token) return Promise.reject(new Error('no_session'));
+        return fetch(CFG.supabaseUrl + '/functions/v1/apex-session', { method: 'POST',
+            headers: { apikey: CFG.supabaseAnonKey, Authorization: 'Bearer ' + S.access_token, 'Content-Type': 'application/json' }, body: JSON.stringify({ module: type }) })
+            .then(function (r) { return r.json().then(function (j) { if (!r.ok || !j || !j.session) throw new Error((j && j.error) || 'fork'); return j.session; }); });
+    }
+    function hasLocalSession(t) { return !!((A.hasSession && A.hasSession(t)) || (window.APEX_HAS_SESSION && window.APEX_HAS_SESSION(t))); }
+    function isGuestHere() {
+        try { if (window.JouyaDemo && window.JouyaDemo.isActive && window.JouyaDemo.isActive()) return true; } catch (e) {}
+        try { if (window.EDU && window.EDU.Auth && window.EDU.Auth.isGuest()) return true; } catch (e) {}
+        return false;
+    }
+    // «برنامه‌های من»: برنامه‌های همین حساب + برنامه‌هایی که روی همین دستگاه باز است؛ در حالتِ مهمان همهٔ برنامه‌ها
+    function appsList() {
+        var guest = !B.session() && isGuestHere(), out = [], seen = {};
+        var add = function (type, x) { if (seen[type] || !modById(type)) return; seen[type] = 1; x = x || {}; x.type = type; out.push(x); };
+        add(MOD, { cur: true, guest: guest, role: guest ? '' : B.cloudRole() });
+        if (guest) B.modules.forEach(function (m) { add(m.id, { guest: !hasLocalSession(m.id) }); });
+        else {
+            cachedBiz().forEach(function (x) { add(x.type, { name: x.name, role: x.role }); });
+            B.modules.forEach(function (m) { if (hasLocalSession(m.id) || B.rget(P + 'guest:' + m.id) === '1') add(m.id, { guest: !hasLocalSession(m.id) }); });
+        }
+        return out;
     }
     function addBusiness() {
         var have = cachedBiz().map(function (x) { return x.type; });
@@ -262,23 +305,24 @@
 
     // ─────────── بخشِ اپیکس در پنجرهٔ پروفایل ───────────
     function bizHtml() {
-        return cachedBiz().map(function (x) {
+        return appsList().map(function (x) {
             var m = modById(x.type), cur = x.type === MOD;
             return '<button type="button" class="apx-pp-b' + (cur ? ' cur' : '') + '" data-biz="' + esc(x.type) + '">' +
                 '<i class="fas ' + (m.icon === 'pump' ? 'fa-gas-pump' : m.icon === 'education' ? 'fa-graduation-cap' : 'fa-store') + '"></i><span>' + esc(m.title) +
                 (x.name ? ' <span style="opacity:.7">· ' + esc(x.name) + '</span>' : '') + '</span>' +
-                '<small>' + (cur ? 'فعال' : (x.role ? esc(B.roleFa(x.role)) : '')) + '</small></button>';
+                '<small>' + (cur ? 'فعال' : x.guest ? 'مهمان' : (x.role ? esc(B.roleFa(x.role)) : '')) + '</small></button>';
         }).join('');
     }
     function section() {
         var u = B.user ? B.user() : { role: B.role(), name: '', login: '' };
         var who = u.name || (u.role === 'owner' ? '' : u.login) || '';
+        var staffUI = MOD !== 'education';   // ورودِ کاربرِ کارمند فعلاً در استور و پمپ
         return '<div class="apx-pp" id="apx-pp">' +
-            '<div class="apx-pp-row"><span>' + (who ? esc(who) + ' — ' : '') + 'نقش: <b>' + esc(B.roleFa(u.role)) + '</b></span>' +
-            '<button type="button" class="apx-pp-l pri" data-a="login"><i class="fas fa-right-to-bracket"></i> ورودِ کاربر</button></div>' +
-            ((u.login || email()) ? '<div class="apx-pp-row" style="opacity:.8"><span dir="ltr" style="font-size:12px">' + esc(B.loginLabel ? B.loginLabel(email()) : email()) + '</span></div>' : '') +
-            // (APEX 2.1.14) تغییرِ ماژول فقط وقتی دیده می‌شود که این حساب بیش از یک ماژول دارد
-            '<div id="apx-pp-bizwrap"' + (cachedBiz().length > 1 ? '' : ' hidden') + '><div class="apx-pp-cap">کسب‌وکارهای من</div><div class="apx-pp-biz" id="apx-pp-biz">' + bizHtml() + '</div></div>' +
+            (staffUI ? '<div class="apx-pp-row"><span>' + (who ? esc(who) + ' — ' : '') + 'نقش: <b>' + esc(B.roleFa(u.role)) + '</b></span>' +
+            '<button type="button" class="apx-pp-l pri" data-a="login"><i class="fas fa-right-to-bracket"></i> ورودِ کاربر</button></div>' : '') +
+            (staffUI && (u.login || email()) ? '<div class="apx-pp-row" style="opacity:.8"><span dir="ltr" style="font-size:12px">' + esc(B.loginLabel ? B.loginLabel(email()) : email()) + '</span></div>' : '') +
+            // (2.1.24) «برنامه‌های من» — برای حسابِ واردشده و مهمان؛ رفتن بینِ برنامه‌ها بی‌صفحهٔ ورود
+            '<div id="apx-pp-bizwrap"' + (appsList().length > 1 ? '' : ' hidden') + '><div class="apx-pp-cap">برنامه‌های من</div><div class="apx-pp-biz" id="apx-pp-biz">' + bizHtml() + '</div></div>' +
             '</div>';
     }
     function decorate() {
@@ -300,7 +344,7 @@
         });
         refreshBiz(function () {
             var el = document.getElementById('apx-pp-biz'); if (el) el.innerHTML = bizHtml();
-            var w = document.getElementById('apx-pp-bizwrap'); if (w) w.hidden = !(cachedBiz().length > 1);
+            var w = document.getElementById('apx-pp-bizwrap'); if (w) w.hidden = !(appsList().length > 1);
         });
     }
     // (APEX 2.1.16) کدِ چندماژوله: ماژول‌های دیگری که کاربر هنگامِ ساختِ حساب تیک زده بود، پس از ورود
@@ -320,8 +364,8 @@
                 _pendBusy = false;
                 if (left.length) { pend.list = left; B.rset(P + 'pending_mods', JSON.stringify(pend)); } else B.rdel(P + 'pending_mods');
                 if (done.length) {
-                    refreshBiz(function () { var w = document.getElementById('apx-pp-bizwrap'); if (w) w.hidden = !(cachedBiz().length > 1); try { if (window.__apxDash) window.__apxDash.modPick(); } catch (e) {} });
-                    B.toast('فعال شد: ' + done.map(function (t) { return esc(B.modTitle(t)); }).join('، ') + ' — از «کسب‌وکارهای من» یا انتخابِ برنامه در داشبورد بروید.');
+                    refreshBiz(function () { var w = document.getElementById('apx-pp-bizwrap'); if (w) w.hidden = !(appsList().length > 1); try { if (window.__apxDash) window.__apxDash.modPick(); } catch (e) {} });
+                    B.toast('فعال شد: ' + done.map(function (t) { return esc(B.modTitle(t)); }).join('، ') + ' — از «برنامه‌های من» در پروفایل بروید.');
                 }
                 if (failed.length) B.toast('فعال‌سازیِ ' + failed.map(function (f) { return esc(B.modTitle(f.type)) + ' (' + esc(f.why) + ')'; }).join('، ') + ' انجام نشد. با تیم APEX تماس بگیرید.', null, 15000);
                 return;
@@ -351,7 +395,7 @@
             return B.rpc('claim_license', { p_code: it.code, p_workspace: j.workspace_id });
         }).then(function (c) {
             if (!c || !c.ok) throw new Error((c && c.error) || 'claim');
-            refreshBiz(function () { var w = document.getElementById('apx-pp-bizwrap'); if (w) w.hidden = !(cachedBiz().length > 1); try { if (window.__apxDash) window.__apxDash.modPick(); } catch (e) {} });
+            refreshBiz(function () { var w = document.getElementById('apx-pp-bizwrap'); if (w) w.hidden = !(appsList().length > 1); try { if (window.__apxDash) window.__apxDash.modPick(); } catch (e) {} });
             done && done(true);
         }).catch(function (e) { done && done(false, (e && e.message) || ''); });
     }
@@ -374,7 +418,7 @@
                 addAvailable(it, function (ok, why) {
                     if (!ok) { d.$('#apx-av-ok').disabled = false; d.$('#apx-av-err').textContent = 'افزودن انجام نشد (' + esc(why) + '). دوباره امتحان کنید.'; return; }
                     d.close();
-                    var d2 = B.dialog('<h3>«' + name + '» افزوده شد</h3><p>از «کسب‌وکارهای من» در پروفایل هر وقت خواستید به آن بروید.</p>' +
+                    var d2 = B.dialog('<h3>«' + name + '» افزوده شد</h3><p>از «برنامه‌های من» در پروفایل هر وقت خواستید به آن بروید.</p>' +
                         '<div class="apx-row"><button class="apx-btn pri" id="apx-av-go">رفتن به ' + name + '</button><button class="apx-btn" id="apx-av-stay">ماندن</button></div>');
                     d2.$('#apx-av-stay').onclick = d2.close;
                     d2.$('#apx-av-go').onclick = function () { d2.close(); switchTo(it.business_type); };
@@ -383,6 +427,9 @@
         }, function () { _avBusy = false; });
     }
     setTimeout(checkAvailable, 6500);
+    // (2.1.24) نشانِ «این برنامه روی این دستگاه در حالتِ مهمان است» برای «برنامه‌های من»ِ برنامه‌های دیگر
+    function markGuest() { try { if (B.session()) B.rdel(P + 'guest:' + MOD); else if (isGuestHere()) B.rset(P + 'guest:' + MOD, '1'); } catch (e) {} }
+    setTimeout(markGuest, 3000); setInterval(markGuest, 60000);
     setInterval(checkAvailable, 30 * 60000);
 
     // (APEX 2.1.15) برای انتخابِ ماژول در سرِ داشبورد (فقط حساب‌های چندماژوله)

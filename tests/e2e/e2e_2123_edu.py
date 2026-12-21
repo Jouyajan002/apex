@@ -28,6 +28,9 @@ class Srv:
         if '/auth/v1/signup' in url: return await J(tok)
         if '/auth/v1/token' in url: return await J(tok)
         if '/auth/v1/recover' in url: return await J({})
+        if '/functions/v1/apex-session' in url:
+            self.forked = body
+            return await J({'ok': True, 'session': {'access_token': 'at2', 'refresh_token': 'rt2', 'expires_in': 3600, 'user': {'id': 'u-1', 'email': 'a@b.co'}}})
         if '/functions/v1/apex-wa' in url:
             if not self.wa['enabled']: return await J({'error': 'not_configured'}, 409)
             if body.get('test'): return await J({'ok': True})
@@ -65,11 +68,11 @@ async def newctx(b, srv, W=1366, init=''):
     return ctx, page, errs
 
 async def ready(page):
-    await page.wait_for_function("() => window.EDUI && document.getElementById('e-body') && document.getElementById('e-body').children.length > 0", timeout=30000)
+    await page.wait_for_function("() => window.EDUI && document.getElementById('e-view') && document.getElementById('e-view').children.length > 0", timeout=30000)
     await page.wait_for_timeout(500)
 
 async def btn(page, text, scope='body'):
-    await page.evaluate("([t, s]) => { const b = [...document.querySelectorAll(s + ' button')].filter(x => x.offsetParent && x.textContent.trim().indexOf(t) !== -1).pop(); if (!b) throw new Error('no button ' + t); b.click(); }", [text, scope])
+    await page.evaluate("([t, s]) => { const b = [...document.querySelectorAll(s + ' button')].filter(x => x.getClientRects().length && x.textContent.trim().indexOf(t) !== -1).pop(); if (!b) throw new Error('no button ' + t); b.click(); }", [text, scope])
     await page.wait_for_timeout(250)
 
 GUEST = "localStorage.setItem('apexedu:apx_guest','1'); localStorage.setItem('__apex:active_module','education');"
@@ -78,7 +81,8 @@ async def guest_flow(b, W):
     srv = Srv()
     ctx, page, errs = await newctx(b, srv, W, GUEST)
     await page.goto(BASE + '?apex_module=education'); await ready(page)
-    check(f'[{W}] guest: dashboard shows', await page.evaluate("() => document.getElementById('e-title').textContent === 'داشبورد'"))
+    check(f'[{W}] guest: dashboard shows (store-style header + bottom bar)', await page.evaluate("() => !!document.querySelector('.e-top #nd-profile-btn') && document.querySelector('.e-bnav button.on').textContent.indexOf('صفحه اصلی') >= 0"))
+    check(f'[{W}] splash with APEX Education logo shown then removed', await page.evaluate("() => !document.getElementById('jouya-boot-loader') || document.getElementById('jouya-boot-loader').classList.contains('out')"))
     check(f'[{W}] guest: banner shows days left', await page.evaluate("() => /مهمان/.test(document.getElementById('e-banner').textContent)"))
     tech = await page.evaluate("() => /ماژول|module|workspace|token/i.test(document.body.innerText.replace(/WhatsApp/g,''))")
     check(f'[{W}] no technical words on dashboard', not tech)
@@ -88,7 +92,7 @@ async def guest_flow(b, W):
     await btn(page, 'ذخیره', '.dlg'); await page.wait_for_timeout(300)
     check(f'[{W}] class created', await page.evaluate("() => EDU.DB.all('classes').length === 1"))
     # متعلم
-    await page.evaluate("() => EDUI.go('students')"); await btn(page, 'متعلمِ تازه')
+    await page.evaluate("() => EDUI.go('students')"); await btn(page, 'اضافه کردن')
     await page.fill('#f-name', 'احمد کریمی'); await page.fill('#f-father', 'محمود'); await page.fill('#f-guardian', 'محمود کریمی'); await page.fill('#f-phone', '0799123456')
     await page.select_option('#f-class', index=1)
     await btn(page, 'ذخیره', '.dlg'); await page.wait_for_timeout(300)
@@ -122,12 +126,12 @@ async def guest_flow(b, W):
     ee = await page.evaluate("() => document.querySelectorAll('.att')[2].querySelector('[data-v=e]').classList.contains('on')")
     check(f'[{W}] attendance toggle live', ee)
     # فیس
-    await page.evaluate("() => EDUI.go('fees')"); await btn(page, 'ثبتِ فیسِ ماهانه'); await page.wait_for_timeout(200)
+    await page.evaluate("() => EDUI.go('fees')"); await page.click('.pg-tool'); await btn(page, 'ثبتِ فیسِ ماهانه'); await page.wait_for_timeout(200)
     pv = await page.evaluate("() => document.getElementById('g-pv').innerText")
     await btn(page, 'ثبت', '.dlg'); await page.wait_for_timeout(300)
     n = await page.evaluate("() => EDU.DB.all('inv').length")
     check(f'[{W}] monthly fees generated for 3', n == 3, pv)
-    await btn(page, 'ثبتِ فیسِ ماهانه'); await page.wait_for_timeout(200)
+    await page.click('.pg-tool'); await btn(page, 'ثبتِ فیسِ ماهانه'); await page.wait_for_timeout(200)
     pv2 = await page.evaluate("() => document.getElementById('g-pv').innerText"); await page.keyboard.press('Escape')
     check(f'[{W}] monthly fees not duplicated', 'قبلاً' in pv2, pv2)
     sid = await page.evaluate("() => EDU.DB.all('students').find(x=>x.code==='S1001').id")
@@ -146,11 +150,12 @@ async def guest_flow(b, W):
     # گزارش‌ها و دیگر بخش‌ها بی‌خطا
     for sec in ['reports', 'tt', 'exp', 'notices', 'wa', 'settings', 'staff', 'dash']:
         await page.evaluate(f"() => EDUI.go('{sec}')"); await page.wait_for_timeout(250)
-        bad = await page.evaluate("() => /نمایشِ این بخش ممکن نشد/.test(document.getElementById('e-body').innerText)")
+        await page.screenshot(path=f'/tmp/apx/EDU2_{sec}_{W}.png')
+        bad = await page.evaluate("() => /نمایشِ این بخش ممکن نشد/.test(document.getElementById('e-view').innerText)")
         check(f'[{W}] section {sec} renders', not bad)
     for tab in ['att', 'attsum', 'fees', 'exam', 'fin', 'gate']:
         await page.evaluate(f"() => EDUI.go('reports', {{tab:'{tab}'}})"); await page.wait_for_timeout(200)
-        bad = await page.evaluate("() => /نمایشِ این بخش ممکن نشد/.test(document.getElementById('e-body').innerText)")
+        bad = await page.evaluate("() => /نمایشِ این بخش ممکن نشد/.test(document.getElementById('e-view').innerText)")
         check(f'[{W}] report {tab} renders', not bad)
     await page.screenshot(path=f'/tmp/apx/EDU_dash_{W}.png', full_page=False)
     await page.evaluate("() => EDUI.go('gate')"); await page.wait_for_timeout(300); await page.screenshot(path=f'/tmp/apx/EDU_gate_{W}.png')
@@ -196,10 +201,11 @@ async def sync_flow(b):
     await page.evaluate("() => EDU.Sync.run()"); await page.wait_for_timeout(800)
     check('sync: other device change appears live', await page.evaluate("() => !!EDU.DB.get('students','s-x')"))
     # «کسب‌وکارهای من» → برنامهٔ دیگر
-    await page.click('#e-me'); await page.wait_for_timeout(200)
-    mm = await page.evaluate("() => document.querySelector('.menu').innerText")
-    check('profile menu lists other app (store) for switching', 'اپیکس' in mm and 'دکان' in mm, mm[:120])
-    await page.click('#e-me')
+    await page.evaluate("() => EDUI.go('dash')"); await page.wait_for_timeout(300)
+    await page.click('#nd-profile-btn'); await page.wait_for_timeout(700)
+    mm = await page.evaluate("() => document.getElementById('nd-profile-pop').innerText")
+    check('profile «برنامه‌های من» lists other app (store) for switching', 'برنامه‌های من' in mm and 'اپیکس استور منیجر' in mm and 'دکان' in mm, mm[:200])
+    await page.click('#nd-profile-btn')
     # کدِ ختم‌شده → فقط دیدن
     srv.lic = {'ok': True, 'active': True, 'expired': True, 'expires_at': '2026-01-01'}
     await page.evaluate("() => EDU.Auth.license().then(EDUI.banner)"); await page.wait_for_timeout(400)
@@ -265,9 +271,9 @@ async def old_install(b):
     check('old install: launcher does not know education', not known)
     await page.evaluate("() => window.APEX_PROFILE.switchTo('education')")
     await ready(page); await page.wait_for_timeout(800)
-    check('old install: education opened from store', await page.evaluate("() => !!window.EDU && document.getElementById('e-title').textContent.length > 0"))
+    check('old install: education opened from store', await page.evaluate("() => !!window.EDU && !!document.querySelector('.e-bnav')"))
     # بازکردنِ دوبارهٔ برنامه → دوباره ایجوکیشن (نه فروشگاه)
-    await page.goto(BASE); await page.wait_for_function("() => window.EDUI && document.getElementById('e-body') && document.getElementById('e-body').children.length > 0", timeout=40000)
+    await page.goto(BASE); await page.wait_for_function("() => window.EDUI && document.getElementById('e-view') && document.getElementById('e-view').children.length > 0", timeout=40000)
     check('old install: reopen returns to education', await page.evaluate("() => !!window.EDU"))
     check('old install: no page errors', not [e for e in errs if "addEventListener" not in e], errs)
     await ctx.close()
@@ -312,8 +318,83 @@ async def avail(b):
     check('store: no page errors', not [e for e in errs if 'addEventListener' not in e], errs)
     await ctx.close()
 
+async def switching(b):
+    sys.path.insert(0, '/tmp/dj')
+    from seed import SEED
+    # ۱) مهمانِ ایجوکیشن → استور (مهمان) → دوباره ایجوکیشن، از «برنامه‌های من» در پروفایل؛ بی صفحهٔ ورود
+    srv = Srv()
+    ctx, page, errs = await newctx(b, srv, 1366, "if (!sessionStorage.getItem('__t')) { sessionStorage.setItem('__t','1'); localStorage.setItem('apexedu:apx_guest','1'); localStorage.setItem('__apex:active_module','education'); }")
+    await page.goto(BASE + '?apex_module=education'); await ready(page)
+    await page.evaluate("() => EDU.DB.put('classes', {name:'صنفِ مهمان'})"); await page.wait_for_timeout(300)
+    await page.click('#nd-profile-btn'); await page.wait_for_timeout(600)
+    pop = await page.evaluate("() => document.getElementById('nd-profile-pop').innerText")
+    check('guest: profile shows «برنامه‌های من» with all three apps', 'برنامه‌های من' in pop and 'اپیکس استور منیجر' in pop and 'اپیکس پمپ استیشن' in pop and 'اپیکس ایجوکیشن' in pop, pop[:300])
+    check('guest: profile has no staff-login / technical items', 'ورودِ کاربر' not in pop and 'ماژول' not in pop)
+    await page.evaluate("() => [...document.querySelectorAll('#apx-pp-biz [data-biz]')].find(b => b.getAttribute('data-biz') === 'store').click()")
+    await page.wait_for_function("typeof window.showSection === 'function' && window.JouyaDemo && window.JouyaDemo.isActive && window.JouyaDemo.isActive()", timeout=40000)
+    await page.wait_for_timeout(1500)
+    auth_vis = await page.evaluate("() => { var o = document.getElementById('auth-screen-overlay'); return !!(o && o.offsetParent && getComputedStyle(o).opacity !== '0'); }")
+    check('guest edu → store: opens store as guest, no login page', not auth_vis)
+    await page.evaluate("() => window.APEX_PROFILE.switchTo('education')")
+    await ready(page)
+    st = await page.evaluate("() => [EDU.Auth.isGuest(), EDU.DB.all('classes').map(c => c.name)]")
+    check('store guest → education: back to the same guest data (no mixing)', st[0] and st[1] == ['صنفِ مهمان'], st)
+    check('switching: no page errors', not [e for e in errs if 'addEventListener' not in e], errs)
+    await ctx.close()
+    # ۲) حسابِ واردشدهٔ استور → ایجوکیشن بی‌پرسیدنِ رمز (نشستِ جدا)
+    srv = Srv()
+    ctx, page, errs = await newctx(b, srv, 1366, SEED + "if (!sessionStorage.getItem('__t')) { sessionStorage.setItem('__t','1'); localStorage.setItem('__apex:active_module','store'); localStorage.setItem('__apex:acct_ws', JSON.stringify({at:Date.now(), email:'a@b.co', list:[{workspace_id:'ws-store', name:'دکان', business_type:'store', role:'owner'},{workspace_id:'ws-edu', name:'لیسه', business_type:'education', role:'owner'}]})); }")
+    await page.goto(BASE + '?apex_module=store'); await page.wait_for_function("typeof window.showSection === 'function' && !!window.APEX_PROFILE", timeout=40000); await page.wait_for_timeout(1200)
+    await page.evaluate("() => { const B = window.APEX_BRIDGE; B.session = () => ({access_token:'at', workspaceId:'ws-store', email:'a@b.co'}); }")
+    await page.evaluate("() => { document.querySelector('#dash-topbar, .dash-topbar') && showSection('dashboard'); ndToggleProfile({stopPropagation(){}}); }"); await page.wait_for_timeout(600)
+    pop = await page.evaluate("() => (document.getElementById('nd-profile-pop') || {}).innerText || ''")
+    check('store (signed-in): profile lists «برنامه‌های من» with education', 'برنامه‌های من' in pop and 'اپیکس ایجوکیشن' in pop, pop[-200:])
+    await page.evaluate("() => [...document.querySelectorAll('#apx-pp-biz [data-biz]')].find(b => b.getAttribute('data-biz') === 'education').click()")
+    await page.wait_for_function("() => window.EDU && window.EDUI && document.getElementById('e-view') && document.getElementById('e-view').children.length > 0", timeout=40000)
+    await page.wait_for_timeout(800)
+    st = await page.evaluate("() => [EDU.Auth.signedIn(), (EDU.Auth.session() || {}).workspaceId, (EDU.Auth.session() || {}).refresh_token]")
+    check('store → education: signed in without asking password (own session)', st == [True, 'ws-edu', 'rt2'], st)
+    check('store → education: fork asked only for education', getattr(srv, 'forked', None) == {'module': 'education'}, getattr(srv, 'forked', None))
+    # ۳) ایجوکیشن → استور که روی این دستگاه نشست ندارد: فقط تأییدِ رمز در همین صفحه (نه صفحهٔ ورود)
+    await page.evaluate("() => window.APEX_PROFILE.switchTo('store')"); await page.wait_for_timeout(500)
+    t = await page.evaluate("() => document.body.innerText")
+    check('education → store (first time on device): password confirm in place, no login page', 'رفتن به «اپیکس استور منیجر»' in t, t[-200:])
+    check('switch 2/3: no page errors', not [e for e in errs if 'addEventListener' not in e], errs)
+    await ctx.close()
+
+async def ui_bits(b):
+    srv = Srv()
+    ctx, page, errs = await newctx(b, srv, 1366, GUEST)
+    await page.goto(BASE + '?apex_module=education'); await ready(page)
+    await page.evaluate("() => { const c = EDU.DB.put('classes', {name:'صنفِ اول'}); EDU.DB.put('students', {name:'نوید', classId:c.id, status:'active', code:'S1001', phone:'0700111222'}); EDUI.go('students'); }")
+    await page.wait_for_timeout(400)
+    head = await page.evaluate("() => [!!document.querySelector('.pg-head .pg-back'), document.querySelector('.pg-head h2').textContent, !!document.querySelector('.pg-search'), !!document.querySelector('.e-fab')]")
+    check('list page: navy header with back, title, search and add button (like store)', head[0] and head[1] == 'لیست متعلمین' and head[2] and head[3], head)
+    await page.click('.lst .kb'); await page.wait_for_timeout(300)
+    items = await page.evaluate("() => [...document.querySelectorAll('.kbm button')].map(b => b.textContent.trim())")
+    check('row ⋮ menu has related actions', all(x in items for x in ['پروفایل و حساب', 'ویرایش', 'دریافتِ فیس', 'پیام به والدین', 'چاپِ کارت', 'حذف']), items)
+    await page.click('.kbm button >> text=دریافتِ فیس'); await page.wait_for_timeout(300)
+    check('⋮ → دریافتِ فیس opens payment for that student', await page.evaluate("() => document.querySelector('.dlg .dh b').textContent === 'دریافتِ فیس' && document.getElementById('pf-s').selectedOptions[0].textContent.indexOf('نوید') === 0"))
+    await page.keyboard.press('Escape')
+    await page.evaluate("() => EDUI.go('dash')"); await page.wait_for_timeout(300)
+    await page.click('#e-menu'); await page.wait_for_timeout(300)
+    dr = await page.evaluate("() => document.querySelector('.e-drawer').innerText")
+    check('☰ drawer like store settings (with logout)', 'تنظیمات' in dr and 'اطلاعات مکتب' in dr and 'خروج' in dr, dr[:120])
+    await page.click('.e-drawer [data-k=dark]'); await page.wait_for_timeout(200)
+    check('dark mode uses the same body.dark-mode as store', await page.evaluate("() => document.body.classList.contains('dark-mode') && localStorage.getItem('apexedu:dark') === '1'"))
+    await page.click('.e-dov'); await page.wait_for_timeout(200)
+    await page.screenshot(path='/tmp/apx/EDU2_dark.png')
+    for sec in ['att', 'fees', 'exp', 'exams', 'classes', 'staff', 'wa', 'notices', 'tt', 'reports', 'settings', 'gate']:
+        await page.evaluate(f"() => EDUI.go('{sec}')"); await page.wait_for_timeout(200)
+        ok = await page.evaluate("() => !!document.querySelector('.pg-head .pg-back') && !/نمایشِ این بخش ممکن نشد/.test(document.body.innerText)")
+        check(f'page {sec}: unified header', ok)
+    tech = await page.evaluate("() => /ماژول/.test(document.body.innerText)")
+    check('no technical words in education', not tech)
+    check('ui bits: no page errors', not errs, errs)
+    await ctx.close()
+
 async def main():
-    which = sys.argv[1:] or ['guest', 'sync', 'reg', 'old', 'shell', 'avail']
+    which = sys.argv[1:] or ['guest', 'sync', 'reg', 'old', 'shell', 'avail', 'switch', 'ui']
     async with async_playwright() as p:
         b = await p.chromium.launch()
         if 'guest' in which:
@@ -323,6 +404,8 @@ async def main():
         if 'old' in which: await old_install(b)
         if 'shell' in which: await shell_lists(b)
         if 'avail' in which: await avail(b)
+        if 'switch' in which: await switching(b)
+        if 'ui' in which: await ui_bits(b)
         await b.close()
     print('\nRESULT: %d pass, %d fail' % (len(OK), len(BAD)))
     if BAD: print('FAILED:', BAD)

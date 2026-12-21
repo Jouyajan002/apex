@@ -157,23 +157,39 @@
     var MKC = { p: 'g', a: 'r', l: 'o', e: 'b' };
     UI.MK = MK; UI.MKC = MKC;
 
-    // ═════════════ چارچوب ═════════════
+    // ═════════════ چارچوب (هم‌شکلِ اپیکس استور منیجر) ═════════════
     var CUR = 'dash', CUR_ARG = null;
     function reg(id, o) { o.id = id; UI.sections[id] = o; if (UI.order.indexOf(id) === -1) UI.order.push(id); }
     UI.reg = reg;
+    // نوارِ پایین: هر بخش زیرِ کدام دکمه است
+    var BNAV = [['dash', 'fa-house', 'صفحه اصلی'], ['students', 'fa-user-graduate', 'متعلمین'], ['att', 'fa-clipboard-user', 'حاضری'], ['fees', 'fa-coins', 'امور مالی'], ['reports', 'fa-chart-column', 'گزارشات']];
+    var NAVOF = { gate: 'att', att: 'att', fees: 'fees', exp: 'fees', students: 'students', classes: 'students', reports: 'reports', dash: 'dash' };
+    function hideLoader() { var l = document.getElementById('jouya-boot-loader'); if (l && !l.classList.contains('out')) { l.classList.add('out'); setTimeout(function () { if (l.parentNode) l.remove(); }, 450); } }
+    UI.hideLoader = hideLoader;
     function go(id, arg) {
+        if (id === 'fin') id = 'fees';
         if (!UI.sections[id]) id = 'dash';
         var sec = UI.sections[id];
-        if (sec.owner && !Auth.isOwner()) { toast('این بخش فقط برای مدیرِ مکتب است.', true); return; }
+        closeMenus();
         CUR = id; CUR_ARG = arg == null ? null : arg; E.lset('sec', id);
-        $$('.e-nav button,.e-bnav button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-s') === id); });
-        $('#e-title').textContent = sec.title;
-        var body = $('#e-body'); body.innerHTML = '';
-        try { sec.render(body, CUR_ARG); } catch (e) { body.innerHTML = empty('fa-triangle-exclamation', 'نمایشِ این بخش ممکن نشد: ' + esc(e.message)); try { console.error(e); } catch (_) {} }
+        var nv = NAVOF[id] || '';
+        $$('.e-bnav button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-s') === nv); });
+        var body = $('#e-view'); body.innerHTML = '';
+        try { sec.render(body, CUR_ARG); } catch (e) { body.innerHTML = '<div class="pg-body">' + empty('fa-triangle-exclamation', 'نمایشِ این بخش ممکن نشد: ' + esc(e.message)) + '</div>'; try { console.error(e); } catch (_) {} }
+        banner();
         window.scrollTo(0, 0);
     }
     UI.go = go;
-    function refresh() { var sec = UI.sections[CUR]; if (!sec || !$('#e-body')) return; if (sec.live === false) return; var y = window.scrollY; var body = $('#e-body'); var foc = document.activeElement && document.activeElement.id; body.innerHTML = ''; try { sec.render(body, CUR_ARG); } catch (e) {} window.scrollTo(0, y); if (foc) { var f = document.getElementById(foc); if (f) try { f.focus(); } catch (e) {} } }
+    function refresh() {
+        var sec = UI.sections[CUR]; if (!sec || !$('#e-view')) return;
+        var y = window.scrollY, body = $('#e-view'), ae = document.activeElement, foc = ae && ae.id, pos = null;
+        try { if (foc && ae.selectionStart != null) pos = ae.selectionStart; } catch (e) {}
+        body.innerHTML = '';
+        try { sec.render(body, CUR_ARG); } catch (e) {}
+        banner();
+        window.scrollTo(0, y);
+        if (foc) { var f = document.getElementById(foc); if (f) try { f.focus(); if (pos != null && f.setSelectionRange) f.setSelectionRange(pos, pos); } catch (e) {} }
+    }
     UI.refresh = refresh;
     var _rt = null;
     E.on('change', function (x) { if (x && x.boot) return; clearTimeout(_rt); _rt = setTimeout(function () { var sec = UI.sections[CUR] || {}; if (sec.onChange) { try { sec.onChange(); } catch (e) {} } else if ((x && x.remote) || !sec.noAuto) refresh(); updBadges(); }, x && x.remote ? 50 : 120); });
@@ -181,84 +197,174 @@
         var n = DB.all('walog').filter(function (m) { return m.status === 'pending' || m.status === 'failed'; }).length;
         $$('[data-badge=wa]').forEach(function (b) { b.textContent = fa(n); b.hidden = !n; });
     }
+    UI.updBadges = updBadges;
     function syncDot() {
         var d = $('#e-sync'); if (!d) return;
-        var s = Sync.state; d.className = 'e-sync ' + (s === 'ok' ? 'ok' : s === 'busy' ? 'busy' : s === 'err' ? 'err' : '');
+        var s = Sync.state; d.className = 'fas fa-cloud e-sync ' + (s === 'ok' ? 'ok' : s === 'busy' ? 'busy' : s === 'err' ? 'err' : '');
         var b = d.parentNode; if (b) b.title = !Auth.signedIn() ? 'حالتِ مهمان (فقط روی همین دستگاه)' : s === 'ok' ? 'همگام شد — ' + E.fmtTs(Sync.last) : s === 'busy' ? 'در حالِ همگام‌سازی…' : s === 'offline' ? 'بی‌اینترنت؛ پس از وصل شدن همگام می‌شود' : s === 'err' ? 'همگام‌سازی ناموفق: ' + Sync.err : 'همگام‌سازی';
     }
     E.on('sync', syncDot);
+    UI.syncDot = syncDot;
 
-    var NAV = [
-        ['dash', 'fa-gauge-high', 'داشبورد'], ['gate', 'fa-id-card-clip', 'ورود و خروج'], ['att', 'fa-clipboard-check', 'حاضریِ صنف'],
-        ['students', 'fa-user-graduate', 'متعلمین'], ['classes', 'fa-chalkboard', 'صنف‌ها'], ['fees', 'fa-money-bill-wave', 'فیس'],
-        ['exams', 'fa-file-signature', 'امتحانات و نتایج'], ['tt', 'fa-table-cells', 'تقسیمِ اوقات'], ['staff', 'fa-chalkboard-user', 'استادان و کارمندان'],
-        ['exp', 'fa-receipt', 'مصارف'], ['notices', 'fa-bullhorn', 'اعلانات'], ['wa', 'fa-whatsapp', 'پیام‌های واتساپ'], ['reports', 'fa-chart-column', 'گزارش‌ها'], ['settings', 'fa-gear', 'تنظیمات']
-    ];
-    function shell() {
-        var st = settings();
-        ROOT.innerHTML =
-            '<div class="e-app"><aside class="e-side"><div class="e-brand"><div class="lg">' + (st.logo ? '<img src="' + esc(st.logo) + '">' : '<i class="fas fa-graduation-cap"></i>') + '</div><div><b id="e-sname">' + esc(st.name || (Auth.session() && Auth.session().wsName) || 'اپیکس ایجوکیشن') + '</b><small>اپیکس ایجوکیشن</small></div></div>' +
-            '<nav class="e-nav">' + NAV.map(function (n) { return '<button data-s="' + n[0] + '"><i class="' + (n[0] === 'wa' ? 'fab ' : 'fas ') + n[1] + '"></i><span>' + n[2] + '</span>' + (n[0] === 'wa' ? '<span class="badge" data-badge="wa" hidden></span>' : '') + '</button>'; }).join('') + '</nav></aside>' +
-            '<main class="e-main"><header class="e-top"><h1 id="e-title"></h1>' +
-            '<button class="ib" id="e-syncb"><span class="e-sync" id="e-sync"></span></button>' +
-            '<button class="ib" id="e-dark" title="حالتِ تاریک/روشن"><i class="fas fa-circle-half-stroke"></i></button>' +
-            '<div style="position:relative"><button class="ib" id="e-me" title="حساب"><i class="fas fa-user"></i></button></div></header>' +
-            '<div id="e-banner"></div><div class="e-body" id="e-body"></div></main></div>' +
-            '<nav class="e-bnav">' + [['dash', 'fa-gauge-high', 'خانه'], ['gate', 'fa-id-card-clip', 'ورود/خروج'], ['att', 'fa-clipboard-check', 'حاضری'], ['students', 'fa-user-graduate', 'متعلمین'], ['more', 'fa-bars', 'بیشتر']]
-                .map(function (n) { return '<button data-s="' + n[0] + '"><i class="fas ' + n[1] + '"></i>' + n[2] + '</button>'; }).join('') + '</nav>';
-        $$('.e-nav button, .e-bnav button').forEach(function (b) { b.onclick = function () { var s = b.getAttribute('data-s'); if (s === 'more') moreMenu(); else go(s); }; });
-        $('#e-dark').onclick = function () { var on = !document.documentElement.classList.contains('edu-dark'); document.documentElement.classList.toggle('edu-dark', on); E.lset('dark', on ? '1' : '0'); };
-        $('#e-syncb').onclick = function () { if (!Auth.signedIn()) { toast('در حالتِ مهمان اطلاعات فقط روی همین دستگاه است. برای همگام‌سازی حساب بسازید.'); return; } Sync.run().then(function () { toast(Sync.state === 'ok' ? 'همگام شد.' : 'همگام‌سازی ممکن نشد: ' + esc(Sync.err), Sync.state !== 'ok'); }); };
-        $('#e-me').onclick = function (ev) { ev.stopPropagation(); meMenu(this.parentNode); };
-        banner(); syncDot(); updBadges();
+    // ── سرصفحهٔ هر بخش: دکمهٔ برگشت، عنوان، جستجو، ابزارها (مثلِ «لیست اشخاص» در استور) ──
+    function page(el, o) {
+        el.innerHTML = '<div class="pg-head"><button class="pg-back" title="برگشت"><i class="fas fa-arrow-right"></i></button><h2>' + esc(o.title) + '</h2>' +
+            (o.search ? '<input class="pg-search" id="pg-q-' + CUR + '" placeholder="' + esc(o.search.ph || 'جستجو…') + '" value="' + esc(o.search.value || '') + '" autocomplete="off">' : '<span class="sp"></span>') +
+            '<div class="pg-tools">' + (o.tools || []).map(function (t, i) { return '<button class="pg-tool" data-t="' + i + '" title="' + esc(t.title) + '"><i class="' + t.icon + '"></i></button>'; }).join('') + '</div></div>' +
+            '<div class="pg-body"><div id="e-banner"></div></div>';
+        $('.pg-back', el).onclick = function () { if (o.back) o.back(); else go('dash'); };
+        $$('.pg-tool', el).forEach(function (b) { b.onclick = function (ev) { ev.stopPropagation(); var t = o.tools[+b.getAttribute('data-t')]; if (t.menu) kmenu(b, typeof t.menu === 'function' ? t.menu() : t.menu); else t.fn(b); }; });
+        if (o.search) { var q = $('.pg-search', el), tm = null; q.oninput = function () { clearTimeout(tm); var v = q.value; tm = setTimeout(function () { o.search.on(v); }, 120); }; }
+        var body = $('.pg-body', el);
+        if (o.fab) { var f = document.createElement('button'); f.className = 'e-fab'; f.innerHTML = '<i class="fas ' + (o.fab.icon || 'fa-plus') + '"></i><span>' + esc(o.fab.label || 'اضافه کردن') + '</span>'; f.onclick = o.fab.fn; el.appendChild(f); }
+        return body;
     }
-    function moreMenu() {
-        var d = dlg({ title: 'همهٔ بخش‌ها', size: 'sm', body: '<div class="list">' + NAV.map(function (n) { return '<button class="btn" data-s="' + n[0] + '" style="justify-content:flex-start;margin-bottom:6px;width:100%"><i class="' + (n[0] === 'wa' ? 'fab ' : 'fas ') + n[1] + '" style="width:22px"></i>' + n[2] + (n[0] === 'wa' ? ' <span class="pill o" data-badge="wa" hidden></span>' : '') + '</button>'; }).join('') + '</div>' });
-        d.$$('[data-s]').forEach(function (b) { b.onclick = function () { d.close(); go(b.getAttribute('data-s')); }; });
-        updBadges();
+    UI.page = page;
+    // ── تب‌های کاشی (مثلِ «امور مالی» در استور) ──
+    // list: [[کلید، آیکن، عنوان، بخش، آرگومان]]
+    var _tl = [];
+    function tiles(list, cur) {
+        _tl = list;
+        return '<div class="tiles">' + list.map(function (t, i) { return '<button data-ti="' + i + '" class="' + (t[0] === cur ? 'on' : '') + '"><i class="fas ' + t[1] + '"></i>' + t[2] + '</button>'; }).join('') + '</div>';
     }
-    function meMenu(host) {
-        var old = $('.menu', host); if (old) { old.remove(); return; }
-        var S = Auth.session(), m = document.createElement('div'); m.className = 'menu';
-        var biz = [];
-        try { var c = JSON.parse((A.rawGet ? A.rawGet('__apex:acct_ws') : localStorage.getItem('__apex:acct_ws')) || 'null'); biz = ((c && c.list) || []).filter(function (w) { return w.business_type !== 'education'; }); } catch (e) {}
-        var title = function (t) { var l = (E.CFG.modules || []).filter(function (x) { return x.id === t; })[0]; return l ? l.title : t; };
-        m.innerHTML = (S ? '<div class="hd">' + esc(S.email || '') + (S.role && S.role !== 'owner' ? ' — ' + esc(S.role) : '') + '</div>' : '<div class="hd">حالتِ مهمان — ' + fa(Auth.guestDaysLeft()) + ' روز باقی‌مانده</div>') +
-            (biz.length ? '<hr><div class="hd">کسب‌وکارهای من</div>' + biz.map(function (w) { return '<button data-biz="' + esc(w.business_type) + '"><i class="fas fa-right-left"></i>' + esc(title(w.business_type)) + (w.name ? ' — ' + esc(w.name) : '') + '</button>'; }).join('') : '') +
-            '<hr>' + (S ? '<button data-a="pw"><i class="fas fa-key"></i>تغییرِ رمز</button>' : '<button data-a="reg"><i class="fas fa-user-plus"></i>ساختِ حساب با کدِ فعال‌سازی</button>') +
-            '<button data-a="settings"><i class="fas fa-gear"></i>تنظیمات</button>' +
-            (A.switchBusiness ? '<button data-a="home"><i class="fas fa-house"></i>صفحهٔ آغازِ APEX</button>' : '') +
-            '<button data-a="out" style="color:var(--bad)"><i class="fas fa-right-from-bracket"></i>' + (S ? 'خروج از حساب' : 'خروج از حالتِ مهمان') + '</button>';
-        host.appendChild(m);
-        var close = function () { m.remove(); document.removeEventListener('click', close); };
-        setTimeout(function () { document.addEventListener('click', close); }, 0);
-        m.addEventListener('click', function (ev) {
-            var b = ev.target.closest('button'); if (!b) return;
-            var a = b.getAttribute('data-a'), t = b.getAttribute('data-biz'); close();
-            if (t) { if (window.APEX_PROFILE && window.APEX_PROFILE.switchTo) window.APEX_PROFILE.switchTo(t); else toast('رفتن به این برنامه از صفحهٔ آغازِ APEX ممکن است.'); return; }
-            if (a === 'settings') go('settings');
-            else if (a === 'pw') changePw();
-            else if (a === 'reg') toRegister();
-            else if (a === 'home') { Sync.push().catch(function () {}).then(function () { try { (A.rawDel || function () {})('__apex:want_module'); } catch (e) {} A.switchBusiness(); }); }
-            else if (a === 'out') logout();
+    function bindTiles(el) { var l = _tl; $$('.tiles button', el).forEach(function (b) { b.onclick = function () { var t = l[+b.getAttribute('data-ti')]; go(t[3], t[4] || null); }; }); }
+    UI.tiles = tiles; UI.bindTiles = bindTiles;
+    // ── منوی سه‌نقطه ──
+    function closeMenus() { $$('.kbm').forEach(function (m) { m.remove(); }); document.removeEventListener('mousedown', _kbOut, true); }
+    function _kbOut(e) { if (!e.target.closest('.kbm')) closeMenus(); }
+    function kmenu(anchor, items) {
+        closeMenus();
+        var m = document.createElement('div'); m.className = 'kbm';
+        items = (items || []).filter(Boolean);
+        m.innerHTML = items.map(function (it, i) { return it === '-' ? '<hr>' : '<button data-i="' + i + '" class="' + (it.danger ? 'dg' : '') + '"><i class="' + (it.fab ? 'fab ' : 'fas ') + it.icon + '"></i>' + esc(it.label) + '</button>'; }).join('');
+        document.body.appendChild(m);
+        var r = anchor.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight, bnav = 62;
+        var left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
+        var top = r.bottom + 4; if (top + h > window.innerHeight - bnav) top = Math.max(8, r.top - h - 4);
+        m.style.left = left + 'px'; m.style.top = top + 'px';
+        m.addEventListener('click', function (e) { var b = e.target.closest('button[data-i]'); if (!b) return; var it = items[+b.getAttribute('data-i')]; closeMenus(); if (it && it.fn) it.fn(); });
+        setTimeout(function () { document.addEventListener('mousedown', _kbOut, true); }, 0);
+        window.addEventListener('scroll', closeMenus, { once: true, passive: true });
+    }
+    UI.kmenu = kmenu;
+    function kb(id) { return '<button class="kb" data-kb="' + esc(id) + '" title="گزینه‌ها"><i class="fas fa-ellipsis-vertical"></i></button>'; }
+    UI.kb = kb;
+    // فهرستِ قابلِ کلیک: کلیک روی سطر = کارِ اصلی؛ کلیک روی ⋮ = منوی همان سطر
+    function bindRows(root, onRow, menuFor) {
+        $$('tr[data-id]', root).forEach(function (tr) {
+            tr.addEventListener('click', function (e) {
+                var b = e.target.closest('.kb'); var id = tr.getAttribute('data-id');
+                if (b) { e.stopPropagation(); kmenu(b, menuFor(id)); return; }
+                if (e.target.closest('button,input,select,a')) return;
+                if (onRow) onRow(id); else { var k = tr.querySelector('.kb'); if (k) kmenu(k, menuFor(id)); }
+            });
         });
     }
-    function changePw() {
-        dlg({ title: 'تغییرِ رمزِ حساب', size: 'sm', body: '<label class="fl">رمزِ تازه (حداقل ۶ حرف)</label><input class="in" type="password" id="p1" autocomplete="new-password"><label class="fl">تکرارِ رمز</label><input class="in" type="password" id="p2" autocomplete="new-password"><div class="err" id="pe"></div>',
-            buttons: [{ label: 'ذخیره', cls: 'pri', fn: function (d) {
-                var a = d.$('#p1').value, b = d.$('#p2').value;
-                if (a.length < 6) { d.$('#pe').textContent = 'رمز باید حداقل ۶ حرف باشد.'; return false; }
-                if (a !== b) { d.$('#pe').textContent = 'تکرارِ رمز یکی نیست.'; return false; }
-                Auth.changePassword(a).then(function () { d.close(); toast('رمز تغییر کرد.'); }, function (e) { d.$('#pe').textContent = 'تغییرِ رمز ممکن نشد: ' + e.message; });
-                return false;
-            } }, { label: 'انصراف' }] });
+    UI.bindRows = bindRows;
+    function pills(list, cur, attr) { return list.map(function (p) { return '<button class="pb' + (String(p[0]) === String(cur) ? ' on' : '') + '" data-' + (attr || 'p') + '="' + esc(p[0]) + '">' + p[1] + '</button>'; }).join(''); }
+    UI.pills = pills;
+
+    // ═════════════ پوسته: نوارِ پایین + جای بخش‌ها ═════════════
+    function shell() {
+        ROOT.innerHTML = '<div id="e-view"></div><nav class="e-bnav">' + BNAV.map(function (n) {
+            return '<button data-s="' + n[0] + '"><span class="pl"><i class="fas ' + n[1] + '"></i>' + n[2] + '</span></button>';
+        }).join('') + '</nav>';
+        $$('.e-bnav button').forEach(function (b) { b.onclick = function () { go(b.getAttribute('data-s')); }; });
     }
+    // نوارِ بالای داشبورد (☰، پروفایل، تاریخ و ساعت، ⋮، اعلانات، همگام‌سازی)
+    var _clk = null;
+    function topbar() {
+        return '<div class="e-top"><div class="tr"><button class="tb big" id="e-menu" title="منو"><i class="fas fa-bars"></i></button>' +
+            '<button class="tb big" id="nd-profile-btn" title="پروفایل کاربر"><i class="fas fa-circle-user"></i></button></div>' +
+            '<span class="dt" id="e-dt"></span>' +
+            '<div class="tl"><button class="tb" id="e-sync-b"><i class="fas fa-cloud e-sync" id="e-sync"></i></button>' +
+            '<button class="tb" id="e-bell" title="پیام‌های واتساپ"><i class="fas fa-bell"></i><span class="dot" data-badge="wa" hidden></span></button>' +
+            '<button class="tb" id="e-kebab" title="گزینه‌ها"><i class="fas fa-ellipsis-vertical"></i></button></div></div>';
+    }
+    function bindTop(el) {
+        var tick = function () { var d = $('#e-dt'); if (!d) { clearInterval(_clk); return; } var n = new Date(); d.textContent = E.weekday(E.today()) + ' ' + E.jdate(E.today()) + ' — ' + fa(E.pad(n.getHours()) + ':' + E.pad(n.getMinutes())); };
+        clearInterval(_clk); tick(); _clk = setInterval(tick, 20000);
+        $('#e-menu', el).onclick = drawer;
+        $('#nd-profile-btn', el).onclick = function (ev) { window.ndToggleProfile(ev); };
+        $('#e-bell', el).onclick = function () { go('wa'); };
+        $('#e-sync-b', el).onclick = function () { if (!Auth.signedIn()) { toast('در حالتِ مهمان اطلاعات فقط روی همین دستگاه است. برای همگام‌سازی حساب بسازید.'); return; } Sync.run().then(function () { toast(Sync.state === 'ok' ? 'همگام شد.' : 'همگام‌سازی ممکن نشد: ' + esc(Sync.err), Sync.state !== 'ok'); }); };
+        $('#e-kebab', el).onclick = function (ev) {
+            ev.stopPropagation();
+            kmenu(this, [
+                { icon: 'fa-rotate', label: 'همگام‌سازیِ اکنون', fn: function () { $('#e-sync-b').click(); } },
+                { icon: document.body.classList.contains('dark-mode') ? 'fa-sun' : 'fa-moon', label: document.body.classList.contains('dark-mode') ? 'حالتِ روشن' : 'حالتِ تاریک', fn: toggleDark },
+                { icon: 'fa-download', label: 'دانلودِ پشتیبان (JSON)', fn: function () { saveFile('APEX-education-' + E.today() + '.json', JSON.stringify(DB.exportObj(), null, 1), 'application/json'); } },
+                { icon: 'fa-whatsapp', fab: true, label: 'پیام‌های واتساپ', fn: function () { go('wa'); } },
+                '-',
+                { icon: 'fa-gear', label: 'تنظیمات', fn: function () { go('settings'); } }
+            ]);
+        };
+        syncDot(); updBadges();
+    }
+    UI.topbar = topbar; UI.bindTop = bindTop;
+    function toggleDark() { var on = !document.body.classList.contains('dark-mode'); document.body.classList.toggle('dark-mode', on); E.lset('dark', on ? '1' : '0'); }
+    UI.toggleDark = toggleDark;
+
+    // ── منوی کناری (☰) — مثلِ «تنظیمات» در استور ──
+    function drawer() {
+        var ov = document.createElement('div'); ov.className = 'e-dov';
+        var dr = document.createElement('aside'); dr.className = 'e-drawer';
+        var it = function (k, ic, l, cls) { return '<button class="di ' + (cls || '') + '" data-k="' + k + '"><span class="dic"><i class="fas ' + ic + '"></i></span>' + l + '<i class="fas fa-chevron-left chev"></i></button>'; };
+        dr.innerHTML = '<div class="dhd"><i class="fas fa-gear"></i><b>تنظیمات</b><button class="tbx" data-k="dark" title="حالتِ تاریک/روشن"><i class="fas ' + (document.body.classList.contains('dark-mode') ? 'fa-sun' : 'fa-moon') + '"></i></button></div><div class="dls">' +
+            it('school', 'fa-school', 'اطلاعات مکتب') + it('classes', 'fa-chalkboard', 'صنف‌ها') + it('staff', 'fa-chalkboard-user', 'استادان و کارمندان') +
+            it('tt', 'fa-table-cells', 'تقسیمِ اوقات') + it('exams', 'fa-file-signature', 'امتحانات و نتایج') + it('notices', 'fa-bullhorn', 'اعلانات') +
+            it('settings', 'fa-sliders', 'تنظیمات') + it('about', 'fa-circle-info', 'درباره ما') +
+            it('out', 'fa-right-from-bracket', Auth.signedIn() ? 'خروج از حساب' : 'خروج از حالتِ مهمان', 'out') + '</div>';
+        var close = function () { ov.remove(); dr.remove(); };
+        ov.onclick = close;
+        dr.addEventListener('click', function (e) {
+            var b = e.target.closest('[data-k]'); if (!b) return;
+            var k = b.getAttribute('data-k');
+            if (k === 'dark') { toggleDark(); b.innerHTML = '<i class="fas ' + (document.body.classList.contains('dark-mode') ? 'fa-sun' : 'fa-moon') + '"></i>'; return; }
+            close();
+            if (k === 'school') go('settings', { tab: 'school' });
+            else if (k === 'out') logout();
+            else if (k === 'about') about();
+            else go(k);
+        });
+        document.body.appendChild(ov); document.body.appendChild(dr);
+    }
+    function about() {
+        var c = (A.current && A.current.bundle && A.current.bundle.version) || (E.CFG.SHELL_VERSION || '');
+        dlg({ title: 'درباره ما', size: 'sm', body: '<div style="text-align:center"><div class="edu-logo" style="width:84px;height:84px;margin:0 auto 10px;border-radius:20px"></div><b style="font-size:17px">APEX Education</b><p class="muted" style="line-height:2">سیستم مدیریت مکتب و مرکز آموزشی — بخشی از خانوادهٔ APEX<br>نسخه ' + fa(c) + '</p></div>' });
+    }
+
+    // ── پنجرهٔ پروفایل (مثلِ استور؛ «برنامه‌های من» از بخشِ مشترکِ APEX اضافه می‌شود) ──
+    window.ndCloseProfile = function () { var p = document.getElementById('nd-profile-pop'); if (p) p.remove(); document.removeEventListener('click', _ppOut, true); };
+    function _ppOut(e) { if (e.target.closest && (e.target.closest('#nd-profile-pop') || e.target.closest('#nd-profile-btn'))) return; window.ndCloseProfile(); }
+    window.ndToggleProfile = function (ev) {
+        if (ev && ev.stopPropagation) ev.stopPropagation();
+        var old = document.getElementById('nd-profile-pop'); if (old) { window.ndCloseProfile(); return; }
+        var st = settings(), S = Auth.session();
+        var row = function (ic, lb, v) { return '<div class="nd-pp-row"><i class="fas ' + ic + '"></i><span class="nd-pp-lb">' + lb + '</span><span class="nd-pp-vl">' + esc(v || '---') + '</span></div>'; };
+        var pop = document.createElement('div'); pop.id = 'nd-profile-pop'; pop.className = 'nd-profile-pop';
+        pop.innerHTML = '<div class="nd-pp-head">' + (st.logo ? '<img class="lgx" src="' + esc(st.logo) + '" style="object-fit:contain">' : '<div class="lgx edu-logo"></div>') +
+            '<div><div class="nd-pp-name">' + esc(st.owner || (S ? (S.email || '').split('@')[0] : 'مهمان')) + '</div><div class="nd-pp-store">' + esc(st.name || 'مکتبِ من') + '</div></div></div>' +
+            row('fa-phone', 'تماس', st.phone) + row('fa-envelope', 'ایمیل', S ? S.email : '') + row('fa-location-dot', 'آدرس', st.address) +
+            (Auth.isGuest() ? '<div class="nd-pp-row"><i class="fas fa-user-clock"></i><span class="nd-pp-lb">حالتِ مهمان</span><span class="nd-pp-vl">' + fa(Auth.guestDaysLeft()) + ' روز</span></div>' : '') +
+            '<button type="button" class="nd-pp-btn" data-a="edit"><i class="fas fa-pen"></i> ویرایش اطلاعات مکتب</button>' +
+            (Auth.isGuest() ? '<div class="nd-pp-x"><button data-a="reg"><i class="fas fa-user-plus"></i> ساختِ حساب</button></div>' : '');
+        document.body.appendChild(pop);
+        pop.addEventListener('click', function (e) {
+            var b = e.target.closest('[data-a]'); if (!b) return; var a = b.getAttribute('data-a');
+            if (a === 'edit') { window.ndCloseProfile(); go('settings', { tab: 'school' }); }
+            else if (a === 'reg') { window.ndCloseProfile(); toRegister(); }
+        });
+        try { var btn = document.getElementById('nd-profile-btn'), r = btn.getBoundingClientRect(); pop.style.top = (r.bottom + 8) + 'px'; pop.style.right = Math.max(8, window.innerWidth - r.right) + 'px'; } catch (e) {}
+        setTimeout(function () { document.addEventListener('click', _ppOut, true); }, 0);
+    };
     function toRegister() {
         Sync.push().catch(function () {}).then(function () {
             if (A.openAuth) A.openAuth({ tab: 'register', module: 'education', guest: Auth.isGuest(), email: (Auth.session() || {}).email || '' });
             else toast('صفحهٔ ساختِ حساب در دسترس نیست.', true);
         });
     }
+    UI.toRegister = toRegister;
     function logout() {
         ask(Auth.signedIn() ? 'از حساب خارج می‌شوید. اطلاعاتِ مکتب روی سرور و همین دستگاه محفوظ می‌ماند.' : 'از حالتِ مهمان خارج می‌شوید. اطلاعاتِ دورهٔ مهمانی روی همین دستگاه می‌ماند.', 'خروج').then(function (ok) {
             if (!ok) return;
@@ -266,17 +372,18 @@
             Sync.push().then(done, done);
         });
     }
+    UI.logout = logout;
     function banner() {
         var b = $('#e-banner'); if (!b) return;
         var h = '';
         if (Auth.isGuest()) {
             var left = Auth.guestDaysLeft();
-            h = left > 0 ? '<div class="e-banner"><i class="fas fa-user-clock"></i><span>حالتِ مهمان: ' + fa(left) + ' روز باقی‌مانده. اطلاعات فقط روی همین دستگاه است.</span><span class="sp"></span><button class="btn sm pri" data-reg>ساختِ حساب با کدِ فعال‌سازی</button></div>'
-                : '<div class="e-banner"><i class="fas fa-lock"></i><span>مهمانی شما تمام شده است. لطف نموده کد فعال‌سازی خریداری کنید.</span><span class="sp"></span><button class="btn sm" data-json>دانلودِ اطلاعات (JSON)</button><button class="btn sm pri" data-reg>ساختِ حساب با کدِ فعال‌سازی</button></div>';
+            h = left > 0 ? '<div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-color:#fed7aa"><i class="fas fa-user-clock" style="color:var(--org)"></i><span>حالتِ مهمان: ' + fa(left) + ' روز باقی‌مانده. اطلاعات فقط روی همین دستگاه است.</span><span style="flex:1"></span><button class="btn sm pri" data-reg>ساختِ حساب با کدِ فعال‌سازی</button></div>'
+                : '<div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-color:#fca5a5"><i class="fas fa-lock" style="color:var(--bad)"></i><span>مهمانی شما تمام شده است. لطف نموده کد فعال‌سازی خریداری کنید.</span><span style="flex:1"></span><button class="btn sm" data-json>دانلودِ اطلاعات (JSON)</button><button class="btn sm pri" data-reg>ساختِ حساب با کدِ فعال‌سازی</button></div>';
         } else {
             var L = (Auth.session() || {}).license;
-            if (L && (L.active === false || L.expired)) h = '<div class="e-banner"><i class="fas fa-lock"></i><span>' + (L.expired ? 'مدتِ کدِ فعال‌سازیِ مکتب تمام شده است' : 'کدِ فعال‌سازیِ مکتب فعال نیست') + '. اطلاعات دیده می‌شود ولی تغییر ممکن نیست.</span><span class="sp"></span><button class="btn sm pri" data-renew>واردکردنِ کدِ تازه</button></div>';
-            else if (L && L.expires_at) { var dl = E.daysBetween(E.today(), L.expires_at); if (dl >= 0 && dl <= 10) h = '<div class="e-banner"><i class="fas fa-hourglass-half"></i><span>' + fa(dl) + ' روز تا ختمِ کدِ فعال‌سازی مانده است.</span><span class="sp"></span><button class="btn sm" data-renew>تمدید با کدِ تازه</button></div>'; }
+            if (L && (L.active === false || L.expired)) h = '<div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-color:#fca5a5"><i class="fas fa-lock" style="color:var(--bad)"></i><span>' + (L.expired ? 'مدتِ کدِ فعال‌سازیِ مکتب تمام شده است' : 'کدِ فعال‌سازیِ مکتب فعال نیست') + '. اطلاعات دیده می‌شود ولی تغییر ممکن نیست.</span><span style="flex:1"></span><button class="btn sm pri" data-renew>واردکردنِ کدِ تازه</button></div>';
+            else if (L && L.expires_at) { var dl = E.daysBetween(E.today(), L.expires_at); if (dl >= 0 && dl <= 10) h = '<div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-color:#fed7aa"><i class="fas fa-hourglass-half" style="color:var(--org)"></i><span>' + fa(dl) + ' روز تا ختمِ کدِ فعال‌سازی مانده است.</span><span style="flex:1"></span><button class="btn sm" data-renew>تمدید با کدِ تازه</button></div>'; }
         }
         b.innerHTML = h;
         var r = $('[data-reg]', b); if (r) r.onclick = toRegister;
@@ -293,14 +400,18 @@
                 E.rpc('claim_license', { p_code: c.toUpperCase(), p_workspace: Auth.session().workspaceId }).then(function (j) {
                     if (!j || !j.ok) throw new Error(E.LIC_ERR[j && j.error] || 'فعال‌سازی ممکن نشد.');
                     return Auth.license();
-                }).then(function () { d.close(); banner(); toast('کدِ تازه فعال شد.'); refresh(); }, function (e) { d.$('#re').textContent = e.message; });
+                }).then(function () { d.close(); toast('کدِ تازه فعال شد.'); refresh(); }, function (e) { d.$('#re').textContent = e.message; });
                 return false;
             } }, { label: 'انصراف' }] });
     }
-
     // ═════════════ صفحه‌های ورود (وقتی کارِ ورود از صفحهٔ آغاز نیامده) ═════════════
-    function authBox(inner) { ROOT.innerHTML = '<div class="auth"><div class="box"><div class="lg"><i class="fas fa-graduation-cap"></i></div>' + inner + '</div></div>'; }
-    function busy(text) { authBox('<h2>اپیکس ایجوکیشن</h2><p>' + esc(text) + '</p><div class="prog" style="margin-top:10px"><i style="width:60%;background:var(--pri)"></i></div>'); }
+    function authBox(inner) { hideLoader(); ROOT.innerHTML = '<div class="auth"><div class="box"><div class="lgo edu-logo"></div>' + inner + '</div></div>'; }
+    // هنگامِ کار، همان صفحهٔ بازشدن (لوگو + «در حال پردازش اطلاعات…») دیده می‌شود
+    function busy(text) {
+        var l = document.getElementById('jouya-boot-loader');
+        if (l && !l.classList.contains('out')) { var t = l.querySelector('.jbl-text'); if (t) t.textContent = text; return; }
+        ROOT.innerHTML = '<div class="auth"><div class="box"><div class="lgo edu-logo"></div><h2>APEX Education</h2><p>' + esc(text) + '</p><div class="prog"><i style="width:60%;background:var(--navy)"></i></div></div></div>';
+    }
     function failBox(title, text, back) {
         authBox('<h2>' + esc(title) + '</h2><p>' + text + '</p><button class="btn pri" id="fb-back">بازگشت به صفحهٔ حسابِ APEX</button>');
         $('#fb-back').onclick = function () { if (A.openAuth) A.openAuth(back || { tab: 'login', module: 'education' }); else location.reload(); };
@@ -340,6 +451,11 @@
                 var m = /invalid|credentials/i.test(e.message) ? 'ایمیل (یا نام کاربری) یا رمز نادرست است.' : /confirm/i.test(e.message) ? 'ایمیلِ حساب هنوز تأیید نشده است؛ پیامِ تأیید را در ایمیلِ خود باز کنید.' : esc(e.message);
                 failBox('ورود ممکن نشد', m);
             });
+            return;
+        }
+        if (h.mode === 'session' && h.session) {   // از «برنامه‌های من»ِ برنامهٔ دیگرِ همین حساب (بی‌پرسیدنِ دوبارهٔ رمز)
+            busy('در حالِ ورود…');
+            Auth.adopt(h.session).then(function (r) { if (r && r.none) noEduBox(r.others); else enter(true); }, function () { failBox('ورود ممکن نشد', 'لطفاً یک بار با ایمیل و رمزِ حساب وارد شوید.', { tab: 'login', module: 'education', email: h.email || '' }); });
             return;
         }
         if (h.mode === 'register') {
@@ -385,10 +501,10 @@
                 pendingName = ''; pendingInfo = null;
             }
             shell();
-            var first = E.lget('sec');
-            go(UI.sections[first] ? first : 'dash');
+            go('dash');
+            hideLoader();
             if (Auth.signedIn()) {
-                Sync.run().then(function () { if (!settings().name && S.wsName) saveSettings({ name: S.wsName }); var n = $('#e-sname'); if (n) n.textContent = settings().name || S.wsName || 'اپیکس ایجوکیشن'; });
+                Sync.run().then(function () { if (!settings().name && S.wsName) saveSettings({ name: S.wsName }); if (CUR === 'dash') refresh(); });
                 Auth.license().then(banner).catch(function () {});
                 Auth.device().then(function (j) {
                     if (j && j.ok && j.allowed === false) failBox('تعدادِ دستگاه‌ها تکمیل است', 'این کدِ فعال‌سازی برای ' + fa(j.max || '') + ' دستگاه است و همه استفاده شده‌اند. برای افزودنِ دستگاه با تیمِ APEX تماس بگیرید یا دستگاهِ دیگری را آزاد کنید.');

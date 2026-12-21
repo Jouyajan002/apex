@@ -315,10 +315,14 @@
                 });
             });
         },
+        adopt: function (sess) {
+            if (!sess || !sess.access_token || !sess.refresh_token) return Promise.reject(new Error('bad_session'));
+            S = null; setTok(sess); return Auth.pickWorkspace();
+        },
         pickWorkspace: function () {
             return rpc('apex_my_workspaces', {}).then(function (list) {
                 list = Array.isArray(list) ? list : [];
-                try { (A.rawSet || function () {})('__apex:acct_ws', JSON.stringify({ at: Date.now(), list: list })); } catch (e) {}
+                try { (A.rawSet || function () {})('__apex:acct_ws', JSON.stringify({ at: Date.now(), list: list, email: (S && S.email) || '' })); } catch (e) {}
                 var w = list.filter(function (x) { return x.business_type === 'education'; })[0];
                 if (!w) return { none: true, others: list.map(function (x) { return x.business_type; }) };
                 S.workspaceId = w.workspace_id; S.wsName = w.name || ''; S.role = w.is_owner ? 'owner' : (w.role || 'staff');

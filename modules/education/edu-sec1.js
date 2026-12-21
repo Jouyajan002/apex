@@ -20,7 +20,7 @@
     }
 
     // ═════════════ داشبورد ═════════════
-    UI.reg('dash', { title: 'داشبورد', render: function (el) {
+    UI.reg('dash', { title: 'صفحه اصلی', render: function (el) {
         var t = E.today(), st = D.dayStats(t), bal = D.balances(), due = 0, dueN = 0, set = D.settings();
         var act = D.students();
         act.forEach(function (s) { var b = bal[s.id] || 0; if (b > 0.009) { due += b; dueN++; } });
@@ -32,63 +32,68 @@
         var inside = Object.keys(lastBy).filter(function (k) { return lastBy[k].type === 'in' && lastBy[k].kind === 'student'; }).length;
         var marked = st.p + st.l + st.a + st.e, pct = marked ? Math.round((st.p + st.l) * 100 / marked) : 0;
         var pend = DB.all('walog').filter(function (m) { return m.status === 'pending' || m.status === 'failed'; }).length;
-        var kp = function (ic, c, v, l, go) { return '<div class="kpi"' + (go ? ' data-go="' + go + '"' : '') + '><div class="ic ' + c + '"><i class="fas ' + ic + '"></i></div><div><b>' + v + '</b><span>' + l + '</span></div></div>'; };
         var cur = esc(set.currency || '');
-        var h = '';
-        if (!D.classes().length || !act.length) {
-            h += '<div class="card"><h3><i class="fas fa-flag-checkered" style="color:var(--acc)"></i>شروعِ کار</h3><div class="list">' +
-                [['settings', 'fa-school', 'نام، آدرس و نشانِ مکتب را در «تنظیمات» بنویسید', !!set.name], ['classes', 'fa-chalkboard', 'صنف‌ها را بسازید (مثلاً صنفِ اول — الف)', D.classes().length > 0],
-                 ['students', 'fa-user-graduate', 'متعلمین را با شمارهٔ واتساپِ والدین ثبت کنید', act.length > 0], ['settings', 'fa-whatsapp', 'پیامِ واتساپ به والدین را تنظیم کنید', !!(WA.status && WA.status.enabled) || E.lget('wa_mode') === 'manual']]
-                .map(function (x) { return '<div class="li"><i class="fas ' + (x[3] ? 'fa-circle-check' : 'fa-circle') + '" style="color:' + (x[3] ? 'var(--ok)' : 'var(--line)') + '"></i><div class="sp"><b>' + x[2] + '</b></div><button class="btn sm" data-go="' + x[0] + '">رفتن</button></div>'; }).join('') + '</div></div>';
-        }
-        h += '<div class="kpis">' +
-            kp('fa-user-graduate', '', fa(act.length), 'متعلمِ فعال', 'students') +
-            kp('fa-user-check', 'g', fa(st.p + st.l) + ' <small class="muted" style="font-size:12px">(' + fa(pct) + '٪)</small>', 'حاضرِ امروز', 'att') +
-            kp('fa-user-xmark', 'r', fa(st.a), 'غایبِ امروز', 'att') +
-            kp('fa-clock', 'o', fa(st.l), 'تأخیرِ امروز', 'att') +
-            kp('fa-door-open', 'p', fa(inside), 'اکنون داخلِ مکتب', 'gate') +
-            kp('fa-hand-holding-dollar', 'o', money(due) + ' <small class="muted" style="font-size:12px">' + cur + '</small>', 'باقیِ فیس (' + fa(dueN) + ' نفر)', 'fees') +
-            kp('fa-sack-dollar', 'g', money(inc), 'دریافتِ فیسِ ' + E.monthName(mk), 'fees') +
-            kp('fa-receipt', 'r', money(exp), 'مصارفِ ' + E.monthName(mk), 'exp') +
-            '</div>';
-        h += '<div class="bar no-print"><button class="btn pri" data-go="gate"><i class="fas fa-id-card-clip"></i>ثبتِ ورود و خروج</button><button class="btn" data-go="att"><i class="fas fa-clipboard-check"></i>حاضریِ صنف</button>' +
-            '<button class="btn" data-q="stu"><i class="fas fa-user-plus"></i>متعلمِ تازه</button><button class="btn" data-q="pay"><i class="fas fa-money-bill-wave"></i>دریافتِ فیس</button>' +
-            (pend ? '<button class="btn wa" data-go="wa"><i class="fab fa-whatsapp"></i>' + fa(pend) + ' پیامِ ارسال‌نشده</button>' : '') + '</div>';
-        // حاضریِ صنف‌ها
-        var cl = D.classes().map(function (c) {
-            var list = D.inClass(c.id), rec = D.attRec(c.id, t), m = (rec && rec.marks) || {}, pr = 0, ab = 0, mk2 = 0;
-            list.forEach(function (s) { var v = m[s.id]; if (v) { mk2++; if (v === 'p' || v === 'l') pr++; if (v === 'a') ab++; } });
-            var w = list.length ? Math.round(pr * 100 / list.length) : 0;
-            return '<div class="li" style="cursor:pointer" data-att="' + c.id + '"><div class="sp"><b>' + esc(D.clsName(c.id)) + '</b><small>' + (mk2 ? 'حاضر ' + fa(pr) + ' · غایب ' + fa(ab) + ' از ' + fa(list.length) : 'هنوز ثبت نشده — ' + fa(list.length) + ' متعلم') + '</small><div class="prog" style="margin-top:5px"><i style="width:' + w + '%"></i></div></div><span class="pill ' + (mk2 >= list.length && list.length ? 'g' : mk2 ? 'o' : 'm') + '">' + fa(w) + '٪</span></div>';
-        }).join('');
-        var gl = gates.slice(0, 10).map(function (g) {
-            var p = g.kind === 'staff' ? DB.get('staff', g.pid) : DB.get('students', g.pid);
-            return '<div class="li">' + UI.h.avatar(p) + '<div class="sp"><b>' + esc(p ? p.name : '—') + '</b><small>' + (g.kind === 'staff' ? 'کارمند' : esc(p ? D.clsName(p.classId) : '')) + '</small></div><span class="pill ' + (g.type === 'in' ? 'g' : 'b') + '">' + (g.type === 'in' ? 'ورود' : 'خروج') + ' ' + fa(g.time) + '</span></div>';
-        }).join('');
-        // ۱۴ روزِ گذشته
-        var bars = '', days = [];
-        for (var i = 13; i >= 0; i--) days.push(E.addDays(t, -i));
+        var kv = function (l, v, c, sm) { return '<div class="r"><span>' + l + '</span><b class="' + (c || '') + '">' + v + (sm ? '<small>' + sm + '</small>' : '') + '</b></div>'; };
+        var QA = [['gate', 'fa-id-card-clip', 'ورود و خروج', 'c1'], ['att', 'fa-clipboard-check', 'حاضری صنف', 'c2'], ['stu', 'fa-user-plus', 'متعلم جدید', 'c3'], ['pay', 'fa-money-bill-wave', 'دریافت فیس', 'c5'],
+            ['exam', 'fa-file-signature', 'امتحان جدید', 'c6'], ['exp', 'fa-receipt', 'مصرف جدید', 'c4'], ['notice', 'fa-bullhorn', 'اعلان جدید', 'c8'], ['wa', 'fa-whatsapp', 'پیام‌های واتساپ', 'c7']];
+        var qa = QA.map(function (q) { return '<button data-qa="' + q[0] + '"><span class="qi ' + q[3] + '"><i class="' + (q[0] === 'wa' ? 'fab ' : 'fas ') + q[1] + '"></i>' + (q[0] === 'wa' && pend ? '<span class="qd" style="background:#ef4444">' + fa(Math.min(pend, 9)) + '</span>' : '') + '</span>' + q[2] + '</button>'; }).join('');
+        // ۷ روزِ گذشته
+        var days = []; for (var i = 6; i >= 0; i--) days.push(E.addDays(t, -i));
         var byDay = {}; DB.all('att').forEach(function (a) { if (days.indexOf(a.date) !== -1) { var x = byDay[a.date] || (byDay[a.date] = { p: 0, n: 0 }); Object.keys(a.marks || {}).forEach(function (k) { x.n++; if (a.marks[k] === 'p' || a.marks[k] === 'l') x.p++; }); } });
-        bars = '<div style="display:flex;align-items:flex-end;gap:5px;height:150px;padding-top:10px">' + days.map(function (d) {
-            var x = byDay[d], v = x && x.n ? Math.round(x.p * 100 / x.n) : 0, j = E.toJ(d);
-            return '<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end" title="' + E.jdate(d) + ' — ' + (x ? fa(v) + '٪' : 'ثبت نشده') + '"><small class="muted" style="font-size:10px">' + (x ? fa(v) : '') + '</small><div style="width:100%;max-width:26px;border-radius:6px 6px 2px 2px;background:' + (x ? (v >= 85 ? 'var(--ok)' : v >= 65 ? 'var(--warn)' : 'var(--bad)') : 'var(--line)') + ';height:' + (x ? Math.max(4, v) : 4) + '%"></div><small class="muted" style="font-size:10px">' + fa(j.jd) + '</small></div>';
+        var chart = '<div style="display:flex;align-items:flex-end;gap:8px;height:150px;padding:8px 4px 0">' + days.map(function (d) {
+            var x = byDay[d], v = x && x.n ? Math.round(x.p * 100 / x.n) : 0;
+            return '<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end" title="' + E.jdate(d) + '"><small class="muted" style="font-size:10.5px">' + (x ? fa(v) + '٪' : '') + '</small><div style="width:100%;max-width:30px;border-radius:7px 7px 3px 3px;background:' + (x ? (v >= 85 ? 'var(--org)' : v >= 65 ? '#fbbf24' : 'var(--bad)') : 'var(--soft)') + ';height:' + (x ? Math.max(5, v) : 5) + '%"></div><small class="muted" style="font-size:10.5px;white-space:nowrap">' + E.weekday(d) + '</small></div>';
         }).join('') + '</div>';
-        var top = act.map(function (s) { return { s: s, b: bal[s.id] || 0 }; }).filter(function (x) { return x.b > 0.009; }).sort(function (a, b) { return b.b - a.b; }).slice(0, 6);
-        var tl = top.map(function (x) { return '<div class="li">' + UI.h.avatar(x.s) + '<div class="sp"><b>' + esc(x.s.name) + '</b><small>' + esc(D.clsName(x.s.classId)) + '</small></div><b style="color:var(--bad)">' + money(x.b) + '</b></div>'; }).join('');
-        var ex = DB.all('exams').filter(function (x) { return x.date >= t; }).sort(function (a, b) { return a.date < b.date ? -1 : 1; }).slice(0, 5);
-        var exl = ex.map(function (x) { return '<div class="li"><i class="fas fa-file-signature" style="color:var(--pri)"></i><div class="sp"><b>' + esc(x.title) + '</b><small>' + esc(D.clsName(x.classId)) + '</small></div><span class="pill b">' + E.jdate(x.date) + '</span></div>'; }).join('');
-        h += '<div class="grid2"><div class="card"><h3><i class="fas fa-chalkboard"></i>حاضریِ امروزِ صنف‌ها<span class="sp"></span><small class="muted">' + E.weekday(t) + ' ' + E.jlong(t) + '</small></h3><div class="list">' + (cl || H.empty('fa-chalkboard', 'هنوز صنفی ساخته نشده است')) + '</div></div>' +
-            '<div class="card"><h3><i class="fas fa-door-open"></i>آخرین ورود و خروج<span class="sp"></span><button class="btn sm" data-go="gate">همه</button></h3><div class="list">' + (gl || H.empty('fa-id-card-clip', 'امروز هنوز ورود یا خروجی ثبت نشده')) + '</div></div></div>' +
-            '<div class="grid3"><div class="card"><h3><i class="fas fa-chart-column"></i>حاضریِ ۱۴ روزِ گذشته</h3>' + bars + '</div>' +
-            '<div class="card"><h3><i class="fas fa-hand-holding-dollar"></i>بیشترین باقیِ فیس<span class="sp"></span><button class="btn sm" data-go="fees">فیس</button></h3><div class="list">' + (tl || H.empty('fa-circle-check', 'هیچ باقی‌ای نیست')) + '</div></div>' +
-            '<div class="card"><h3><i class="fas fa-file-signature"></i>امتحاناتِ پیشِ رو</h3><div class="list">' + (exl || H.empty('fa-calendar', 'امتحانی برنامه‌ریزی نشده')) + '</div></div></div>';
+        var feed = gates.slice(0, 6).map(function (g) {
+            var p = g.kind === 'staff' ? DB.get('staff', g.pid) : DB.get('students', g.pid); if (!p) return '';
+            return '<div class="it"><span class="bar4" style="background:' + (g.type === 'in' ? 'var(--ok)' : 'var(--blue)') + '"></span><span class="ic qi ' + (g.type === 'in' ? 'c5' : 'c3') + '" style="width:30px;height:30px"><i class="fas ' + (g.type === 'in' ? 'fa-right-to-bracket' : 'fa-right-from-bracket') + '"></i></span>' +
+                '<div class="tx"><b>' + esc(p.name) + '</b><small>' + (g.kind === 'staff' ? esc(p.role || 'کارمند') : esc(D.clsName(p.classId))) + '</small></div><div class="vl">' + fa(g.time) + '<small>' + (g.type === 'in' ? 'ورود' : 'خروج') + '</small></div></div>';
+        }).join('');
+        var LISTS = [['students', 'fa-user-graduate', 'لیست متعلمین', '#2563eb'], ['classes', 'fa-chalkboard', 'لیست صنف‌ها', '#c2410c'], ['att', 'fa-clipboard-check', 'لیست حاضری', '#16a34a'], ['gate', 'fa-door-open', 'لیست ورود و خروج', '#7c3aed'],
+            ['fees', 'fa-file-invoice-dollar', 'لیست فیس‌ها', '#0369a1'], ['exams', 'fa-file-signature', 'لیست امتحانات', '#be185d'], ['staff', 'fa-chalkboard-user', 'لیست استادان', '#a16207'], ['exp', 'fa-receipt', 'لیست مصارف', '#dc2626'],
+            ['tt', 'fa-table-cells', 'تقسیمِ اوقات', '#0f766e'], ['notices', 'fa-bullhorn', 'لیست اعلانات', '#ea580c']];
+        var lists = LISTS.map(function (l) { return '<button data-go="' + l[0] + '"><i class="fas ' + l[1] + '" style="color:' + l[3] + '"></i>' + l[2] + '</button>'; }).join('');
+        var h = UI.topbar() + '<div class="e-body"><div id="e-banner"></div>' +
+            '<div class="dash-grid"><div class="dash-col">' +
+            '<div class="biz-row">' + (set.logo ? '<span class="bi lg" style="background-image:url(' + esc(set.logo) + ')"></span>' : '<span class="bi"><i class="fas fa-school"></i></span>') + '<b>' + esc(set.name || (Auth.session() && Auth.session().wsName) || 'مکتبِ من') + '</b></div>' +
+            '<div class="card"><h3>وضعیتِ امروز<span class="sp"></span><small class="muted" style="font-weight:600">' + E.weekday(t) + ' ' + E.jlong(t) + '</small></h3><div class="kv">' +
+            kv('متعلمینِ فعال', fa(act.length)) + kv('حاضر', fa(st.p + st.l), 'g', '(' + fa(pct) + '٪)') + kv('غایب', fa(st.a), 'rd') + kv('تأخیر', fa(st.l), 'o') + kv('ثبت‌نشده', fa(st.un)) + kv('اکنون داخلِ مکتب', fa(inside)) + '</div></div>' +
+            '<div class="card"><h3>وضعیتِ مالی<span class="sp"></span><small class="muted" style="font-weight:600">' + E.monthName(mk) + '</small></h3><div class="kv">' +
+            kv('دریافتِ فیس', money(inc), 'g', cur) + kv('باقیِ فیس (' + fa(dueN) + ' نفر)', money(due), 'rd', cur) + kv('مصارف', money(exp), '', cur) + kv('خالص', money(inc - exp), inc - exp >= 0 ? 'g' : 'rd', cur) + '</div></div></div>' +
+            '<div class="dash-col"><div style="position:relative"><div class="gsearch" style="margin:0"><i class="fas fa-magnifying-glass"></i><input id="d-q" placeholder="جستجو روی تمام بخش ها" autocomplete="off"></div><div id="d-res" class="gres-pop" hidden style="top:50px"></div></div>' +
+            '<div class="card"><h3>دسترسی سریع/روزنامچه</h3><div class="qa">' + qa + '</div></div>' +
+            '<div class="card"><h3>نمودارِ حاضریِ هفتگی</h3>' + chart + '</div></div>' +
+            '<div class="dash-col"><div class="card"><h3>آخرین ورود و خروج<span class="sp"></span><button class="lnk" data-go="gate">مشاهده همه</button></h3><div class="feed">' + (feed || H.empty('fa-door-closed', 'امروز هنوز ورود یا خروجی ثبت نشده')) + '</div></div>' +
+            '<div class="card"><h3>لیست ها</h3><div class="lists">' + lists + '</div></div></div></div></div>';
         el.innerHTML = h;
+        UI.bindTop(el);
         $$('[data-go]', el).forEach(function (b) { b.onclick = function () { UI.go(b.getAttribute('data-go')); }; });
-        $$('[data-att]', el).forEach(function (b) { b.onclick = function () { UI.go('att', { classId: b.getAttribute('data-att') }); }; });
-        var q = $('[data-q=stu]', el); if (q) q.onclick = function () { studentForm(); };
-        q = $('[data-q=pay]', el); if (q) q.onclick = function () { if (UI.payForm) UI.payForm(); };
+        $$('[data-qa]', el).forEach(function (b) { b.onclick = function () {
+            var q = b.getAttribute('data-qa');
+            if (q === 'stu') { if (!D.classes().length) { toast('اول صنف بسازید.', true); UI.go('classes'); return; } studentForm(); }
+            else if (q === 'pay') { if (UI.payForm) UI.payForm(); }
+            else if (q === 'exam') { if (UI.examForm) UI.examForm(); }
+            else if (q === 'exp') { if (UI.expForm) UI.expForm(); }
+            else if (q === 'notice') { if (UI.noticeForm) UI.noticeForm(); }
+            else UI.go(q);
+        }; });
+        // جستجو روی تمام بخش‌ها: متعلمین، استادان، صنف‌ها
+        var q = $('#d-q', el), res = $('#d-res', el);
+        q.oninput = function () {
+            var v = E.en(q.value.trim()).toUpperCase(); if (!v) { res.hidden = true; return; }
+            var m = function (x) { return x && String(x).toUpperCase().indexOf(v) !== -1; };
+            var out = [];
+            D.students(true).forEach(function (s) { if (m(s.name) || m(s.code) || m(s.phone) || m(s.father)) out.push(['s', s.id, s.name, 'متعلم · ' + D.clsName(s.classId) + ' · ' + (s.code || ''), 'fa-user-graduate']); });
+            D.staff(true).forEach(function (s) { if (m(s.name) || m(s.code) || m(s.phone)) out.push(['t', s.id, s.name, (s.role || 'کارمند') + ' · ' + (s.code || ''), 'fa-chalkboard-user']); });
+            D.classes().forEach(function (c) { if (m(D.clsName(c.id))) out.push(['c', c.id, D.clsName(c.id), 'صنف · ' + fa(D.inClass(c.id).length) + ' متعلم', 'fa-chalkboard']); });
+            res.hidden = false;
+            res.innerHTML = out.slice(0, 12).map(function (o, i) { return '<div class="li" style="cursor:pointer;padding:8px" data-i="' + i + '"><i class="fas ' + o[4] + '" style="color:var(--org);width:20px"></i><div class="sp"><b>' + esc(o[2]) + '</b><small>' + esc(o[3]) + '</small></div></div>'; }).join('') || '<div class="muted" style="padding:10px">چیزی پیدا نشد</div>';
+            $$('[data-i]', res).forEach(function (d) { d.onclick = function () { var o = out[+d.getAttribute('data-i')]; res.hidden = true; q.value = ''; if (o[0] === 's') studentView(o[1]); else if (o[0] === 't') UI.go('staff'); else UI.go('students', { classId: o[1] }); }; });
+        };
+        q.onblur = function () { setTimeout(function () { res.hidden = true; }, 200); };
     } });
 
+    function attTiles(cur) { return UI.tiles([['gate', 'fa-id-card-clip', 'ورود و خروج', 'gate'], ['att', 'fa-clipboard-check', 'حاضریِ صنف', 'att'], ['month', 'fa-calendar-days', 'گزارشِ ماهانه', 'reports', { tab: 'att' }]], cur); }
     // ═════════════ ورود و خروج (حاضریِ الکترونیکی) ═════════════
     var GMODE = 'auto', GLAST = null, _stream = null, _camT = null;
     function findPerson(code) {
@@ -139,13 +144,15 @@
     UI.reg('gate', { title: 'ورود و خروج', noAuto: true, onChange: function () { if (UI._gateList && document.getElementById('g-list')) UI._gateList(); }, render: function (el) {
         stopCam();
         var t = E.today(), hasCam = 'BarcodeDetector' in window && navigator.mediaDevices;
-        el.innerHTML = '<div class="gate"><div><div class="card"><h3><i class="fas fa-barcode"></i>اسکنِ کارت یا نوشتنِ کد<span class="sp"></span>' +
+        var body = UI.page(el, { title: 'ورود و خروج' });
+        body.insertAdjacentHTML('beforeend', attTiles('gate') + '<div class="gate"><div><div class="card"><h3><i class="fas fa-barcode"></i>اسکنِ کارت یا نوشتنِ کد<span class="sp"></span>' +
             '<div class="seg" id="g-mode"><button data-m="auto">خودکار</button><button data-m="in">فقط ورود</button><button data-m="out">فقط خروج</button></div></h3>' +
             '<input class="in scan" id="g-scan" placeholder="اسکنِ کارت یا نوشتنِ کد" autocomplete="off">' +
             '<div class="bar" style="margin:10px 0 0"><input class="in grow" id="g-find" placeholder="یا جستجو با نام…">' + (hasCam ? '<button class="btn" id="g-cam"><i class="fas fa-camera"></i>کمره</button>' : '') + '</div>' +
             '<div id="g-sug" class="list"></div><div id="g-camw" hidden style="margin-top:10px"><video class="cam" id="g-video" playsinline muted></video></div></div>' +
             '<div class="gres" id="g-res"><i class="fas fa-id-card-clip" style="font-size:38px;color:var(--line)"></i><div class="muted">کارتِ متعلم یا کارمند را اسکن کنید.<br>ورودِ اول = حاضر (پس از ' + fa(D.settings().lateAfter) + ' = تأخیر) و پیام به والدین.</div></div></div>' +
-            '<div class="card"><h3><i class="fas fa-list"></i>ورود و خروجِ امروز<span class="sp"></span><small class="muted">' + E.jlong(t) + '</small></h3><div class="bar"><input class="in grow" id="g-q" placeholder="جستجو…"><select class="in" id="g-f">' + opt([{ v: '', l: 'همه' }, { v: 'in', l: 'ورود' }, { v: 'out', l: 'خروج' }, { v: 'staff', l: 'کارمندان' }], '') + '</select></div><div class="list" id="g-list"></div></div></div>';
+            '<div class="card"><h3><i class="fas fa-list"></i>ورود و خروجِ امروز<span class="sp"></span><small class="muted">' + E.jlong(t) + '</small></h3><div class="bar"><input class="in grow" id="g-q" placeholder="جستجو…"><select class="in" id="g-f">' + opt([{ v: '', l: 'همه' }, { v: 'in', l: 'ورود' }, { v: 'out', l: 'خروج' }, { v: 'staff', l: 'کارمندان' }], '') + '</select></div><div class="list" id="g-list"></div></div></div>');
+        UI.bindTiles(el);
         $$('#g-mode button', el).forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-m') === GMODE); b.onclick = function () { GMODE = b.getAttribute('data-m'); $$('#g-mode button', el).forEach(function (x) { x.classList.toggle('on', x === b); }); $('#g-scan').focus(); }; });
         var scan = $('#g-scan', el), res = $('#g-res', el);
         var doCode = function (code) {
@@ -184,9 +191,14 @@
             var rows = l.map(function (g) { var p = g.kind === 'staff' ? DB.get('staff', g.pid) : DB.get('students', g.pid); return { g: g, p: p }; })
                 .filter(function (x) { return x.p && (!q || x.p.name.indexOf(q) !== -1 || String(x.p.code || '').toUpperCase().indexOf(q.toUpperCase()) !== -1) && (!f || (f === 'staff' ? x.g.kind === 'staff' : x.g.type === f)); });
             $('#g-list').innerHTML = rows.slice(0, 200).map(function (x) {
-                return '<div class="li">' + UI.h.avatar(x.p) + '<div class="sp"><b>' + esc(x.p.name) + '</b><small>' + (x.g.kind === 'staff' ? 'کارمند' : esc(D.clsName(x.p.classId))) + '</small></div><span class="pill ' + (x.g.type === 'in' ? 'g' : 'b') + '">' + (x.g.type === 'in' ? 'ورود' : 'خروج') + ' ' + fa(x.g.time) + '</span><button class="ibtn" data-del="' + x.g.id + '" title="حذف"><i class="fas fa-trash-can"></i></button></div>';
+                return '<div class="li">' + UI.h.avatar(x.p) + '<div class="sp"><b>' + esc(x.p.name) + '</b><small>' + (x.g.kind === 'staff' ? 'کارمند' : esc(D.clsName(x.p.classId))) + '</small></div><span class="pill ' + (x.g.type === 'in' ? 'g' : 'b') + '">' + (x.g.type === 'in' ? 'ورود' : 'خروج') + ' ' + fa(x.g.time) + '</span>' + UI.kb(x.g.id) + '</div>';
             }).join('') || H.empty('fa-door-closed', 'امروز چیزی ثبت نشده');
-            $$('[data-del]', $('#g-list')).forEach(function (b) { b.onclick = function () { if (H.ro()) return; ask('این ثبتِ ورود/خروج حذف شود؟ (حاضریِ صنف تغییر نمی‌کند)', 'حذف', true).then(function (ok) { if (ok) { DB.del('gate', b.getAttribute('data-del')); list(); } }); }; });
+            $$('[data-kb]', $('#g-list')).forEach(function (b) { b.onclick = function (ev) {
+                ev.stopPropagation(); var g = DB.get('gate', b.getAttribute('data-kb')); if (!g) return;
+                UI.kmenu(b, [g.kind === 'student' ? { icon: 'fa-id-badge', label: 'پروفایلِ متعلم', fn: function () { studentView(g.pid); } } : null,
+                    g.kind === 'student' ? { icon: 'fa-clipboard-check', label: 'حاضریِ صنف', fn: function () { var st = DB.get('students', g.pid); UI.go('att', { classId: st && st.classId }); } } : null,
+                    { icon: 'fa-trash-can', label: 'حذفِ این ثبت', danger: true, fn: function () { if (H.ro()) return; ask('این ثبتِ ورود/خروج حذف شود؟ (حاضریِ صنف تغییر نمی‌کند)', 'حذف', true).then(function (ok) { if (ok) { DB.del('gate', g.id); list(); } }); } }]);
+            }; });
         }
         UI._gateList = list;
         $('#g-q', el).oninput = list; $('#g-f', el).onchange = list;
@@ -201,21 +213,24 @@
     UI.reg('att', { title: 'حاضریِ صنف', render: function (el, arg) {
         if (arg && arg.classId) ATT.classId = arg.classId;
         if (arg && arg.date) ATT.date = arg.date;
-        var cl = D.classes(); if (!cl.length) { el.innerHTML = '<div class="card">' + H.empty('fa-chalkboard', 'اول صنف‌ها را بسازید.') + '<div style="text-align:center"><button class="btn pri" id="a-mk">ساختِ صنف</button></div></div>'; $('#a-mk', el).onclick = function () { UI.go('classes'); }; return; }
+        var cl = D.classes();
+        var body = UI.page(el, { title: 'حاضریِ صنف', tools: [{ icon: 'fas fa-calendar-days', title: 'گزارشِ ماه', fn: function () { UI.go('reports', { tab: 'att', classId: ATT.classId, month: E.monthKey(ATT.date || E.today()) }); } }] });
+        if (!cl.length) { body.insertAdjacentHTML('beforeend', attTiles('att') + '<div class="card">' + H.empty('fa-chalkboard', 'اول صنف‌ها را بسازید.') + '<div style="text-align:center"><button class="btn pri" id="a-mk">ساختِ صنف</button></div></div>'); UI.bindTiles(el); $('#a-mk', el).onclick = function () { UI.go('classes'); }; return; }
         if (!ATT.classId || !D.cls(ATT.classId)) ATT.classId = cl[0].id;
         if (!ATT.date) ATT.date = E.today();
         var cid = ATT.classId, date = ATT.date, list = D.inClass(cid), rec = D.attRec(cid, date) || {}, m = rec.marks || {}, nt = rec.notified || {};
         var c = { p: 0, a: 0, l: 0, e: 0, u: 0 }; list.forEach(function (s) { var v = m[s.id]; if (v) c[v]++; else c.u++; });
         var absToSend = list.filter(function (s) { return m[s.id] === 'a' && !nt[s.id] && s.phone; }).length;
-        el.innerHTML = '<div class="card"><div class="bar"><select class="in" id="a-c">' + classOpts(cid) + '</select>' +
-            '<button class="btn" id="a-prev" title="روزِ قبل"><i class="fas fa-chevron-right"></i></button><input class="in" id="a-d" value="' + E.jdate(date) + '" style="width:130px;text-align:center" dir="ltr"><button class="btn" id="a-next" title="روزِ بعد"><i class="fas fa-chevron-left"></i></button>' +
-            '<button class="btn" id="a-today">امروز</button><span class="muted">' + E.weekday(date) + '</span><span class="sp"></span>' +
-            '<button class="btn ok" id="a-all"><i class="fas fa-check-double"></i>همه حاضر</button><button class="btn" id="a-rest"><i class="fas fa-user-xmark"></i>باقی غایب</button>' +
-            '<button class="btn wa" id="a-wa"' + (absToSend ? '' : ' disabled') + '><i class="fab fa-whatsapp"></i>پیام به والدینِ غایبین (' + fa(absToSend) + ')</button></div>' +
-            '<div class="bar"><span class="pill g">حاضر ' + fa(c.p) + '</span><span class="pill r">غایب ' + fa(c.a) + '</span><span class="pill o">تأخیر ' + fa(c.l) + '</span><span class="pill b">رخصت ' + fa(c.e) + '</span><span class="pill m">ثبت‌نشده ' + fa(c.u) + '</span><span class="sp"></span><button class="btn sm" id="a-month"><i class="fas fa-calendar-days"></i>گزارشِ ماه</button></div>' +
-            (list.length ? '<div class="tw"><table class="t"><thead><tr><th class="num">#</th><th>نام</th><th class="hm">ورود / خروج</th><th>حاضری</th></tr></thead><tbody>' +
-                list.map(function (s, i) { var g = gateTimes(s.id, date); return '<tr><td class="num">' + fa(s.roll || i + 1) + '</td><td><div class="who">' + UI.h.avatar(s) + '<div>' + esc(s.name) + '<small>' + esc(s.father ? 'فرزندِ ' + s.father : s.code || '') + '</small></div></div></td><td class="hm muted">' + (g.in ? fa(g.in) : '—') + ' / ' + (g.out ? fa(g.out) : '—') + '</td><td><div class="att" data-s="' + s.id + '">' + ['p', 'a', 'l', 'e'].map(function (k) { return '<button data-v="' + k + '" class="' + (m[s.id] === k ? 'on' : '') + '" title="' + MK[k] + '">' + MK[k].charAt(0) + '</button>'; }).join('') + '</div>' + (nt[s.id] ? ' <i class="fab fa-whatsapp" style="color:var(--ok)" title="به والدین خبر داده شد"></i>' : '') + '</td></tr>'; }).join('') +
-                '</tbody></table></div>' : H.empty('fa-user-graduate', 'در این صنف متعلمی ثبت نشده است.')) + '</div>';
+        body.insertAdjacentHTML('beforeend', attTiles('att') + '<div class="pills"><select class="pb" id="a-c">' + classOpts(cid) + '</select>' +
+            '<button class="pb" id="a-prev" title="روزِ قبل"><i class="fas fa-chevron-right"></i></button><input class="pb dt" id="a-d" value="' + E.jdate(date) + '"><button class="pb" id="a-next" title="روزِ بعد"><i class="fas fa-chevron-left"></i></button>' +
+            '<button class="pb' + (date === E.today() ? ' on' : '') + '" id="a-today">امروز</button><span class="muted" style="font-size:12.5px">' + E.weekday(date) + '</span></div>' +
+            '<div class="pills"><span class="chip g">حاضر ' + fa(c.p) + '</span><span class="chip r">غایب ' + fa(c.a) + '</span><span class="chip o">تأخیر ' + fa(c.l) + '</span><span class="chip b">رخصت ' + fa(c.e) + '</span><span class="chip">ثبت‌نشده ' + fa(c.u) + '</span></div>' +
+            '<div class="bar" style="justify-content:center"><button class="btn ok" id="a-all"><i class="fas fa-check-double"></i>همه حاضر</button><button class="btn" id="a-rest"><i class="fas fa-user-xmark"></i>باقی غایب</button>' +
+            '<button class="btn wa" id="a-wa"' + (absToSend ? '' : ' disabled') + '><i class="fab fa-whatsapp"></i>پیام به والدینِ غایبین (' + fa(absToSend) + ')</button><button class="btn" id="a-month"><i class="fas fa-calendar-days"></i>گزارشِ ماه</button></div>' +
+            (list.length ? '<div class="lst"><table><thead><tr><th class="c">#</th><th>نام</th><th class="hm c">ورود / خروج</th><th class="c">حاضری</th></tr></thead><tbody>' +
+                list.map(function (s, i) { var g = gateTimes(s.id, date), mv = m[s.id]; return '<tr><td class="c st" style="--sc:' + ({ p: '#16a34a', a: '#dc2626', l: '#d97706', e: '#6366f1' }[mv] || '#cbd5e1') + '">' + fa(s.roll || i + 1) + '</td><td><div class="who">' + UI.h.avatar(s) + '<div><b>' + esc(s.name) + '</b><small>' + esc(s.father ? 'فرزندِ ' + s.father : s.code || '') + '</small></div></div></td><td class="hm muted c">' + (g.in ? fa(g.in) : '—') + ' / ' + (g.out ? fa(g.out) : '—') + '</td><td class="c"><div class="att" data-s="' + s.id + '">' + ['p', 'a', 'l', 'e'].map(function (k) { return '<button data-v="' + k + '" class="' + (m[s.id] === k ? 'on' : '') + '" title="' + MK[k] + '">' + MK[k].charAt(0) + '</button>'; }).join('') + '</div>' + (nt[s.id] ? ' <i class="fab fa-whatsapp" style="color:var(--ok)" title="به والدین خبر داده شد"></i>' : '') + '</td></tr>'; }).join('') +
+                '</tbody></table></div>' : '<div class="card">' + H.empty('fa-user-graduate', 'در این صنف متعلمی ثبت نشده است.') + '</div>'));
+        UI.bindTiles(el);
         var setD = function (d) { ATT.date = d; UI.refresh(); };
         $('#a-c', el).onchange = function () { ATT.classId = this.value; UI.refresh(); };
         $('#a-prev', el).onclick = function () { setD(E.addDays(date, -1)); };
@@ -401,46 +416,57 @@
                 };
             } });
     }
-    UI.reg('students', { title: 'متعلمین', render: function (el, arg) {
+    function stuMenu(id) {
+        var s = DB.get('students', id); if (!s) return [];
+        return [{ icon: 'fa-id-badge', label: 'پروفایل و حساب', fn: function () { studentView(id); } },
+            { icon: 'fa-pen', label: 'ویرایش', fn: function () { studentForm(DB.get('students', id)); } },
+            { icon: 'fa-money-bill-wave', label: 'دریافتِ فیس', fn: function () { if (UI.payForm) UI.payForm(id); } },
+            { icon: 'fa-clipboard-check', label: 'حاضریِ صنف', fn: function () { UI.go('att', { classId: s.classId }); } },
+            { icon: 'fa-whatsapp', fab: true, label: 'پیام به والدین', fn: function () { if (!s.phone) { toast('شمارهٔ واتساپِ والدین ثبت نشده است.', true); return; } msgDlg([s]); } },
+            { icon: 'fa-id-card', label: 'چاپِ کارت', fn: function () { printCards([s]); } },
+            '-',
+            { icon: s.status === 'left' ? 'fa-user-check' : 'fa-user-slash', label: s.status === 'left' ? 'فعال کردن' : 'منفک کردن', fn: function () { if (H.ro()) return; s.status = s.status === 'left' ? 'active' : 'left'; DB.put('students', s); } },
+            { icon: 'fa-trash-can', label: 'حذف', danger: true, fn: function () {
+                if (H.ro()) return;
+                var has = DB.all('inv').some(function (x) { return x.sid === id; }) || DB.all('pay').some(function (x) { return x.sid === id; });
+                ask(has ? 'این متعلم حسابِ فیس دارد. بهتر است «منفک» شود تا سابقه بماند. باز هم حذف شود؟' : 'متعلم «' + esc(s.name) + '» حذف شود؟', 'حذف', true).then(function (ok) { if (ok) DB.del('students', id); });
+            } }];
+    }
+    UI.stuMenu = stuMenu;
+    UI.reg('students', { title: 'لیست متعلمین', render: function (el, arg) {
         if (arg && arg.classId != null) SQ.c = arg.classId;
         var bal = D.balances();
-        el.innerHTML = '<div class="card"><div class="bar"><input class="in grow" id="s-q" placeholder="جستجو: نام، پدر، کد، شماره…" value="' + esc(SQ.q) + '">' +
-            '<select class="in" id="s-c">' + classOpts(SQ.c, 'همهٔ صنف‌ها') + '</select>' +
-            '<select class="in" id="s-st">' + opt([{ v: 'active', l: 'فعال' }, { v: 'left', l: 'منفک' }, { v: 'all', l: 'همه' }], SQ.st) + '</select>' +
-            '<select class="in" id="s-sort">' + opt([{ v: 'name', l: 'ترتیب: نام' }, { v: 'class', l: 'ترتیب: صنف' }, { v: 'code', l: 'ترتیب: کد' }, { v: 'due', l: 'ترتیب: باقیِ فیس' }, { v: 'new', l: 'ترتیب: تازه‌ترین' }], SQ.sort) + '</select>' +
-            '<button class="btn pri" id="s-add"><i class="fas fa-user-plus"></i>متعلمِ تازه</button>' +
-            '<button class="btn" id="s-more"><i class="fas fa-ellipsis"></i></button></div><div id="s-list"></div></div>';
+        var body = UI.page(el, { title: 'لیست متعلمین', search: { ph: 'جستجوی متعلمین (نام، پدر، کد، شماره)', value: SQ.q, on: function (v) { SQ.q = v; draw(); } },
+            tools: [{ icon: 'fas fa-ellipsis-vertical', title: 'گزینه‌ها', menu: function () {
+                var l = UI._stuList || [];
+                return [{ icon: 'fa-id-card', label: 'چاپِ کارت‌های همین فهرست', fn: function () { printCards(l); } },
+                    { icon: 'fa-whatsapp', fab: true, label: 'پیام به والدینِ همین فهرست', fn: function () { msgDlg(l.filter(function (s) { return s.phone; })); } },
+                    { icon: 'fa-file-csv', label: 'خروجیِ اکسل (CSV)', fn: function () { H.saveFile('students-' + E.today() + '.csv', H.csv([['کد', 'نام', 'پدر', 'صنف', 'نمبر', 'سرپرست', 'واتساپ', 'شمارهٔ دوم', 'فیسِ ماهانه', 'باقیِ فیس', 'وضعیت']].concat(l.map(function (s) { return [s.code, s.name, s.father, D.clsName(s.classId), s.roll, s.guardian, s.phone, s.phone2, D.stuFee(s), bal[s.id] || 0, s.status === 'left' ? 'منفک' : 'فعال']; }))), 'text/csv'); } },
+                    { icon: 'fa-file-import', label: 'واردکردن از اکسل (CSV)', fn: importCsv },
+                    { icon: 'fa-print', label: 'چاپِ فهرست', fn: function () { H.printHTML('فهرستِ متعلمین' + (SQ.c ? ' — ' + D.clsName(SQ.c) : ''), '<table><tr><th>#</th><th>کد</th><th>نام</th><th>پدر</th><th>صنف</th><th>واتساپ</th></tr>' + l.map(function (s, i) { return '<tr><td class="c">' + fa(i + 1) + '</td><td>' + esc(s.code || '') + '</td><td>' + esc(s.name) + '</td><td>' + esc(s.father || '') + '</td><td>' + esc(D.clsName(s.classId)) + '</td><td dir="ltr">' + esc(s.phone || '') + '</td></tr>'; }).join('') + '</table>'); } },
+                    '-', { icon: 'fa-chalkboard', label: 'صنف‌ها', fn: function () { UI.go('classes'); } }];
+            } }],
+            fab: { label: 'اضافه کردن', icon: 'fa-user-plus', fn: function () { if (!D.classes().length) { toast('اول صنف بسازید.', true); UI.go('classes'); return; } studentForm(); } } });
+        body.insertAdjacentHTML('beforeend', '<div class="pills">' + UI.pills([['active', 'فعال'], ['left', 'منفک'], ['all', 'همه']], SQ.st, 'st') +
+            '<select class="pb" id="s-c">' + classOpts(SQ.c, 'همهٔ صنف‌ها') + '</select>' +
+            '<select class="pb" id="s-sort">' + opt([{ v: 'name', l: 'ترتیبِ نام' }, { v: 'class', l: 'ترتیبِ صنف' }, { v: 'code', l: 'ترتیبِ کد' }, { v: 'due', l: 'بیشترین باقیِ فیس' }, { v: 'new', l: 'تازه‌ترین' }], SQ.sort) + '</select></div>' +
+            '<div class="pills" id="s-chips"></div><div class="cnt" id="s-cnt"></div><div id="s-list"></div>');
         var draw = function () {
-            var q = SQ.q.trim(), all = D.students(true).filter(function (s) { return (SQ.st === 'all' || (SQ.st === 'left' ? s.status === 'left' : s.status !== 'left')) && (!SQ.c || s.classId === SQ.c) && (!q || [s.name, s.father, s.code, s.phone, s.guardian].join(' ').toUpperCase().indexOf(E.en(q).toUpperCase()) !== -1); });
+            var q = E.en(SQ.q.trim()).toUpperCase(), all = D.students(true).filter(function (s) { return (SQ.st === 'all' || (SQ.st === 'left' ? s.status === 'left' : s.status !== 'left')) && (!SQ.c || s.classId === SQ.c) && (!q || [s.name, s.father, s.code, s.phone, s.guardian].join(' ').toUpperCase().indexOf(q) !== -1); });
             var srt = { name: function (a, b) { return String(a.name).localeCompare(String(b.name), 'fa'); }, class: function (a, b) { return D.clsName(a.classId).localeCompare(D.clsName(b.classId), 'fa') || (+a.roll || 0) - (+b.roll || 0); }, code: function (a, b) { return String(a.code).localeCompare(String(b.code), 'en', { numeric: true }); }, due: function (a, b) { return (bal[b.id] || 0) - (bal[a.id] || 0); }, new: function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); } };
             all.sort(srt[SQ.sort] || srt.name);
             UI._stuList = all;
-            $('#s-list').innerHTML = all.length ? '<div class="muted" style="margin-bottom:6px">' + fa(all.length) + ' متعلم</div><div class="tw"><table class="t"><thead><tr><th>نام</th><th class="hm">پدر</th><th>صنف</th><th class="hm">واتساپِ والدین</th><th class="num">باقیِ فیس</th><th></th></tr></thead><tbody>' +
-                all.slice(0, 500).map(function (s) { var b = bal[s.id] || 0; return '<tr class="click" data-id="' + s.id + '"><td><div class="who">' + UI.h.avatar(s) + '<div>' + esc(s.name) + '<small>' + esc(s.code || '') + (s.status === 'left' ? ' · منفک' : '') + '</small></div></div></td><td class="hm">' + esc(s.father || '') + '</td><td>' + esc(D.clsName(s.classId)) + '</td><td class="hm"><span class="ph">' + esc(s.phone || '—') + '</span></td><td class="num" style="color:' + (b > 0 ? 'var(--bad)' : 'var(--ok)') + '">' + money(b) + '</td><td class="act"><button class="ibtn" data-e="' + s.id + '" title="ویرایش"><i class="fas fa-pen"></i></button></td></tr>'; }).join('') +
-                '</tbody></table></div>' + (all.length > 500 ? '<div class="muted" style="margin-top:6px">۵۰۰ ردیفِ اول نشان داده شد؛ برای دیدنِ بقیه جستجو کنید.</div>' : '') : H.empty('fa-user-graduate', D.students(true).length ? 'با این فیلتر متعلمی پیدا نشد.' : 'هنوز متعلمی ثبت نشده است.');
-            $$('tr[data-id]', $('#s-list')).forEach(function (tr) { tr.onclick = function (e) { var eb = e.target.closest('[data-e]'); if (eb) { studentForm(DB.get('students', eb.getAttribute('data-e'))); return; } studentView(tr.getAttribute('data-id')); }; });
+            var due = 0, dn = 0; all.forEach(function (s) { var b = bal[s.id] || 0; if (b > 0.009) { due += b; dn++; } });
+            $('#s-chips').innerHTML = '<span class="chip r">باقیِ فیس ' + money(due) + ' <small>(' + fa(dn) + ' نفر)</small></span><span class="chip b">' + fa(all.length) + ' متعلم</span>';
+            $('#s-cnt').textContent = fa(all.length) + ' از ' + fa(D.students(true).length) + ' متعلم';
+            $('#s-list').innerHTML = all.length ? '<div class="lst"><table><thead><tr><th>نامِ متعلم</th><th class="hm">پدر</th><th>صنف</th><th class="hm">واتساپِ والدین</th><th class="c">باقیِ فیس</th><th></th></tr></thead><tbody>' +
+                all.slice(0, 500).map(function (s) { var b = bal[s.id] || 0; return '<tr class="rw" data-id="' + s.id + '"><td class="st" style="--sc:' + (s.status === 'left' ? '#94a3b8' : b > 0.009 ? '#dc2626' : '#2563eb') + '"><div class="who">' + UI.h.avatar(s) + '<div><b>' + esc(s.name) + '</b><small>' + esc(s.code || '') + (s.status === 'left' ? ' · منفک' : '') + '</small></div></div></td><td class="hm">' + esc(s.father || '') + '</td><td>' + esc(D.clsName(s.classId)) + '</td><td class="hm"><span class="ph">' + esc(s.phone || '—') + '</span></td><td class="c"><span class="v" style="color:' + (b > 0.009 ? 'var(--bad)' : 'var(--blue)') + '">' + money(b) + '<small>' + (b > 0.009 ? 'باقی' : 'تسویه') + '</small></span></td><td class="k">' + UI.kb(s.id) + '</td></tr>'; }).join('') +
+                '</tbody></table></div>' + (all.length > 500 ? '<div class="cnt" style="margin-top:8px">۵۰۰ ردیفِ اول نشان داده شد؛ برای دیدنِ بقیه جستجو کنید.</div>' : '') : '<div class="card">' + H.empty('fa-user-graduate', D.students(true).length ? 'با این فیلتر متعلمی پیدا نشد.' : 'هنوز متعلمی ثبت نشده است.') + '</div>';
+            UI.bindRows($('#s-list'), studentView, stuMenu);
         };
-        $('#s-q', el).oninput = function () { SQ.q = this.value; draw(); };
-        $('#s-c', el).onchange = function () { SQ.c = this.value; draw(); };
-        $('#s-st', el).onchange = function () { SQ.st = this.value; draw(); };
-        $('#s-sort', el).onchange = function () { SQ.sort = this.value; draw(); };
-        $('#s-add', el).onclick = function () { if (!D.classes().length) { toast('اول صنف بسازید.', true); UI.go('classes'); return; } studentForm(); };
-        $('#s-more', el).onclick = function () {
-            var dd = dlg({ title: 'کارهای بیشتر', size: 'sm', body: '<div class="list">' +
-                '<button class="btn" data-a="cards" style="margin-bottom:6px;justify-content:flex-start"><i class="fas fa-id-card"></i>چاپِ کارت‌های همین فهرست</button>' +
-                '<button class="btn" data-a="wa" style="margin-bottom:6px;justify-content:flex-start"><i class="fab fa-whatsapp"></i>پیام به والدینِ همین فهرست</button>' +
-                '<button class="btn" data-a="csv" style="margin-bottom:6px;justify-content:flex-start"><i class="fas fa-file-csv"></i>خروجیِ اکسل (CSV)</button>' +
-                '<button class="btn" data-a="imp" style="margin-bottom:6px;justify-content:flex-start"><i class="fas fa-file-import"></i>واردکردن از اکسل (CSV)</button>' +
-                '<button class="btn" data-a="print" style="justify-content:flex-start"><i class="fas fa-print"></i>چاپِ فهرست</button></div>' });
-            dd.$$('[data-a]').forEach(function (b) { b.onclick = function () {
-                var a = b.getAttribute('data-a'), l = UI._stuList || []; dd.close();
-                if (a === 'cards') printCards(l);
-                else if (a === 'wa') msgDlg(l.filter(function (s) { return s.phone; }));
-                else if (a === 'imp') importCsv();
-                else if (a === 'csv') H.saveFile('students-' + E.today() + '.csv', H.csv([['کد', 'نام', 'پدر', 'صنف', 'نمبر', 'سرپرست', 'واتساپ', 'شمارهٔ دوم', 'فیسِ ماهانه', 'باقیِ فیس', 'وضعیت']].concat(l.map(function (s) { return [s.code, s.name, s.father, D.clsName(s.classId), s.roll, s.guardian, s.phone, s.phone2, D.stuFee(s), bal[s.id] || 0, s.status === 'left' ? 'منفک' : 'فعال']; }))), 'text/csv');
-                else if (a === 'print') H.printHTML('فهرستِ متعلمین' + (SQ.c ? ' — ' + D.clsName(SQ.c) : ''), '<table><tr><th>#</th><th>کد</th><th>نام</th><th>پدر</th><th>صنف</th><th>واتساپ</th></tr>' + l.map(function (s, i) { return '<tr><td class="c">' + fa(i + 1) + '</td><td>' + esc(s.code || '') + '</td><td>' + esc(s.name) + '</td><td>' + esc(s.father || '') + '</td><td>' + esc(D.clsName(s.classId)) + '</td><td dir="ltr">' + esc(s.phone || '') + '</td></tr>'; }).join('') + '</table>');
-            }; });
-        };
+        $$('[data-st]', body).forEach(function (b) { b.onclick = function () { SQ.st = b.getAttribute('data-st'); $$('[data-st]', body).forEach(function (x) { x.classList.toggle('on', x === b); }); draw(); }; });
+        $('#s-c', body).onchange = function () { SQ.c = this.value; draw(); };
+        $('#s-sort', body).onchange = function () { SQ.sort = this.value; draw(); };
         draw();
     } });
 
@@ -461,35 +487,48 @@
             } }, { label: 'انصراف' }] });
     }
     UI.classForm = classForm;
-    UI.reg('classes', { title: 'صنف‌ها', render: function (el) {
-        var t = E.today(), cl = D.classes();
-        el.innerHTML = '<div class="bar"><button class="btn pri" id="c-add"><i class="fas fa-plus"></i>صنفِ تازه</button><button class="btn" id="c-prom"><i class="fas fa-arrow-up-right-dots"></i>ارتقا / انتقالِ متعلمین</button></div>' +
-            (cl.length ? '<div class="grid3">' + cl.map(function (c) {
+    function promote() {
+        if (H.ro()) return;
+        var d = dlg({ title: 'ارتقا / انتقالِ متعلمین', size: 'sm', body: '<label class="fl">از صنف</label><select class="in" id="p-a">' + classOpts('', 'انتخاب') + '</select><label class="fl">به صنف</label><select class="in" id="p-b">' + classOpts('', 'انتخاب') + '</select><p class="muted" style="line-height:1.9">همهٔ متعلمینِ فعالِ صنفِ اول به صنفِ دوم منتقل می‌شوند. سابقهٔ حاضری، فیس و نتایج سرِ جایش می‌ماند.</p>',
+            buttons: [{ label: 'انتقال', cls: 'pri', fn: function () {
+                var a = val(d, 'p-a'), b2 = val(d, 'p-b'); if (!a || !b2 || a === b2) { toast('دو صنفِ مختلف را انتخاب کنید.', true); return false; }
+                var l = D.inClass(a); DB.putMany('students', l.map(function (s) { s.classId = b2; return s; })); d.close(); toast(fa(l.length) + ' متعلم منتقل شد.');
+            } }, { label: 'انصراف' }] });
+    }
+    function classMenu(id) {
+        var c = D.cls(id); if (!c) return [];
+        return [{ icon: 'fa-user-graduate', label: 'متعلمینِ این صنف', fn: function () { UI.go('students', { classId: id }); } },
+            { icon: 'fa-clipboard-check', label: 'حاضریِ امروز', fn: function () { UI.go('att', { classId: id, date: E.today() }); } },
+            { icon: 'fa-table-cells', label: 'تقسیمِ اوقات', fn: function () { UI.go('tt', { classId: id }); } },
+            { icon: 'fa-calendar-days', label: 'گزارشِ حاضریِ ماه', fn: function () { UI.go('reports', { tab: 'att', classId: id }); } },
+            { icon: 'fa-whatsapp', fab: true, label: 'پیام به والدینِ صنف', fn: function () { msgDlg(D.inClass(id).filter(function (s) { return s.phone; })); } },
+            '-', { icon: 'fa-pen', label: 'ویرایش', fn: function () { classForm(D.cls(id)); } },
+            { icon: 'fa-trash-can', label: 'حذف', danger: true, fn: function () {
+                if (H.ro()) return;
+                if (D.students(true).some(function (s) { return s.classId === id; })) { toast('اول متعلمینِ این صنف را به صنفِ دیگر ببرید.', true); return; }
+                ask('صنفِ «' + esc(D.clsName(id)) + '» حذف شود؟', 'حذف', true).then(function (ok) { if (ok) DB.del('classes', id); });
+            } }];
+    }
+    var CQ = { q: '' };
+    UI.reg('classes', { title: 'لیست صنف‌ها', render: function (el) {
+        var t = E.today();
+        var body = UI.page(el, { title: 'لیست صنف‌ها', search: { ph: 'جستجوی صنف‌ها', value: CQ.q, on: function (v) { CQ.q = v; draw(); } },
+            tools: [{ icon: 'fas fa-arrow-up-right-dots', title: 'ارتقا / انتقالِ متعلمین', fn: promote }],
+            fab: { label: 'صنفِ تازه', icon: 'fa-plus', fn: function () { classForm(); } } });
+        body.insertAdjacentHTML('beforeend', '<div class="cnt" id="c-cnt"></div><div id="c-list"></div>');
+        var draw = function () {
+            var cl = D.classes().filter(function (c) { return !CQ.q || D.clsName(c.id).indexOf(CQ.q) !== -1; });
+            $('#c-cnt').textContent = fa(cl.length) + ' صنف';
+            $('#c-list').innerHTML = cl.length ? '<div class="lst"><table><thead><tr><th>صنف</th><th class="c">متعلمین</th><th class="c">حاضرِ امروز</th><th class="hm">استادِ نگران</th><th class="c hm">فیسِ ماهانه</th><th></th></tr></thead><tbody>' + cl.map(function (c) {
                 var list = D.inClass(c.id), rec = D.attRec(c.id, t), m = (rec && rec.marks) || {}, pr = 0; list.forEach(function (s) { if (m[s.id] === 'p' || m[s.id] === 'l') pr++; });
-                var tch = c.teacherId && DB.get('staff', c.teacherId);
-                return '<div class="card" style="margin:0"><h3><i class="fas fa-chalkboard" style="color:var(--pri)"></i>' + esc(D.clsName(c.id)) + '<span class="sp"></span><button class="ibtn" data-e="' + c.id + '"><i class="fas fa-pen"></i></button><button class="ibtn" data-d="' + c.id + '"><i class="fas fa-trash-can"></i></button></h3>' +
-                    '<div class="list"><div class="li"><span class="muted">متعلمین</span><div class="sp"></div><b>' + fa(list.length) + '</b></div><div class="li"><span class="muted">حاضرِ امروز</span><div class="sp"></div><b>' + fa(pr) + '</b></div>' +
-                    '<div class="li"><span class="muted">استادِ نگران</span><div class="sp"></div>' + esc(tch ? tch.name : '—') + '</div><div class="li"><span class="muted">فیسِ ماهانه</span><div class="sp"></div>' + money(c.fee || 0) + '</div></div>' +
-                    '<div class="bar" style="margin:10px 0 0"><button class="btn sm" data-s="' + c.id + '">متعلمین</button><button class="btn sm" data-a="' + c.id + '">حاضری</button><button class="btn sm" data-tt="' + c.id + '">تقسیمِ اوقات</button></div></div>';
-            }).join('') + '</div>' : '<div class="card">' + H.empty('fa-chalkboard', 'هنوز صنفی ساخته نشده است.') + '</div>');
-        $('#c-add', el).onclick = function () { classForm(); };
-        $$('[data-e]', el).forEach(function (b) { b.onclick = function () { classForm(D.cls(b.getAttribute('data-e'))); }; });
-        $$('[data-s]', el).forEach(function (b) { b.onclick = function () { UI.go('students', { classId: b.getAttribute('data-s') }); }; });
-        $$('[data-a]', el).forEach(function (b) { b.onclick = function () { UI.go('att', { classId: b.getAttribute('data-a') }); }; });
-        $$('[data-tt]', el).forEach(function (b) { b.onclick = function () { UI.go('tt', { classId: b.getAttribute('data-tt') }); }; });
-        $$('[data-d]', el).forEach(function (b) { b.onclick = function () {
-            if (H.ro()) return; var id = b.getAttribute('data-d');
-            if (D.students(true).some(function (s) { return s.classId === id; })) { toast('اول متعلمینِ این صنف را به صنفِ دیگر ببرید.', true); return; }
-            ask('صنفِ «' + esc(D.clsName(id)) + '» حذف شود؟', 'حذف', true).then(function (ok) { if (ok) DB.del('classes', id); });
-        }; });
-        $('#c-prom', el).onclick = function () {
-            if (H.ro()) return;
-            var d = dlg({ title: 'ارتقا / انتقالِ متعلمین', size: 'sm', body: '<label class="fl">از صنف</label><select class="in" id="p-a">' + classOpts('', 'انتخاب') + '</select><label class="fl">به صنف</label><select class="in" id="p-b">' + classOpts('', 'انتخاب') + '</select><p class="muted" style="line-height:1.9">همهٔ متعلمینِ فعالِ صنفِ اول به صنفِ دوم منتقل می‌شوند. سابقهٔ حاضری، فیس و نتایج سرِ جایش می‌ماند.</p>',
-                buttons: [{ label: 'انتقال', cls: 'pri', fn: function () {
-                    var a = val(d, 'p-a'), b2 = val(d, 'p-b'); if (!a || !b2 || a === b2) { toast('دو صنفِ مختلف را انتخاب کنید.', true); return false; }
-                    var l = D.inClass(a); DB.putMany('students', l.map(function (s) { s.classId = b2; return s; })); d.close(); toast(fa(l.length) + ' متعلم منتقل شد.');
-                } }, { label: 'انصراف' }] });
+                var tch = c.teacherId && DB.get('staff', c.teacherId), w = list.length ? Math.round(pr * 100 / list.length) : 0;
+                return '<tr class="rw" data-id="' + c.id + '"><td class="st" style="--sc:#c2410c"><div class="who"><span class="av" style="color:#c2410c;background:#ffedd5"><i class="fas fa-chalkboard"></i></span><div><b>' + esc(D.clsName(c.id)) + '</b><small>' + esc(c.room ? 'اتاق ' + c.room : '') + '</small></div></div></td>' +
+                    '<td class="c"><span class="v">' + fa(list.length) + '</span></td><td class="c"><span class="v" style="color:' + (rec ? 'var(--ok)' : 'var(--mut)') + '">' + (rec ? fa(pr) : '—') + '<small>' + (rec ? fa(w) + '٪' : 'ثبت نشده') + '</small></span></td>' +
+                    '<td class="hm">' + esc(tch ? tch.name : '—') + '</td><td class="c hm">' + money(c.fee || 0) + '</td><td class="k">' + UI.kb(c.id) + '</td></tr>';
+            }).join('') + '</tbody></table></div>' : '<div class="card">' + H.empty('fa-chalkboard', D.classes().length ? 'پیدا نشد.' : 'هنوز صنفی ساخته نشده است.') + '</div>';
+            UI.bindRows($('#c-list'), function (id) { UI.go('students', { classId: id }); }, classMenu);
         };
+        draw();
     } });
 
     // ═════════════ استادان و کارمندان ═════════════
@@ -514,6 +553,7 @@
                 DB.put('staff', o); d.close(); toast('ذخیره شد.');
             } }, { label: 'انصراف' }] });
     }
+    UI.staffForm = staffForm;
     function salaryForm(s) {
         if (H.ro()) return;
         var mk = E.monthKey(E.today()), months = []; for (var i = -6; i <= 1; i++) months.push(E.monthShift(mk, i));
@@ -526,27 +566,34 @@
                 d.close(); toast('معاش ثبت شد (در مصارف).');
             } }, { label: 'انصراف' }] });
     }
+    UI.salaryForm = salaryForm;
+    function staffMenu(id) {
+        var s = DB.get('staff', id); if (!s) return [];
+        return [{ icon: 'fa-pen', label: 'ویرایش', fn: function () { staffForm(DB.get('staff', id)); } },
+            { icon: 'fa-money-check-dollar', label: 'پرداختِ معاش', fn: function () { salaryForm(s); } },
+            { icon: 'fa-table-cells', label: 'برنامهٔ درسی', fn: function () { UI.go('tt', { teacher: id }); } },
+            { icon: 'fa-id-card', label: 'چاپِ کارت', fn: function () { printCards([s], 'staff'); } },
+            s.phone ? { icon: 'fa-whatsapp', fab: true, label: 'پیامِ واتساپ', fn: function () { WA.open(s.phone, ''); } } : null,
+            '-', { icon: 'fa-trash-can', label: 'حذف', danger: true, fn: function () { if (H.ro()) return; ask('«' + esc(s.name) + '» حذف شود؟ (بهتر است وضعیت را «منفک» کنید)', 'حذف', true).then(function (ok) { if (ok) DB.del('staff', id); }); } }];
+    }
     var TQ = { q: '', st: 'active' };
-    UI.reg('staff', { title: 'استادان و کارمندان', render: function (el) {
+    UI.reg('staff', { title: 'لیست استادان و کارمندان', render: function (el) {
         var t = E.today();
-        el.innerHTML = '<div class="card"><div class="bar"><input class="in grow" id="t-q" placeholder="جستجو…" value="' + esc(TQ.q) + '"><select class="in" id="t-stf">' + opt([{ v: 'active', l: 'فعال' }, { v: 'left', l: 'منفک' }, { v: 'all', l: 'همه' }], TQ.st) + '</select>' +
-            '<button class="btn pri" id="t-add"><i class="fas fa-plus"></i>افزودن</button><button class="btn" id="t-cards"><i class="fas fa-id-card"></i>کارت‌ها</button></div><div id="t-list"></div></div>';
+        var body = UI.page(el, { title: 'استادان و کارمندان', search: { ph: 'جستجوی استادان و کارمندان', value: TQ.q, on: function (v) { TQ.q = v; draw(); } },
+            tools: [{ icon: 'fas fa-id-card', title: 'چاپِ کارت‌ها', fn: function () { printCards(UI._staffList || [], 'staff'); } }],
+            fab: { label: 'اضافه کردن', icon: 'fa-user-plus', fn: function () { staffForm(); } } });
+        body.insertAdjacentHTML('beforeend', '<div class="pills">' + UI.pills([['active', 'فعال'], ['left', 'منفک'], ['all', 'همه']], TQ.st, 'st') + '</div><div class="cnt" id="t-cnt"></div><div id="t-list"></div>');
         var draw = function () {
             var l = D.staff(true).filter(function (s) { return (TQ.st === 'all' || (TQ.st === 'left' ? s.status === 'left' : s.status !== 'left')) && (!TQ.q || [s.name, s.role, s.subject, s.code, s.phone].join(' ').indexOf(TQ.q) !== -1); });
             UI._staffList = l;
-            $('#t-list').innerHTML = l.length ? '<div class="tw"><table class="t"><thead><tr><th>نام</th><th>وظیفه</th><th class="hm">مضمون</th><th class="hm">تماس</th><th class="num">امروز</th><th class="num hm">معاش</th><th></th></tr></thead><tbody>' + l.map(function (s) {
+            $('#t-cnt').textContent = fa(l.length) + ' نفر';
+            $('#t-list').innerHTML = l.length ? '<div class="lst"><table><thead><tr><th>نام</th><th>وظیفه</th><th class="hm">مضمون</th><th class="hm">تماس</th><th class="c">امروز</th><th class="c hm">معاش</th><th></th></tr></thead><tbody>' + l.map(function (s) {
                 var g = gateTimes(s.id, t);
-                return '<tr><td><div class="who">' + UI.h.avatar(s) + '<div>' + esc(s.name) + '<small>' + esc(s.code || '') + '</small></div></div></td><td>' + esc(s.role || '') + '</td><td class="hm">' + esc(s.subject || '') + '</td><td class="hm"><span class="ph">' + esc(s.phone || '') + '</span></td><td class="num muted">' + (g.in ? fa(g.in) : '—') + ' / ' + (g.out ? fa(g.out) : '—') + '</td><td class="num hm">' + money(s.salary || 0) + '</td>' +
-                    '<td class="act"><button class="btn sm" data-p="' + s.id + '">معاش</button><button class="ibtn" data-e="' + s.id + '"><i class="fas fa-pen"></i></button><button class="ibtn" data-d="' + s.id + '"><i class="fas fa-trash-can"></i></button></td></tr>';
-            }).join('') + '</tbody></table></div>' : H.empty('fa-chalkboard-user', 'هنوز کسی ثبت نشده است.');
-            $$('[data-e]', $('#t-list')).forEach(function (b) { b.onclick = function () { staffForm(DB.get('staff', b.getAttribute('data-e'))); }; });
-            $$('[data-p]', $('#t-list')).forEach(function (b) { b.onclick = function () { salaryForm(DB.get('staff', b.getAttribute('data-p'))); }; });
-            $$('[data-d]', $('#t-list')).forEach(function (b) { b.onclick = function () { if (H.ro()) return; var s = DB.get('staff', b.getAttribute('data-d')); ask('«' + esc(s.name) + '» حذف شود؟ (بهتر است وضعیت را «منفک» کنید)', 'حذف', true).then(function (ok) { if (ok) DB.del('staff', s.id); }); }; });
+                return '<tr class="rw" data-id="' + s.id + '"><td class="st" style="--sc:' + (s.status === 'left' ? '#94a3b8' : '#a16207') + '"><div class="who">' + UI.h.avatar(s) + '<div><b>' + esc(s.name) + '</b><small>' + esc(s.code || '') + '</small></div></div></td><td>' + esc(s.role || '') + '</td><td class="hm">' + esc(s.subject || '') + '</td><td class="hm"><span class="ph">' + esc(s.phone || '') + '</span></td><td class="c muted">' + (g.in ? fa(g.in) : '—') + ' / ' + (g.out ? fa(g.out) : '—') + '</td><td class="c hm">' + money(s.salary || 0) + '</td><td class="k">' + UI.kb(s.id) + '</td></tr>';
+            }).join('') + '</tbody></table></div>' : '<div class="card">' + H.empty('fa-chalkboard-user', 'هنوز کسی ثبت نشده است.') + '</div>';
+            UI.bindRows($('#t-list'), function (id) { staffForm(DB.get('staff', id)); }, staffMenu);
         };
-        $('#t-q', el).oninput = function () { TQ.q = this.value; draw(); };
-        $('#t-stf', el).onchange = function () { TQ.st = this.value; draw(); };
-        $('#t-add', el).onclick = function () { staffForm(); };
-        $('#t-cards', el).onclick = function () { printCards(UI._staffList || [], 'staff'); };
+        $$('[data-st]', body).forEach(function (b) { b.onclick = function () { TQ.st = b.getAttribute('data-st'); $$('[data-st]', body).forEach(function (x) { x.classList.toggle('on', x === b); }); draw(); }; });
         draw();
     } });
 })();
