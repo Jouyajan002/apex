@@ -172,9 +172,12 @@
         if (type === MOD) return;
         var go = function (h) {
             try { if (window.JouyaSync && window.JouyaSync.pushNow) window.JouyaSync.pushNow(); } catch (e) {}
+            B.rset(P + 'want_module', type);
+            var LA = window.APEX_LAUNCH_ANY, known = !!(A.moduleById && A.moduleById(type)), extra = type === 'education';
+            if (LA && (!known || (extra && A.isNative && A.isNative()))) { setTimeout(function () { LA(type, h || null); }, 500); return; }   // (2.1.23) برنامهٔ تازه روی نسخهٔ نصب‌شدهٔ قبلی
             setTimeout(function () { if (h) A.handoffReload(h, type); else { B.rset(P + 'active_module', type); location.reload(); } }, 500);
         };
-        if (A.hasSession && A.hasSession(type)) { go(null); return; }
+        if ((A.hasSession && A.hasSession(type)) || (window.APEX_HAS_SESSION && window.APEX_HAS_SESSION(type))) { go(null); return; }
         var em = email();
         var d = B.dialog('<h3>رفتن به «' + esc(B.modTitle(type)) + '»</h3>' +
             '<p>برای بارِ اول روی این دستگاه، رمزِ حسابِ <b dir="ltr">' + esc(em || '—') + '</b> را وارد کنید.</p>' +
@@ -262,7 +265,7 @@
         return cachedBiz().map(function (x) {
             var m = modById(x.type), cur = x.type === MOD;
             return '<button type="button" class="apx-pp-b' + (cur ? ' cur' : '') + '" data-biz="' + esc(x.type) + '">' +
-                '<i class="fas ' + (m.icon === 'pump' ? 'fa-gas-pump' : 'fa-store') + '"></i><span>' + esc(m.title) +
+                '<i class="fas ' + (m.icon === 'pump' ? 'fa-gas-pump' : m.icon === 'education' ? 'fa-graduation-cap' : 'fa-store') + '"></i><span>' + esc(m.title) +
                 (x.name ? ' <span style="opacity:.7">· ' + esc(x.name) + '</span>' : '') + '</span>' +
                 '<small>' + (cur ? 'فعال' : (x.role ? esc(B.roleFa(x.role)) : '')) + '</small></button>';
         }).join('');
@@ -318,7 +321,7 @@
                 if (left.length) { pend.list = left; B.rset(P + 'pending_mods', JSON.stringify(pend)); } else B.rdel(P + 'pending_mods');
                 if (done.length) {
                     refreshBiz(function () { var w = document.getElementById('apx-pp-bizwrap'); if (w) w.hidden = !(cachedBiz().length > 1); try { if (window.__apxDash) window.__apxDash.modPick(); } catch (e) {} });
-                    B.toast('فعال شد: ' + done.map(function (t) { return esc(B.modTitle(t)); }).join('، ') + ' — از «کسب‌وکارهای من» یا انتخابِ ماژول در داشبورد بروید.');
+                    B.toast('فعال شد: ' + done.map(function (t) { return esc(B.modTitle(t)); }).join('، ') + ' — از «کسب‌وکارهای من» یا انتخابِ برنامه در داشبورد بروید.');
                 }
                 if (failed.length) B.toast('فعال‌سازیِ ' + failed.map(function (f) { return esc(B.modTitle(f.type)) + ' (' + esc(f.why) + ')'; }).join('، ') + ' انجام نشد. با تیم APEX تماس بگیرید.', null, 15000);
                 return;
@@ -339,6 +342,48 @@
     }
     setTimeout(processPending, 4000);
     setInterval(processPending, 60000);
+
+    // (APEX 2.1.23) برنامه‌ای که تیمِ APEX بعداً برای همین حساب فعال کرده (با تأییدِ سرور) → پیشنهادِ افزودن
+    var _avBusy = false;
+    function addAvailable(it, done) {
+        B.rpc('apex_bootstrap_workspace', { p_type: it.business_type, p_name: null }).then(function (j) {
+            if (!j || !j.ok || !j.workspace_id) throw new Error((j && j.error) || 'bootstrap');
+            return B.rpc('claim_license', { p_code: it.code, p_workspace: j.workspace_id });
+        }).then(function (c) {
+            if (!c || !c.ok) throw new Error((c && c.error) || 'claim');
+            refreshBiz(function () { var w = document.getElementById('apx-pp-bizwrap'); if (w) w.hidden = !(cachedBiz().length > 1); try { if (window.__apxDash) window.__apxDash.modPick(); } catch (e) {} });
+            done && done(true);
+        }).catch(function (e) { done && done(false, (e && e.message) || ''); });
+    }
+    function checkAvailable(force) {
+        if (_avBusy || !B.onUnified || !B.session()) return;
+        try { var u = B.user ? B.user() : null; if (u && u.role && u.role !== 'owner') return; } catch (e) {}
+        var key = P + 'avail_later', snooze = +(B.rget(key) || 0);
+        if (!force && snooze && Date.now() < snooze) return;
+        _avBusy = true;
+        B.rpc('apex_available_modules', {}).then(function (list) {
+            _avBusy = false;
+            if (!Array.isArray(list) || !list.length) return;
+            var it = list[0], name = esc(it.name || B.modTitle(it.business_type));
+            var d = B.dialog('<h3>برنامهٔ تازه برای حسابِ شما</h3><p>«<b>' + name + '</b>» برای همین حساب فعال شده است. با افزودن، این برنامه کنارِ برنامه‌های فعلیِ شما قرار می‌گیرد؛ ' +
+                'اطلاعاتِ هر برنامه جدا می‌ماند و در کارِ فعلی‌تان هیچ تغییری نمی‌آید.</p><div class="apx-err" id="apx-av-err"></div>' +
+                '<div class="apx-row"><button class="apx-btn pri" id="apx-av-ok">افزودن</button><button class="apx-btn" id="apx-av-x">بعداً</button></div>');
+            d.$('#apx-av-x').onclick = function () { B.rset(key, String(Date.now() + 12 * 3600000)); d.close(); };
+            d.$('#apx-av-ok').onclick = function () {
+                d.$('#apx-av-ok').disabled = true; d.$('#apx-av-err').textContent = 'در حالِ افزودن…';
+                addAvailable(it, function (ok, why) {
+                    if (!ok) { d.$('#apx-av-ok').disabled = false; d.$('#apx-av-err').textContent = 'افزودن انجام نشد (' + esc(why) + '). دوباره امتحان کنید.'; return; }
+                    d.close();
+                    var d2 = B.dialog('<h3>«' + name + '» افزوده شد</h3><p>از «کسب‌وکارهای من» در پروفایل هر وقت خواستید به آن بروید.</p>' +
+                        '<div class="apx-row"><button class="apx-btn pri" id="apx-av-go">رفتن به ' + name + '</button><button class="apx-btn" id="apx-av-stay">ماندن</button></div>');
+                    d2.$('#apx-av-stay').onclick = d2.close;
+                    d2.$('#apx-av-go').onclick = function () { d2.close(); switchTo(it.business_type); };
+                });
+            };
+        }, function () { _avBusy = false; });
+    }
+    setTimeout(checkAvailable, 6500);
+    setInterval(checkAvailable, 30 * 60000);
 
     // (APEX 2.1.15) برای انتخابِ ماژول در سرِ داشبورد (فقط حساب‌های چندماژوله)
     window.APEX_PROFILE = {
@@ -361,5 +406,5 @@
     var n = 0, t = setInterval(function () { if (hook() || ++n > 80) clearInterval(t); }, 400);
 
     // (APEX 2.1.16) یک شیء: توابعِ داشبورد (businesses/refresh/processPending) هم بمانند
-    window.APEX_PROFILE = Object.assign(window.APEX_PROFILE || {}, { openRoles: openRoles, openMembers: openMembers, switchTo: switchTo, addBusiness: addBusiness, openUserLogin: openUserLogin });
+    window.APEX_PROFILE = Object.assign(window.APEX_PROFILE || {}, { checkAvailable: checkAvailable, addAvailable: addAvailable, openRoles: openRoles, openMembers: openMembers, switchTo: switchTo, addBusiness: addBusiness, openUserLogin: openUserLogin });
 })();

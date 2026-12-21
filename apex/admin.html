@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>APEX — مدیریتِ کدهای فعال‌سازی</title>
+<style>
+:root{--o:#f97316;--bg:#f6f7fb;--c:#fff;--t:#1f2937;--m:#6b7280;--b:#e5e7eb;--ok:#16a34a;--er:#dc2626}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--c:#181b22;--t:#e5e7eb;--m:#9ca3af;--b:#2a2f3a}}
+*{box-sizing:border-box}body{margin:0;font-family:Vazirmatn,Tahoma,system-ui,sans-serif;background:var(--bg);color:var(--t);font-size:14px}
+header{display:flex;align-items:center;gap:10px;padding:14px 18px;background:var(--c);border-bottom:1px solid var(--b)}
+header b{color:var(--o);font-size:20px;letter-spacing:1px}header span{color:var(--m)}header .sp{flex:1}
+main{max-width:1000px;margin:18px auto;padding:0 12px}
+.card{background:var(--c);border:1px solid var(--b);border-radius:14px;padding:16px;margin-bottom:14px}
+h2{font-size:16px;margin:0 0 12px}
+label{display:block;font-size:12px;color:var(--m);margin:8px 0 4px}
+input,select{width:100%;padding:9px 10px;border:1px solid var(--b);border-radius:9px;background:var(--bg);color:var(--t);font:inherit}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 12px}
+.apps{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.apps label{display:flex;align-items:center;gap:6px;margin:0;padding:8px 12px;border:1px solid var(--b);border-radius:20px;cursor:pointer;color:var(--t);font-size:13px}
+.apps input{width:auto}
+.apps label:has(input:checked){border-color:var(--o);background:rgba(249,115,22,.1)}
+button{font:inherit;padding:9px 16px;border-radius:9px;border:1px solid var(--b);background:var(--c);color:var(--t);cursor:pointer}
+button.p{background:var(--o);border-color:var(--o);color:#fff}button:disabled{opacity:.6;cursor:default}
+.tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}.tabs button.on{background:var(--o);color:#fff;border-color:var(--o)}
+.msg{margin-top:10px;font-size:13px;min-height:18px}.msg.ok{color:var(--ok)}.msg.er{color:var(--er)}
+.res{margin-top:10px;padding:12px;border-radius:10px;background:var(--bg);border:1px dashed var(--o);display:none}
+.res code{font-size:18px;font-weight:700;letter-spacing:1px;direction:ltr;display:inline-block}
+table{width:100%;border-collapse:collapse;font-size:12.5px}th,td{padding:7px 6px;border-bottom:1px solid var(--b);text-align:right;vertical-align:top}
+th{color:var(--m);font-weight:600}td code{direction:ltr;display:inline-block}
+.pill{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;background:var(--bg);border:1px solid var(--b)}
+.pill.y{color:var(--ok);border-color:var(--ok)}.pill.n{color:var(--m)}
+.row{display:flex;gap:8px;align-items:end;flex-wrap:wrap}.row>*{flex:1}.row>button{flex:0 0 auto}
+[hidden]{display:none!important}
+.wrap{overflow-x:auto}
+</style>
+</head>
+<body>
+<header><b>APEX</b><span>مدیریتِ کدهای فعال‌سازی و برنامه‌ها</span><div class="sp"></div><button id="out" hidden>خروج</button></header>
+<main>
+  <section class="card" id="login">
+    <h2>ورودِ مدیر</h2>
+    <div class="g">
+      <div><label>ایمیل</label><input id="em" type="email" autocomplete="username"></div>
+      <div><label>رمز</label><input id="pw" type="password" autocomplete="current-password"></div>
+    </div>
+    <div style="margin-top:12px"><button class="p" id="go">ورود</button></div>
+    <div class="msg" id="lm"></div>
+  </section>
+
+  <div id="app" hidden>
+    <div class="tabs">
+      <button data-t="issue" class="on">کدِ تازه</button>
+      <button data-t="add">افزودنِ برنامه به مشتری</button>
+      <button data-t="list">کدهای صادرشده</button>
+    </div>
+
+    <section class="card" data-p="issue">
+      <h2>صدورِ کدِ فعال‌سازی (یک یا چند برنامه در یک کد)</h2>
+      <label>برنامه‌ها</label><div class="apps" id="i-apps"></div>
+      <div class="g">
+        <div><label>نامِ مشتری</label><input id="i-name"></div>
+        <div><label>شمارهٔ تماس</label><input id="i-phone" dir="ltr"></div>
+        <div><label>ایمیلِ مشتری (اختیاری)</label><input id="i-email" type="email" dir="ltr"></div>
+        <div><label>پلان</label><select id="i-plan"></select></div>
+        <div><label>نوع</label><select id="i-mode"><option value="online">آنلاین (با سینک)</option><option value="offline">آفلاین (دائمی)</option></select></div>
+        <div><label>تاریخِ ختم (خالی = یک سال)</label><input id="i-exp" type="date" dir="ltr"></div>
+        <div><label>تعدادِ دستگاه (خالی = طبقِ پلان)</label><input id="i-dev" type="number" min="1" dir="ltr"></div>
+      </div>
+      <div style="margin-top:14px"><button class="p" id="i-go">صدورِ کد</button></div>
+      <div class="msg" id="i-msg"></div>
+      <div class="res" id="i-res"></div>
+    </section>
+
+    <section class="card" data-p="add" hidden>
+      <h2>افزودنِ برنامهٔ دیگر به مشتریِ فعلی</h2>
+      <p style="color:var(--m);margin:0 0 8px;font-size:12.5px">کدِ تازه به همان حساب وصل می‌شود؛ مشتری در برنامهٔ خود پیامِ «برنامهٔ تازه برای حسابِ شما» را می‌بیند و با یک لمس اضافه‌اش می‌کند. اطلاعات و کارِ فعلیِ مشتری دست نمی‌خورد.</p>
+      <div class="g">
+        <div><label>کدِ فعال‌سازیِ فعلیِ مشتری</label><input id="a-code" dir="ltr" placeholder="XXXX-XXXX-…"></div>
+        <div><label>یا ایمیلِ حسابِ مشتری</label><input id="a-email" type="email" dir="ltr"></div>
+        <div><label>تاریخِ ختم (خالی = مثلِ کدِ فعلی)</label><input id="a-exp" type="date" dir="ltr"></div>
+        <div><label>تعدادِ دستگاه (خالی = مثلِ کدِ فعلی)</label><input id="a-dev" type="number" min="1" dir="ltr"></div>
+      </div>
+      <label>برنامه‌هایی که اضافه شوند</label><div class="apps" id="a-apps"></div>
+      <div style="margin-top:14px"><button class="p" id="a-go">افزودن</button></div>
+      <div class="msg" id="a-msg"></div>
+      <div class="res" id="a-res"></div>
+    </section>
+
+    <section class="card" data-p="list" hidden>
+      <h2>کدهای صادرشده</h2>
+      <div class="row"><div><input id="l-q" placeholder="جستجو: کد، نام، شماره یا ایمیل"></div><button id="l-go">جستجو</button></div>
+      <div class="msg" id="l-msg"></div>
+      <div class="wrap"><table><thead><tr><th>کد</th><th>برنامه</th><th>مشتری</th><th>پلان</th><th>ختم</th><th>وضعیت</th></tr></thead><tbody id="l-body"></tbody></table></div>
+    </section>
+  </div>
+</main>
+<script src="config.js"></script>
+<script>
+(function () {
+  'use strict';
+  var C = window.APEX_CONFIG || {}, URL0 = C.supabaseUrl, KEY = C.supabaseAnonKey, S = null, MODS = [];
+  var NAMES = {}; (C.modules || []).forEach(function (m) { NAMES[m.id] = m.title; });
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var ERR = { bad_modules: 'حداقل یک برنامه انتخاب کنید.', bad_plan: 'پلان درست نیست.', customer_not_found: 'مشتری با این کد یا ایمیل پیدا نشد.', not_admin: 'این حساب مدیر نیست.', forbidden: 'این حساب مدیر نیست.' };
+  function msg(id, t, ok) { var e = $(id); e.textContent = t || ''; e.className = 'msg ' + (t ? (ok ? 'ok' : 'er') : ''); }
+  function save() { try { sessionStorage.setItem('apex_admin_s', JSON.stringify(S)); } catch (e) {} }
+  function load() { try { S = JSON.parse(sessionStorage.getItem('apex_admin_s') || 'null'); } catch (e) { S = null; } }
+  function auth(path, body) {
+    return fetch(URL0 + '/auth/v1/' + path, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error_description || j.msg || j.error || ('HTTP ' + r.status)); return j; }); });
+  }
+  function fresh() {
+    if (S && S.expires_at && S.expires_at * 1000 - Date.now() > 60000) return Promise.resolve();
+    if (!S || !S.refresh_token) return Promise.reject(new Error('session'));
+    return auth('token?grant_type=refresh_token', { refresh_token: S.refresh_token }).then(function (j) { S = j; save(); });
+  }
+  function rpc(fn, args) {
+    return fresh().then(function () {
+      return fetch(URL0 + '/rest/v1/rpc/' + fn, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + S.access_token, 'Content-Type': 'application/json' }, body: JSON.stringify(args || {}) });
+    }).then(function (r) { return r.json().then(function (j) { if (!r.ok) { var m = (j && (j.message || j.hint)) || ('HTTP ' + r.status); throw new Error(/admin/i.test(m) ? 'not_admin' : m); } return j; }); });
+  }
+  function nm(id) { for (var i = 0; i < MODS.length; i++) if (MODS[i].id === id) return MODS[i].name; return NAMES[id] || id; }
+  function appBoxes(el, pre) {
+    $(el).innerHTML = MODS.map(function (m) { return '<label><input type="checkbox" value="' + esc(m.id) + '"' + (pre && pre === m.id ? ' checked' : '') + '>' + esc(m.name) + '</label>'; }).join('');
+  }
+  function picked(el) { return [].slice.call($(el).querySelectorAll('input:checked')).map(function (x) { return x.value; }); }
+  function enter() {
+    return rpc('admin_whoami').then(function (w) {
+      if (!w || !w.admin) throw new Error('not_admin');
+      $('login').hidden = true; $('app').hidden = false; $('out').hidden = false;
+      return Promise.all([rpc('apex_modules_list'), fetch(URL0 + '/rest/v1/rpc/shop_public_config', { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: '{}' }).then(function (r) { return r.json(); })]);
+    }).then(function (r) {
+      MODS = Array.isArray(r[0]) ? r[0] : [];
+      appBoxes('i-apps', 'store'); appBoxes('a-apps');
+      var plans = (r[1] && r[1].plans) || [];
+      $('i-plan').innerHTML = plans.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + '</option>'; }).join('');
+      list();
+    });
+  }
+  $('go').onclick = function () {
+    var b = this; b.disabled = true; msg('lm', 'در حالِ ورود…', true);
+    auth('token?grant_type=password', { email: $('em').value.trim(), password: $('pw').value }).then(function (j) { S = j; save(); $('pw').value = ''; return enter(); })
+      .then(function () { msg('lm', ''); }, function (e) { msg('lm', ERR[e.message] || ('ورود ممکن نشد: ' + e.message)); S = null; save(); })
+      .then(function () { b.disabled = false; });
+  };
+  $('pw').onkeydown = function (e) { if (e.key === 'Enter') $('go').click(); };
+  $('out').onclick = function () { S = null; try { sessionStorage.removeItem('apex_admin_s'); } catch (e) {} location.reload(); };
+  [].forEach.call(document.querySelectorAll('.tabs button'), function (b) {
+    b.onclick = function () {
+      [].forEach.call(document.querySelectorAll('.tabs button'), function (x) { x.classList.toggle('on', x === b); });
+      [].forEach.call(document.querySelectorAll('[data-p]'), function (p) { p.hidden = p.getAttribute('data-p') !== b.getAttribute('data-t'); });
+      if (b.getAttribute('data-t') === 'list') list();
+    };
+  });
+  $('i-go').onclick = function () {
+    var mods = picked('i-apps'); if (!mods.length) return msg('i-msg', ERR.bad_modules);
+    var b = this; b.disabled = true; msg('i-msg', 'در حالِ صدور…', true); $('i-res').style.display = 'none';
+    rpc('admin_issue_bundle', { p: { modules: mods, plan: $('i-plan').value, mode: $('i-mode').value, expires_at: $('i-exp').value || null,
+        max_devices: $('i-dev').value || null, customer_name: $('i-name').value.trim(), customer_phone: $('i-phone').value.trim(), customer_email: $('i-email').value.trim() } })
+      .then(function (j) {
+        if (!j || !j.ok) throw new Error((j && j.error) || 'error');
+        msg('i-msg', 'کد صادر شد.', true);
+        $('i-res').innerHTML = 'کدِ فعال‌سازی: <code>' + esc(j.license) + '</code> <button id="i-cp">کاپی</button><br><span style="color:var(--m);font-size:12.5px">برنامه‌ها: ' +
+          (j.modules || []).map(nm).map(esc).join('، ') + ' · ختم: ' + esc(j.expires_at || 'دائمی') + ' · دستگاه: ' + esc(j.max_devices) + '</span>';
+        $('i-res').style.display = 'block';
+        $('i-cp').onclick = function () { try { navigator.clipboard.writeText(j.license); this.textContent = 'کاپی شد'; } catch (e) {} };
+      }).catch(function (e) { msg('i-msg', ERR[e.message] || ('صدور ممکن نشد: ' + e.message)); })
+      .then(function () { b.disabled = false; });
+  };
+  $('a-go').onclick = function () {
+    var mods = picked('a-apps'); if (!mods.length) return msg('a-msg', ERR.bad_modules);
+    var code = $('a-code').value.trim(), email = $('a-email').value.trim();
+    if (!code && !email) return msg('a-msg', 'کدِ فعلی یا ایمیلِ مشتری را بنویسید.');
+    var b = this; b.disabled = true; msg('a-msg', 'در حالِ افزودن…', true); $('a-res').style.display = 'none';
+    rpc('admin_add_module', { p: { code: code || null, email: code ? null : email, modules: mods, expires_at: $('a-exp').value || null, max_devices: $('a-dev').value || null } })
+      .then(function (j) {
+        if (!j || !j.ok) throw new Error((j && j.error) || 'error');
+        msg('a-msg', 'انجام شد. مشتری پس از ورودِ بعدی (یا حداکثر نیم ساعت) پیامِ افزودن را می‌بیند.', true);
+        var rows = (j.added || j.modules || j.result || []);
+        $('a-res').innerHTML = 'کدِ اصلی: <code>' + esc(j.master) + '</code>' + (j.email ? ' · حساب: <span dir="ltr">' + esc(j.email) + '</span>' : '') + '<br>' +
+          (Array.isArray(rows) ? rows.map(function (x) { return esc(nm(x.module)) + ': <code>' + esc(x.code) + '</code> ' + (x.status === 'exists' ? '(از قبل بود)' : '(تازه)'); }).join('<br>') : '');
+        $('a-res').style.display = 'block';
+      }).catch(function (e) { msg('a-msg', ERR[e.message] || ('افزودن ممکن نشد: ' + e.message)); })
+      .then(function () { b.disabled = false; });
+  };
+  function list() {
+    msg('l-msg', 'در حالِ بارگذاری…', true);
+    rpc('apex_admin_licenses', { p_search: $('l-q').value.trim(), p_limit: 200 }).then(function (rows) {
+      msg('l-msg', (rows || []).length ? '' : 'چیزی پیدا نشد.', true);
+      $('l-body').innerHTML = (rows || []).map(function (r) {
+        return '<tr><td><code>' + esc(r.code) + '</code></td><td>' + esc(nm(r.business_type)) + '</td><td>' + esc(r.customer_name || '') +
+          (r.customer_phone ? '<br><span dir="ltr">' + esc(r.customer_phone) + '</span>' : '') + (r.customer_email ? '<br><span dir="ltr">' + esc(r.customer_email) + '</span>' : '') +
+          '</td><td>' + esc(r.plan || '') + ' · ' + (r.mode === 'offline' ? 'آفلاین' : 'آنلاین') + '</td><td dir="ltr">' + esc(r.expires_at || '—') + '</td><td>' +
+          (!r.active ? '<span class="pill">غیرفعال</span>' : r.claimed ? '<span class="pill y">استفاده‌شده</span>' : '<span class="pill n">آماده</span>') + '</td></tr>';
+      }).join('');
+    }).catch(function (e) { msg('l-msg', ERR[e.message] || e.message); });
+  }
+  $('l-go').onclick = list; $('l-q').onkeydown = function (e) { if (e.key === 'Enter') list(); };
+  load(); if (S) enter().catch(function () { S = null; save(); $('login').hidden = false; });
+})();
+</script>
+</body>
+</html>

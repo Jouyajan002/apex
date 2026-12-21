@@ -211,7 +211,7 @@ async def signup(b):
     async def reset():
         await page.evaluate("() => { window.__launched = []; window.__APEX.rawDel('__apex:pending_mods'); document.getElementById('apex-submit').disabled = false; }")
     r = await page.evaluate("() => [document.querySelector('.apex-types').getAttribute('role'), [].map.call(document.querySelectorAll('.apex-type[data-type]'), x => x.getAttribute('role')), !!document.querySelector('.apex-thint')]")
-    check(T + 'module cards are multi-select (checkbox) with a hint', r[0] == 'group' and r[1] == ['checkbox', 'checkbox'] and r[2], r)
+    check(T + 'module cards are multi-select (checkbox) with a hint', r[0] == 'group' and r[1] == ['checkbox', 'checkbox', 'checkbox'] and r[2], r)
     await page.click('.apex-type[data-type="store"]'); await page.click('.apex-type[data-type="pump"]')
     sel = await page.evaluate("() => [].map.call(document.querySelectorAll('.apex-type.sel'), x => x.getAttribute('data-type'))")
     check(T + 'both modules can be selected', sorted(sel) == ['pump', 'store'], sel)

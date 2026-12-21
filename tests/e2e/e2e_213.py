@@ -32,7 +32,7 @@ async def boot(b, W, path='/apex/index.html?apex_module=store', seed=True):
 STUB = """() => {
   var B = window.APEX_BRIDGE; window.__rpc = []; window.__rpcRes = null;
   B.wsId = function(){ return 'ws-1'; }; B.session = function(){ return {access_token:'x', workspaceId:'ws-1'}; };
-  B.rpc = function(fn, body){ window.__rpc.push([fn, JSON.parse(JSON.stringify(body))]);
+  B.rpc = function(fn, body){ if (fn === 'apex_available_modules') return Promise.resolve([]); window.__rpc.push([fn, JSON.parse(JSON.stringify(body))]);
     var r = window.__rpcRes || (fn === 'apex_staff_save' ? {ok:true, user_id:'u-1', username: body.p_username} : {ok:true});
     return Promise.resolve(r); };
 }"""

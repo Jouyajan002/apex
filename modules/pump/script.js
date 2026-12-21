@@ -7705,6 +7705,14 @@ function renderEmployeeRow(emp) {
     `;
 }
 // توابع مدیریت ذخایر
+function _apxSP(p) {
+    var n = function (v) { var x = parseFloat(v); return isNaN(x) ? 0 : x; };
+    var m = (p && p.salePrices && typeof p.salePrices === 'object') ? p.salePrices : null, bc = (typeof _baseCur === 'function') ? _baseCur() : 'AFN';
+    if (m && n(m[bc]) > 0) return n(m[bc]);
+    if (n(p && p.salePriceAFN) > 0) return n(p.salePriceAFN);
+    if (m) { var k = Object.keys(m).filter(function (c) { return n(m[c]) > 0; })[0]; if (k) { var r = (typeof _dayRateFor === 'function') ? n(_dayRateFor(k)) : 0; return n(m[k]) * (r > 0 ? r : 1); } }
+    return 0;
+}
 function loadProductsList(productsArg) {
     // بازگرداندنِ مرتب‌سازیِ ذخیره‌شدهٔ کاربر (یک‌بار در هر اجرا)
     try {
@@ -7731,8 +7739,9 @@ function loadProductsList(productsArg) {
                 case 'name-desc': return String(b.name || '').localeCompare(String(a.name || ''), 'fa');
                 case 'stock-desc': return _n(b.stock) - _n(a.stock);
                 case 'stock-asc':  return _n(a.stock) - _n(b.stock);
-                case 'price-desc': return _n(b.salePriceAFN) - _n(a.salePriceAFN);
-                case 'price-asc':  return _n(a.salePriceAFN) - _n(b.salePriceAFN);
+                // (2.1.23) قیمتِ فروشِ نمایش‌داده‌شده (salePrices به ارزِ مبنا؛ اگر نبود salePriceAFN یا اولین قیمت)
+                case 'price-desc': return _apxSP(b) - _apxSP(a);
+                case 'price-asc':  return _apxSP(a) - _apxSP(b);
                 case 'purchase-desc': return _n(b.purchasePriceAFN) - _n(a.purchasePriceAFN);
                 case 'purchase-asc':  return _n(a.purchasePriceAFN) - _n(b.purchasePriceAFN);
                 // جدیدترین/قدیمی‌ترین ذخیره — شناسهٔ یکتا بر پایهٔ Date.now است پس ترتیبِ زمانیِ مطمئن می‌دهد
@@ -25979,7 +25988,9 @@ function applyAdvancedFilter(section) {
                 if (typeFilter !== 'all') {
                     const catMap = { customer: 'مشتری', supplier: 'تامین کننده' };
                     const target = catMap[typeFilter] || typeFilter;
-                    if (person.category !== target) return false;
+                    // (2.1.23) هم category و هم type (داده‌های قدیمی/واردشده) — با یکسان‌سازیِ فاصله/نیم‌فاصله
+                    var _nz = function (x) { return String(x == null ? '' : x).replace(/[\u200c\s]+/g, ' ').trim(); };
+                    if (_nz(person.category || person.type) !== _nz(target)) return false;
                 }
                 if (balanceFilter !== 'all') {
                     if (balanceFilter === 'debt' && person.accountType !== 'بدهکار') return false;

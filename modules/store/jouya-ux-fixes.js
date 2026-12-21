@@ -6923,6 +6923,20 @@ setTimeout(function () {
         var sig = opts.map(function (o) { return o[0]; }).join('|') + '#' + sel.value;
         if (box.getAttribute('data-sig') === sig) return;
         box.setAttribute('data-sig', sig);
+        if (k === 'products') {
+            // (2.1.23) کتگوری‌ها یک فیلترِ کشویِ جدا (مثلِ فیلترِ موجودی) تا با زیاد شدنِ کتگوری‌ها بی‌نظمی نشود
+            box.innerHTML = '<select class="apx-dcat" aria-label="کتگوری">' + opts.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (sel.value === o[0] ? ' selected' : '') + '>' + esc(o[0] === 'all' ? 'همهٔ کتگوری‌ها' : o[1]) + '</option>'; }).join('') + '</select>';
+            var cs = box.querySelector('select');
+            cs.addEventListener('change', function () {
+                var v = cs.value;
+                if (!sel.querySelector('option[value="' + v.replace(/"/g, '\\"') + '"]')) { var o = document.createElement('option'); o.value = v; o.textContent = v; sel.appendChild(o); }
+                sel.value = v;
+                try { sel.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) {}
+                try { if (typeof applyAdvancedFilter === 'function') applyAdvancedFilter(k); } catch (e) {}
+                later(k);
+            });
+            return;
+        }
         box.innerHTML = opts.map(function (o) { return '<button type="button" data-v="' + esc(o[0]) + '" aria-pressed="' + (sel.value === o[0]) + '">' + esc(o[1]) + '</button>'; }).join('');
         box.querySelectorAll('button').forEach(function (b) {
             b.addEventListener('click', function () {
@@ -7977,4 +7991,200 @@ setTimeout(function () {
         try { btn.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false, cancelable: true, view: window })); } catch (er) {}
     }
     document.addEventListener('click', onKebabCell, true);
+})();
+// ════════════════════════════════════════════════════════════════════════════════
+//  (APEX 2.1.23) ویرایشِ «برگشت از فروش» و «برگشت از خرید»
+//  «ویرایش» از لیستِ برگشت‌ها (و هر جای دیگر که editTransaction صدا می‌شود) همان فورمِ برگشت را با
+//  همان اقلام، مقدارها، قیمت‌ها، خزانه، رفاند و یادداشت باز می‌کند. هنگامِ ذخیره:
+//   ۱) اثرِ برگشتِ قبلی با همان مسیرِ «حذف»ِ خودِ برنامه برگردانده می‌شود (موجودی، خزانه، حساب)
+//   ۲) برگشتِ تازه با همان مسیرِ «ثبتِ برگشت»ِ خودِ برنامه (با همهٔ کنترل‌ها) ثبت می‌شود
+//   ۳) اگر ثبت به هر دلیل انجام نشد، همه چیز دقیقاً به حالتِ پیش از ویرایش برمی‌گردد.
+//  هیچ منطقِ محاسبه‌ای تغییر نمی‌کند؛ فقط از همان دو مسیرِ موجود استفاده می‌شود.
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    if (typeof document === 'undefined' || window.__apex2123ret) return;
+    window.__apex2123ret = true;
+    var ED = null;   // { id, kind: 'sale'|'purchase', bill, createdAt }
+    function $(id) { return document.getElementById(id); }
+    function D() { return (typeof db !== 'undefined' && db) ? db : window.db; }
+    function setv(id, v) { var e = $(id); if (!e || v == null) return; e.value = String(v); try { e.dispatchEvent(new Event('change', { bubbles: true })); } catch (x) {} }
+    function cashOf(tx) { var c = tx.currency; var m = tx.cashAmounts || {}; var v = parseFloat(m[c]); if (!isNaN(v)) return v; var t = parseFloat(tx.totalAmount || tx.amount) || 0, r = parseFloat(tx.remaining) || 0; return Math.max(0, t - r); }
+    function title(on, kind) {
+        var sec = $(kind === 'sale' ? 'sale-return-form' : 'purchase-return-form'); if (!sec) return;
+        var h = sec.querySelector('.bill-header-title'); if (!h) return;
+        if (!h.hasAttribute('data-apx-t0')) h.setAttribute('data-apx-t0', h.textContent);
+        h.textContent = on ? ('ویرایشِ ' + h.getAttribute('data-apx-t0')) : h.getAttribute('data-apx-t0');
+    }
+
+    function openEdit(tx) {
+        var sale = tx.returnType !== 'خرید';
+        var kind = sale ? 'sale' : 'purchase', p = sale ? 'sr' : 'pr';
+        var pid = sale ? (tx.customerId != null ? tx.customerId : tx.personId) : (tx.supplierId != null ? tx.supplierId : tx.personId);
+        if (sale) showSaleReturnForm(pid); else showPurchaseReturnForm(pid);
+        ED = { id: tx.id, kind: kind, bill: tx.billNumber || '', createdAt: tx.createdAt || '' };
+        title(true, kind);
+        setTimeout(function () {
+            try {
+                if (tx.currency) { setv(p + '-currency', tx.currency); try { (sale ? onSaleReturnCurrencyChange : onPurchaseReturnCurrencyChange)(); } catch (e) {} }
+                setv(p + '-date', tx.date || '');
+                setv(p + '-bill-number', tx.billNumber || '');
+                if (tx.cashboxId != null) setv(p + '-cashbox', tx.cashboxId);
+                setv(p + '-notes', tx.notes || '');
+                var body = $(p + '-items-body'); if (body) body.innerHTML = '';
+                (tx.items || []).forEach(function (it) {
+                    if (!it) return;
+                    var oid = sale ? it.origSaleId : it.origPurchaseId;
+                    var info = null; try { info = oid != null ? (sale ? _saleReturnInfo(oid) : _purchaseReturnInfo(oid)) : null; } catch (e) {}
+                    var src = info && (info.items || []).filter(function (x) { return x.index == it.origItemIndex; })[0];
+                    var q = parseFloat(it.quantity) || 0;
+                    var d = {
+                        productId: it.productId, productName: it.productName || it.name || (src && (src.productName || src.name)) || '',
+                        origItemIndex: it.origItemIndex, quantity: q,
+                        returnable: (src ? (parseFloat(src.returnableQty) || 0) : 0) + q,   // همین برگشت هنوز در «برگشت‌شده» حساب است
+                        soldQty: src ? (src.soldQty != null ? src.soldQty : src.quantity) : q,
+                        unitType: it.unitType || (src && src.unitType) || 'primary', secondaryFactor: it.secondaryFactor != null ? it.secondaryFactor : (src && src.secondaryFactor),
+                        price: src && src.price != null ? src.price : it.price, discount: src && src.discount != null ? src.discount : 0, lockName: true
+                    };
+                    if (sale) d.origSaleId = oid; else d.origPurchaseId = oid;
+                    var tr = (sale ? srAddReturnRow : prAddReturnRow)(d);
+                    var pr = tr && tr.querySelector('.' + p + '-price');
+                    if (pr && it.price != null && it.price !== '') { pr.value = it.price; try { pr.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {} }
+                });
+                try { (sale ? srRecalc : prRecalc)(); } catch (e) {}
+                setv(p + '-cash-refund', cashOf(tx));
+                try { (sale ? srRecalc : prRecalc)(); } catch (e) {}
+            } catch (e) { try { console.warn('apx ret edit', e); } catch (_) {} }
+        }, 120);
+    }
+
+    // همهٔ کلیدهای حافظه (برای برگرداندنِ کامل در صورتِ ناکامی)
+    function snap() { var o = {}; for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); o[k] = localStorage.getItem(k); } return o; }
+    function restore(o) {
+        var now = snap();
+        Object.keys(now).forEach(function (k) { if (!(k in o)) { try { localStorage.removeItem(k); } catch (e) {} } });
+        Object.keys(o).forEach(function (k) { if (now[k] !== o[k]) { try { localStorage.setItem(k, o[k]); } catch (e) {} } });
+    }
+    function silentDelete(id) {
+        var sc = window.showConfirm, st = window.showToast, sm = window.showMessage;
+        window.showConfirm = function (t, m, ok) { try { ok && ok(); } catch (e) { throw e; } };
+        window.showToast = function () {}; window.showMessage = function () {};
+        try { deleteTransaction(id); }
+        finally { window.showConfirm = sc; window.showToast = st; window.showMessage = sm; }
+        return !(D().getTransactions() || []).some(function (t) { return t.id == id; });
+    }
+    function wrapSave(name, kind) {
+        var o = window[name]; if (typeof o !== 'function' || o.__apx2123) return;
+        var w = function () {
+            if (!ED || ED.kind !== kind) return o.apply(this, arguments);
+            var ed = ED, before = snap(), old = (D().getTransactions() || []).filter(function (t) { return t.id == ed.id; })[0];
+            if (!old) { ED = null; title(false, kind); return o.apply(this, arguments); }
+            var tx = null;
+            try {
+                if (!silentDelete(ed.id)) throw new Error('reverse_failed');
+                tx = o.apply(this, arguments);
+            } catch (e) { tx = null; try { console.warn('apx ret edit save', e); } catch (_) {} }
+            if (!tx) { restore(before); try { (kind === 'sale' ? loadSalesReturnsList : loadPurchaseReturnsList)(); } catch (e) {} return null; }
+            try {
+                // همان نمبرِ بل و زمانِ ساختِ قبلی بماند
+                var all = D().getTransactions() || [], nt = all.filter(function (t) { return t.id == tx.id; })[0];
+                if (nt && ed.createdAt) { nt.createdAt = ed.createdAt; nt.editedAt = new Date().toISOString(); localStorage.setItem('transactions', JSON.stringify(all)); }
+                if (typeof addChangelog === 'function') addChangelog('ویرایش', 'برگشت', nt || tx, 'ویرایشِ برگشت ' + (ed.bill || ''));
+            } catch (e) {}
+            ED = null; title(false, kind);
+            try { (kind === 'sale' ? loadSalesReturnsList : loadPurchaseReturnsList)(); } catch (e) {}
+            try { if (typeof loadDashboard === 'function') loadDashboard(); if (typeof instantUpdateAll === 'function') instantUpdateAll(); if (typeof refreshOpenReport === 'function') refreshOpenReport(); } catch (e) {}
+            try { window.dispatchEvent(new Event('jouya-data-change')); } catch (e) {}
+            return tx;
+        };
+        w.__apx2123 = true; window[name] = w;
+    }
+    function wrapOpen(name, kind) {   // فورمِ تازه (نه ویرایش) → حالتِ ویرایش پاک شود
+        var o = window[name]; if (typeof o !== 'function' || o.__apx2123) return;
+        var w = function () { ED = null; title(false, kind); return o.apply(this, arguments); };
+        w.__apx2123 = true; window[name] = w;
+    }
+    function hook() {
+        if (typeof window.editTransaction !== 'function' || typeof window.saveSaleReturn !== 'function' || typeof window.showSaleReturnForm !== 'function') return false;
+        wrapOpen('showSaleReturnForm', 'sale'); wrapOpen('showPurchaseReturnForm', 'purchase');
+        wrapOpen('goBackFromSaleReturn', 'sale'); wrapOpen('goBackFromPurchaseReturn', 'purchase');
+        wrapSave('saveSaleReturn', 'sale'); wrapSave('savePurchaseReturn', 'purchase');
+        var oe = window.editTransaction;
+        if (!oe.__apx2123) {
+            var we = function (id) {
+                try {
+                    var tx = (D().getTransactions() || []).filter(function (t) { return t.id == id; })[0];
+                    if (tx && tx.type === 'برگشت' && (tx.items || []).length) {
+                        var sale = tx.returnType !== 'خرید';
+                        var sf = sale ? window.showSaleReturnForm : window.showPurchaseReturnForm;
+                        if (typeof sf === 'function') {
+                            var o2 = sf.__apx2123 ? null : null;   // wrapOpen ED را پاک می‌کند؛ openEdit بعد از آن ED را می‌گذارد
+                            openEdit(tx); return;
+                        }
+                    }
+                } catch (e) {}
+                return oe.apply(this, arguments);
+            };
+            we.__apx2123 = true; window.editTransaction = we;
+        }
+        return true;
+    }
+    if (!hook()) { var n = 0, t = setInterval(function () { if (hook() || ++n > 80) clearInterval(t); }, 300); }
+    window.__apxRetEdit = { state: function () { return ED; } };
+})();
+// ════════════════════════════════════════════════════════════════════════════════
+//  (APEX 2.1.23) ظاهر
+//   ۱) منوی سه‌نقطه در موبایل/وبِ موبایل (مثلاً شرکا و مضاربت با ۱۲ عملیه): روی نوارِ پایین می‌آید،
+//      هرگز زیرِ آن پنهان نمی‌شود و اگر جا کم بود داخلِ خودش اسکرول می‌شود.
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    if (typeof document === 'undefined' || window.__apex2123ui) return;
+    window.__apex2123ui = true;
+    var M = 'body .person-row-menu:is(.open,.show):not(#_m):not(#_n)';
+    var css = [
+        '@media (max-width:768px){' +
+            M + '{z-index:100050 !important;bottom:var(--apx-bnav-h,0px) !important;max-height:calc(100vh - var(--apx-bnav-h,0px) - 64px) !important;max-height:calc(100dvh - var(--apx-bnav-h,0px) - 64px) !important;overflow-y:auto !important;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;' +
+                'padding-bottom:calc(10px + env(safe-area-inset-bottom)) !important;box-sizing:border-box !important;}' +
+            M + ' > button{flex-shrink:0 !important;}' +
+        '}'
+    ].join('\n');
+    // ارتفاعِ نوارِ پایین (منو بالای آن باز شود، نه زیرِ آن)
+    function navH() {
+        try {
+            var n = document.querySelector('.bottom-nav'), h = 0;
+            if (n && getComputedStyle(n).display !== 'none' && getComputedStyle(n).visibility !== 'hidden') { var r = n.getBoundingClientRect(); if (r.bottom >= innerHeight - 2) h = Math.round(r.height); }
+            document.documentElement.style.setProperty('--apx-bnav-h', h + 'px');
+        } catch (e) {}
+    }
+    navH(); window.addEventListener('resize', navH);
+    document.addEventListener('click', function () { setTimeout(navH, 0); }, true);
+    // ۲) فیلترِ فعال (کتگوری/وضعیت/نوع/جستجو) با «مرتب‌سازی» یا تغییرِ زندهٔ داده‌ها از بین نرود
+    var FL = {
+        loadProductsList: { k: 'products', sel: ['filter-product-category', 'filter-stock-status'], q: 'global-search-products' },
+        loadPersonsList: { k: 'persons', sel: ['filter-person-type', 'filter-person-balance'], q: 'global-search-persons' }
+    };
+    var busy = false;
+    function active(c) {
+        var on = c.sel.some(function (id) { var e = document.getElementById(id); return e && e.value && e.value !== 'all'; });
+        var q = document.getElementById(c.q); return on || !!(q && String(q.value || '').trim());
+    }
+    function wrapList() {
+        var done = 0;
+        Object.keys(FL).forEach(function (n) {
+            var o = window[n], c = FL[n];
+            if (typeof o !== 'function') return;
+            if (o.__apx2123f) { done++; return; }
+            var w = function () {
+                if (!arguments.length && !busy && typeof applyAdvancedFilter === 'function' && active(c)) {
+                    busy = true;
+                    try { applyAdvancedFilter(c.k); return; } catch (e) { } finally { busy = false; }
+                }
+                return o.apply(this, arguments);
+            };
+            w.__apx2123f = true; window[n] = w; done++;
+        });
+        return done === 2;
+    }
+    if (!wrapList()) { var nw = 0, tw = setInterval(function () { if (wrapList() || ++nw > 80) clearInterval(tw); }, 300); }
+
+    try { var st = document.createElement('style'); st.id = 'apx-2123-ui'; st.textContent = css; (document.head || document.documentElement).appendChild(st); } catch (e) {}
 })();

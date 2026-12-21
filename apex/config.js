@@ -45,7 +45,10 @@ window.APEX_CONFIG = {
         { id: 'pump', title: 'اپیکس پمپ استیشن', short: 'پمپ استیشن',
           subtitle: 'پمپ تیل: ذخایر، میتر، قرائتِ میتر، فروش و صندوق',
           bizLabel: 'نامِ پمپ استیشن', icon: 'pump', storagePrefix: 'apexps:', idbName: 'apexps_store',
-          legacyRepo: 'Jouyajan002/apex-pump-station-manager' }
+          legacyRepo: 'Jouyajan002/apex-pump-station-manager' },
+        { id: 'education', title: 'اپیکس ایجوکیشن', short: 'مکتب و آموزشگاه',
+          subtitle: 'مکتب و مرکزِ آموزشی: متعلمین، حاضری، فیس، امتحانات و واتساپِ والدین',
+          bizLabel: 'نامِ مکتب یا مرکزِ آموزشی', icon: 'education', storagePrefix: 'apexedu:', idbName: 'apexedu_store' }
     ],
 
     // ══════════ ساخت و بروزرسانی (ابزارِ بیلد پر می‌کند) ══════════

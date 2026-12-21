@@ -33,6 +33,80 @@
     var P = '__apex:';
     var MOD = (A.current && A.current.module) || rget(P + 'active_module') || 'store';
     var MODS = CFG.modules || [];
+    // ═══ (APEX 2.1.23) برنامه‌های تازه (مثلِ «اپیکس ایجوکیشن») روی نسخه‌های نصب‌شدهٔ قبلی ═══
+    //  لانچرِ نصب‌شده فقط برنامه‌هایی را می‌شناسد که هنگامِ نصب بوده‌اند. این‌جا (که با بروزرسانیِ مستقیم
+    //  تازه می‌شود) برنامهٔ تازه با همان روشِ لانچر باز می‌شود: بستهٔ امضاشده‌اش (اگر نصب نیست) گرفته و بعد اجرا.
+    var APX_EXTRA_MODS = [
+        { id: 'education', title: 'اپیکس ایجوکیشن', short: 'مکتب و آموزشگاه',
+          subtitle: 'مکتب و مرکزِ آموزشی: متعلمین، حاضری، فیس، امتحانات و واتساپِ والدین',
+          bizLabel: 'نامِ مکتب یا مرکزِ آموزشی', icon: 'education', storagePrefix: 'apexedu:', idbName: 'apexedu_store' }
+    ];
+    (function () {
+        var list = (window.APEX_CONFIG && window.APEX_CONFIG.modules) || null;
+        if (!list) return;
+        APX_EXTRA_MODS.forEach(function (m) { if (!list.some(function (x) { return x.id === m.id; })) list.push(m); });
+    })();
+    var APX_K_WANT = '__apex:want_module';
+    function apxRaw(k, v) {
+        var A0 = window.__APEX || {};
+        try { if (v === undefined) return A0.rawGet ? A0.rawGet(k) : localStorage.getItem(k); if (v === null) { if (A0.rawDel) A0.rawDel(k); else localStorage.removeItem(k); return; } if (A0.rawSet) A0.rawSet(k, v); else localStorage.setItem(k, v); } catch (e) { return null; }
+    }
+    function apxModDef(id) { var l = (window.APEX_CONFIG && window.APEX_CONFIG.modules) || []; for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
+    function apxLauncherKnows(id) { var A0 = window.__APEX || {}; try { return !!(A0.moduleById && A0.moduleById(id)); } catch (e) { return false; } }
+    function apxHasSession(id) {
+        var m = apxModDef(id); if (!m) return false;
+        try { if (apxRaw((m.storagePrefix || '') + 'apx_guest') === '1') return true; var o = JSON.parse(apxRaw((m.storagePrefix || '') + 'jouya_sync_session') || 'null'); return !!(o && (o.refresh_token || o.access_token)); } catch (e) { return false; }
+    }
+    var APX_MIME = { js: 'text/javascript', css: 'text/css', html: 'text/html', json: 'application/json', svg: 'image/svg+xml', webmanifest: 'application/manifest+json' };
+    function apxBlob(text, p, absBase) {
+        var ext = (p.split('.').pop() || '').toLowerCase();
+        if (ext === 'css' && absBase) text = String(text).replace(/url\(\s*(['"]?)(?!data:|https?:|blob:|#|\/)([^'")]+)\1\s*\)/g, function (_, q, u) { return 'url(' + q + new URL(u, absBase).href + q + ')'; });
+        return URL.createObjectURL(new Blob([text], { type: (APX_MIME[ext] || 'text/plain') + ';charset=utf-8' }));
+    }
+    function apxLaunchAny(id, handoff) {
+        var A0 = window.__APEX || {};
+        apxRaw(APX_K_WANT, id);
+        if (handoff !== undefined) A0.handoff = handoff || null;
+        var extra = APX_EXTRA_MODS.some(function (m) { return m.id === id; });
+        if (apxLauncherKnows(id) && !(extra && A0.isNative && A0.isNative())) { A0.launch(id); return Promise.resolve(true); }
+        var OTA = A0.OTA, root = new URL('./', (window.__APEX_ROOT || (location.origin + location.pathname))).href;
+        var folder = 'modules/' + id + '/', absBase = new URL(folder, root).href, coreBase = new URL('apex/', root).href;
+        var native = !!(A0.isNative && A0.isNative());
+        var getB = function () { return OTA ? OTA.active(id) : Promise.resolve(null); };
+        return Promise.all([OTA ? OTA.active('core') : null, getB()]).then(function (r) {
+            var cb = r[0], b = r[1];
+            if (!b && native && OTA) return OTA.check([id], { force: true }).then(getB).then(function (b2) { return [cb, b2]; });
+            return [cb, b];
+        }).then(function (r) {
+            var cb = r[0], b = r[1];
+            var curls = {};
+            if (cb && cb.files) Object.keys(cb.files).forEach(function (p) { if (p.indexOf('apex/') === 0 && /\.(js|css)$/i.test(p)) curls[p.slice(5)] = apxBlob(cb.files[p], p, coreBase); });
+            var cu = function (f) { return curls[f] || (coreBase + f); };
+            var html = (b && b.files && b.files['index.html'] != null) ? Promise.resolve(b.files['index.html'])
+                : fetch(absBase + 'index.html', { cache: 'no-cache' }).then(function (x) { if (!x.ok) throw new Error('index.html ' + x.status); return x.text(); });
+            return html.then(function (h) {
+                if (b) h = h.replace(/(\s(?:src|href)\s*=\s*)(["'])([^"'#?]+)((?:\?[^"']*)?)\2/g, function (all, pre, q, p) {
+                    if (b.files[p] == null || /\.html$/i.test(p)) return all; return pre + q + apxBlob(b.files[p], p, absBase) + q; });
+                var C0 = window.APEX_CONFIG || {};
+                var head = '<base href="' + absBase + '"><script src="' + cu('config.js') + '"><\/script>' +
+                    '<script>window.APEX_CONFIG&&(window.APEX_CONFIG.FLAVOR=' + JSON.stringify(C0.FLAVOR) + ',window.APEX_CONFIG.BUILD_CODE=' + (C0.BUILD_CODE || 0) +
+                    ',window.APEX_CONFIG.SHELL_VERSION=' + JSON.stringify(C0.SHELL_VERSION) + ',window.APEX_CONFIG.OTA_PUBLIC_KEY_JWK=' + JSON.stringify(C0.OTA_PUBLIC_KEY_JWK || null) + ');' +
+                    '(function(){var C=window.APEX_CONFIG||{},U=' + JSON.stringify(curls) + ',B=' + JSON.stringify(coreBase) + ';' +
+                    '(C.coreScripts||["bridge.js"]).forEach(function(f){document.write(\'<script src="\'+(U[f]||B+f)+\'"><\\/script>\')})})();<\/script>';
+                h = /<head[^>]*>/i.test(h) ? h.replace(/<head[^>]*>/i, function (x) { return x + head; }) : head + h;
+                window.__APEX_ROOT = root;
+                A0.current = { module: id, bundle: b ? { version: b.version, version_code: b.version_code } : null, core: cb ? { version: cb.version, version_code: cb.version_code } : null, intent: '' };
+                apxRaw('__apex:active_module', id);
+                document.open(); document.write(h); document.close();
+                return true;
+            });
+        }).catch(function (e) {
+            apxRaw(APX_K_WANT, null);
+            try { alert('باز کردنِ برنامه ممکن نشد. لطفاً اینترنت را بررسی و دوباره امتحان کنید.'); } catch (_) {}
+            return false;
+        });
+    }
+    window.APEX_LAUNCH_ANY = apxLaunchAny; window.APEX_HAS_SESSION = apxHasSession;
     var ME = null; MODS.forEach(function (m) { if (m.id === MOD) ME = m; });
     if (!ME) ME = { id: MOD, title: MOD, storagePrefix: '' };
     var NATIVE = (function () {
@@ -1139,6 +1213,14 @@
         };
         if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _tb); else _tb();
     }
+    // (2.1.23) نسخهٔ نصب‌شدهٔ قبلی، برنامهٔ تازه‌ای را که کاربر آخرین بار باز کرده بود نمی‌شناسد و برنامهٔ دیگری را
+    //  باز کرده است → پس از بارگذاری، همان برنامهٔ انتخابیِ کاربر باز شود.
+    try {
+        var _want = rget(P + 'want_module');
+        if (_want && _want !== MOD && apxModDef(_want) && !apxLauncherKnows(_want) && apxHasSession(_want)) {
+            window.addEventListener('load', function () { setTimeout(function () { apxLaunchAny(_want); }, 300); });
+        }
+    } catch (e) {}
     window.APEX_BRIDGE = {
         module: MOD, me: ME, modules: MODS, onUnified: ON_UNIFIED, native: NATIVE, P: P,
         role: effRole, deviceRole: deviceRole, cloudRole: cloudRole, can: can, roleFa: roleFa, ROLES: ROLES,

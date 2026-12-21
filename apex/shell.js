@@ -13,7 +13,82 @@
     'use strict';
     var CFG = window.APEX_CONFIG || {};
     var MODS = CFG.modules || [];
+    // ═══ (APEX 2.1.23) برنامه‌های تازه (مثلِ «اپیکس ایجوکیشن») روی نسخه‌های نصب‌شدهٔ قبلی ═══
+    //  لانچرِ نصب‌شده فقط برنامه‌هایی را می‌شناسد که هنگامِ نصب بوده‌اند. این‌جا (که با بروزرسانیِ مستقیم
+    //  تازه می‌شود) برنامهٔ تازه با همان روشِ لانچر باز می‌شود: بستهٔ امضاشده‌اش (اگر نصب نیست) گرفته و بعد اجرا.
+    var APX_EXTRA_MODS = [
+        { id: 'education', title: 'اپیکس ایجوکیشن', short: 'مکتب و آموزشگاه',
+          subtitle: 'مکتب و مرکزِ آموزشی: متعلمین، حاضری، فیس، امتحانات و واتساپِ والدین',
+          bizLabel: 'نامِ مکتب یا مرکزِ آموزشی', icon: 'education', storagePrefix: 'apexedu:', idbName: 'apexedu_store' }
+    ];
+    (function () {
+        var list = (window.APEX_CONFIG && window.APEX_CONFIG.modules) || null;
+        if (!list) return;
+        APX_EXTRA_MODS.forEach(function (m) { if (!list.some(function (x) { return x.id === m.id; })) list.push(m); });
+    })();
+    var APX_K_WANT = '__apex:want_module';
+    function apxRaw(k, v) {
+        var A0 = window.__APEX || {};
+        try { if (v === undefined) return A0.rawGet ? A0.rawGet(k) : localStorage.getItem(k); if (v === null) { if (A0.rawDel) A0.rawDel(k); else localStorage.removeItem(k); return; } if (A0.rawSet) A0.rawSet(k, v); else localStorage.setItem(k, v); } catch (e) { return null; }
+    }
+    function apxModDef(id) { var l = (window.APEX_CONFIG && window.APEX_CONFIG.modules) || []; for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
+    function apxLauncherKnows(id) { var A0 = window.__APEX || {}; try { return !!(A0.moduleById && A0.moduleById(id)); } catch (e) { return false; } }
+    function apxHasSession(id) {
+        var m = apxModDef(id); if (!m) return false;
+        try { if (apxRaw((m.storagePrefix || '') + 'apx_guest') === '1') return true; var o = JSON.parse(apxRaw((m.storagePrefix || '') + 'jouya_sync_session') || 'null'); return !!(o && (o.refresh_token || o.access_token)); } catch (e) { return false; }
+    }
+    var APX_MIME = { js: 'text/javascript', css: 'text/css', html: 'text/html', json: 'application/json', svg: 'image/svg+xml', webmanifest: 'application/manifest+json' };
+    function apxBlob(text, p, absBase) {
+        var ext = (p.split('.').pop() || '').toLowerCase();
+        if (ext === 'css' && absBase) text = String(text).replace(/url\(\s*(['"]?)(?!data:|https?:|blob:|#|\/)([^'")]+)\1\s*\)/g, function (_, q, u) { return 'url(' + q + new URL(u, absBase).href + q + ')'; });
+        return URL.createObjectURL(new Blob([text], { type: (APX_MIME[ext] || 'text/plain') + ';charset=utf-8' }));
+    }
+    function apxLaunchAny(id, handoff) {
+        var A0 = window.__APEX || {};
+        apxRaw(APX_K_WANT, id);
+        if (handoff !== undefined) A0.handoff = handoff || null;
+        var extra = APX_EXTRA_MODS.some(function (m) { return m.id === id; });
+        if (apxLauncherKnows(id) && !(extra && A0.isNative && A0.isNative())) { A0.launch(id); return Promise.resolve(true); }
+        var OTA = A0.OTA, root = new URL('./', (window.__APEX_ROOT || (location.origin + location.pathname))).href;
+        var folder = 'modules/' + id + '/', absBase = new URL(folder, root).href, coreBase = new URL('apex/', root).href;
+        var native = !!(A0.isNative && A0.isNative());
+        var getB = function () { return OTA ? OTA.active(id) : Promise.resolve(null); };
+        return Promise.all([OTA ? OTA.active('core') : null, getB()]).then(function (r) {
+            var cb = r[0], b = r[1];
+            if (!b && native && OTA) return OTA.check([id], { force: true }).then(getB).then(function (b2) { return [cb, b2]; });
+            return [cb, b];
+        }).then(function (r) {
+            var cb = r[0], b = r[1];
+            var curls = {};
+            if (cb && cb.files) Object.keys(cb.files).forEach(function (p) { if (p.indexOf('apex/') === 0 && /\.(js|css)$/i.test(p)) curls[p.slice(5)] = apxBlob(cb.files[p], p, coreBase); });
+            var cu = function (f) { return curls[f] || (coreBase + f); };
+            var html = (b && b.files && b.files['index.html'] != null) ? Promise.resolve(b.files['index.html'])
+                : fetch(absBase + 'index.html', { cache: 'no-cache' }).then(function (x) { if (!x.ok) throw new Error('index.html ' + x.status); return x.text(); });
+            return html.then(function (h) {
+                if (b) h = h.replace(/(\s(?:src|href)\s*=\s*)(["'])([^"'#?]+)((?:\?[^"']*)?)\2/g, function (all, pre, q, p) {
+                    if (b.files[p] == null || /\.html$/i.test(p)) return all; return pre + q + apxBlob(b.files[p], p, absBase) + q; });
+                var C0 = window.APEX_CONFIG || {};
+                var head = '<base href="' + absBase + '"><script src="' + cu('config.js') + '"><\/script>' +
+                    '<script>window.APEX_CONFIG&&(window.APEX_CONFIG.FLAVOR=' + JSON.stringify(C0.FLAVOR) + ',window.APEX_CONFIG.BUILD_CODE=' + (C0.BUILD_CODE || 0) +
+                    ',window.APEX_CONFIG.SHELL_VERSION=' + JSON.stringify(C0.SHELL_VERSION) + ',window.APEX_CONFIG.OTA_PUBLIC_KEY_JWK=' + JSON.stringify(C0.OTA_PUBLIC_KEY_JWK || null) + ');' +
+                    '(function(){var C=window.APEX_CONFIG||{},U=' + JSON.stringify(curls) + ',B=' + JSON.stringify(coreBase) + ';' +
+                    '(C.coreScripts||["bridge.js"]).forEach(function(f){document.write(\'<script src="\'+(U[f]||B+f)+\'"><\\/script>\')})})();<\/script>';
+                h = /<head[^>]*>/i.test(h) ? h.replace(/<head[^>]*>/i, function (x) { return x + head; }) : head + h;
+                window.__APEX_ROOT = root;
+                A0.current = { module: id, bundle: b ? { version: b.version, version_code: b.version_code } : null, core: cb ? { version: cb.version, version_code: cb.version_code } : null, intent: '' };
+                apxRaw('__apex:active_module', id);
+                document.open(); document.write(h); document.close();
+                return true;
+            });
+        }).catch(function (e) {
+            apxRaw(APX_K_WANT, null);
+            try { alert('باز کردنِ برنامه ممکن نشد. لطفاً اینترنت را بررسی و دوباره امتحان کنید.'); } catch (_) {}
+            return false;
+        });
+    }
+    window.APEX_LAUNCH_ANY = apxLaunchAny; window.APEX_HAS_SESSION = apxHasSession;
     var ICONS = {
+        education: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9l10-5 10 5-10 5-10-5z"/><path d="M6 11v5c0 1.5 2.7 3 6 3s6-1.5 6-3v-5"/><path d="M22 9v6"/></svg>',
         store: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.5-5h15L21 9"/><path d="M3 9h18v2a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/><path d="M5 13v7h14v-7"/><path d="M10 20v-4h4v4"/></svg>',
         pump: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v16"/><path d="M3 21h13"/><path d="M7 7h5v4H7z"/><path d="M15 9h2a2 2 0 0 1 2 2v6a1.5 1.5 0 0 0 3 0V8l-3-3"/></svg>'
     };
@@ -54,6 +129,11 @@
     var root;
 
     function render(ctx) {
+        // (2.1.23) آخرین برنامه‌ای که کاربر باز کرده بود و لانچرِ نصب‌شده آن را نمی‌شناسد → مستقیم همان
+        try {
+            var W = apxRaw(APX_K_WANT);
+            if (!(ctx && ctx.opts && ctx.opts.auth) && W && apxModDef(W) && !apxLauncherKnows(W) && apxHasSession(W)) { apxLaunchAny(W); return; }
+        } catch (e) {}
         root = document.getElementById('apex-boot') || document.body;
         state.existing = (ctx && ctx.existing) || [];
         state.auth = (ctx && ctx.opts && ctx.opts.auth) || {};
@@ -74,7 +154,7 @@
             b.onclick = function () { state.tab = b.getAttribute('data-tab'); state.auth.error = null; view(); };
         });
         root.querySelectorAll('[data-open]').forEach(function (b) {
-            b.onclick = function () { window.__APEX.launch(b.getAttribute('data-open')); };
+            b.onclick = function () { apxLaunchAny(b.getAttribute('data-open')); };
         });
         view();
         showNativeWindow();
@@ -89,7 +169,7 @@
         return '<div class="apex-types" role="' + (mt ? 'group' : 'radiogroup') + '" aria-label="نوعیتِ کسب‌وکار">' + MODS.map(function (m) {
             return '<button type="button" role="' + (mt ? 'checkbox' : 'radio') + '" class="apex-type' + (isSel(m.id) ? ' sel' : '') + '" data-type="' + esc(m.id) + '" aria-checked="' + isSel(m.id) + '">' +
                 (ICONS[m.icon] || '') + '<span><b>' + esc(m.title) + '</b><small>' + esc(m.subtitle) + '</small></span></button>';
-        }).join('') + '</div>' + (mt ? '<div class="apex-thint">می‌توانید یک یا چند ماژول را انتخاب کنید؛ هر ماژول اطلاعاتِ جدای خودش را دارد.</div>' : '');
+        }).join('') + '</div>' + (mt ? '<div class="apex-thint">می‌توانید یک یا چند برنامه را انتخاب کنید؛ هر برنامه اطلاعاتِ جدای خودش را دارد.</div>' : '');
     }
     function paintTypes() {
         root.querySelectorAll('.apex-type[data-type]').forEach(function (x) { var on = isSel(x.getAttribute('data-type')); x.classList.toggle('sel', on); x.setAttribute('aria-checked', on); });
@@ -115,7 +195,7 @@
         var x = document.getElementById('apex-xcodes'); if (!x) return;
         var old = {}; x.querySelectorAll('input[data-xt]').forEach(function (i) { old[i.getAttribute('data-xt')] = i.value; });
         state.xcodeFor = types.slice();
-        x.innerHTML = '<div class="apex-sec">کدِ فعال‌سازیِ ماژول‌های دیگر</div><p class="apex-bundle-p">کدِ بالا این ماژول‌ها را پوشش نمی‌دهد؛ برای هر کدام کدِ فعال‌سازیِ جدا بنویسید (یا کدِ چندماژوله بگیرید).</p>' +
+        x.innerHTML = '<div class="apex-sec">کدِ فعال‌سازیِ برنامه‌های دیگر</div><p class="apex-bundle-p">کدِ بالا این برنامه‌ها را پوشش نمی‌دهد؛ برای هر کدام کدِ فعال‌سازیِ جدا بنویسید (یا کدِ چندبرنامهه بگیرید).</p>' +
             types.map(function (t) {
                 var m = mod(t);
                 return '<label class="apex-f"><span>کدِ فعال‌سازیِ «' + esc(m ? m.title : t) + '» <i>*</i></span><input type="text" data-xt="' + esc(t) + '" id="r-code-' + esc(t) + '" dir="ltr" placeholder="APEX-XXXX-XXXX-XXXX" style="text-transform:uppercase;letter-spacing:1px;font-family:monospace" value="' + esc(old[t] || '') + '"><em class="apex-err" data-for="r-code-' + esc(t) + '"></em></label>';
@@ -262,8 +342,8 @@
         var b = document.getElementById('apex-bundle'); if (!b) return;
         state.bundleCode = code;
         state.bundleMods = mods.filter(function (x) { return x.usable; }).map(function (x) { return x.business_type; });
-        b.innerHTML = '<div class="apex-sec">ماژول‌های این کدِ فعال‌سازی</div>' +
-            '<p class="apex-bundle-p">این کد برای چند ماژول است. ماژول‌هایی را که می‌خواهید با همین حساب فعال شوند انتخاب کنید؛ هر ماژول اطلاعاتِ جدای خودش را دارد.</p>' +
+        b.innerHTML = '<div class="apex-sec">برنامه‌های این کدِ فعال‌سازی</div>' +
+            '<p class="apex-bundle-p">این کد برای چند برنامه است. برنامه‌هایی را که می‌خواهید با همین حساب فعال شوند انتخاب کنید؛ هر برنامه اطلاعاتِ جدای خودش را دارد.</p>' +
             mods.map(function (x) {
                 var m = mod(x.business_type), dis = !x.usable;
                 return '<label class="apex-bmod' + (dis ? ' dis' : '') + '"><input type="checkbox" value="' + esc(x.business_type) + '"' + (dis ? ' disabled' : ' checked') + '>' +
@@ -271,14 +351,13 @@
             }).join('') + '<em class="apex-err" data-for="apex-bundle"></em>';
         b.hidden = false;
         b.querySelectorAll('input[type=checkbox]').forEach(function (c) { c.onchange = function () { err('apex-bundle', ''); }; });
-        if (!state.bundleMods.length) { err('r-code', 'همهٔ ماژول‌های این کد قبلاً استفاده شده یا غیرفعال است.'); return; }
-        note('ماژول‌ها را انتخاب کنید و دوباره «ساختِ حساب و فعال‌سازی» را بزنید.', '');
+        if (!state.bundleMods.length) { err('r-code', 'همهٔ برنامه‌های این کد قبلاً استفاده شده یا غیرفعال است.'); return; }
+        note('برنامه‌ها را انتخاب کنید و دوباره «ساختِ حساب و فعال‌سازی» را بزنید.', '');
         try { b.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
     }
 
     function go(type, h) {
-        window.__APEX.handoff = h || null;
-        window.__APEX.launch(type);
+        apxLaunchAny(type, h || null);
     }
 
     // ─────────── ساختِ حساب ───────────
@@ -317,7 +396,7 @@
             }, function () { hideBundle(); state.bundleCode = code; state.bundleMods = null; finishRegister(code, null); });
             return;
         }
-        if (!bundleSel.length) { err('apex-bundle', 'حداقل یک ماژول را انتخاب کنید.'); return; }
+        if (!bundleSel.length) { err('apex-bundle', 'حداقل یک برنامه را انتخاب کنید.'); return; }
         finishRegister(code, bundleSel);
     }
     function registerMulti(code) {
@@ -330,16 +409,16 @@
             var covered = want.filter(function (t) { return mods.some(function (x) { return x.business_type === t && x.usable; }); });
             if (!covered.length) {
                 busy(false, 'ساختِ حساب و فعال‌سازی');
-                var bad = mods.length ? (LIC_ERR[mods[0].error] || 'این کد برای ماژول‌های انتخاب‌شده نیست.') : 'کدِ فعال‌سازی معتبر نیست.';
+                var bad = mods.length ? (LIC_ERR[mods[0].error] || 'این کد برای برنامه‌های انتخاب‌شده نیست.') : 'کدِ فعال‌سازی معتبر نیست.';
                 err('r-code', bad); return;
             }
             var rest = want.filter(function (t) { return covered.indexOf(t) === -1; });
             if (rest.length) {
                 var same = state.xcodeFor && state.xcodeFor.join(',') === rest.join(',');
-                if (!same) { busy(false, 'ساختِ حساب و فعال‌سازی'); showExtraCodes(rest); note('کدِ ماژول‌های دیگر را بنویسید و دوباره «ساختِ حساب و فعال‌سازی» را بزنید.', ''); return; }
+                if (!same) { busy(false, 'ساختِ حساب و فعال‌سازی'); showExtraCodes(rest); note('کدِ برنامه‌های دیگر را بنویسید و دوباره «ساختِ حساب و فعال‌سازی» را بزنید.', ''); return; }
                 var xs = rest.map(function (t) { var i = document.getElementById('r-code-' + t); return { type: t, code: String(i ? i.value : '').trim().toUpperCase() }; });
                 var miss = xs.filter(function (x) { return !x.code; });
-                if (miss.length) { busy(false, 'ساختِ حساب و فعال‌سازی'); miss.forEach(function (x) { err('r-code-' + x.type, 'کدِ این ماژول را بنویسید.'); }); return; }
+                if (miss.length) { busy(false, 'ساختِ حساب و فعال‌سازی'); miss.forEach(function (x) { err('r-code-' + x.type, 'کدِ این برنامه را بنویسید.'); }); return; }
                 // هر کدِ جدا برای همان ماژول بررسی می‌شود
                 Promise.all(xs.map(function (x) {
                     return post(CFG.supabaseUrl + '/rest/v1/rpc/apex_check_license', CFG.supabaseAnonKey, { p_code: x.code, p_type: x.type }).then(function (rr) { return { x: x, j: rr && rr.ok ? rr.json : null }; }, function () { return { x: x, j: null }; });
