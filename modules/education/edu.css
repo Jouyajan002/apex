@@ -314,3 +314,12 @@ body.dark-mode .auth .box h2{color:var(--ink2)}
   body{background:#fff;color:#000}
   .e-top,.pg-head,.e-bnav,.e-fab,.no-print{display:none!important}
 }
+
+/* (2.1.25) پیامِ واتساپ: متنِ آماده و قابلِ ویرایش */
+.wa-to{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#ecfdf5;border:1px solid #bbf7d0;color:#065f46;border-radius:12px;padding:9px 12px;margin:0 0 10px;font-size:13px}
+.wa-to .fa-whatsapp{color:#16a34a;font-size:18px}
+.wa-txt{min-height:170px;line-height:2;white-space:pre-wrap;resize:vertical}
+.wa-hint{margin:6px 0 0;font-size:12px}
+.wa-pv{white-space:pre-wrap;line-height:2;background:var(--soft,#f8fafc);border:1px dashed var(--line2,#cbd5e1);border-radius:12px;padding:10px 12px;font-size:13px;max-height:220px;overflow:auto}
+body.dark-mode .wa-to{background:rgba(22,163,74,.12);border-color:rgba(22,163,74,.35);color:#bbf7d0}
+body.dark-mode .wa-pv{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.18)}

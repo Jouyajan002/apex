@@ -118,7 +118,12 @@ async def guest_flow(b, W):
     await btn(page, 'باقی غایب'); await page.wait_for_timeout(400)
     cnt = await page.evaluate("() => { const r = EDU.DB.all('att')[0]; return Object.values(r.marks).sort().join(''); }")
     check(f'[{W}] attendance: rest absent keeps present', cnt in ('aap', 'aal'), cnt)
+    await page.evaluate("() => { window.__opened = []; window.open = function (u) { window.__opened.push(u); return {}; }; }")
     await btn(page, 'پیام به والدینِ غایبین'); await page.wait_for_timeout(400)
+    # (2.1.25) متنِ رسمی و قابلِ ویرایش پیش از ارسال
+    pv = await page.evaluate("() => { const t = document.querySelector('.ov #wc-t'); return t ? t.value : ''; }")
+    check(f'[{W}] absent WhatsApp: formal editable text shown first', pv.startswith('السلام علیکم') and 'غیرحاضر' in pv and 'ادارهٔ' in pv and '{' not in pv, pv)
+    await page.click('.ov .btn.wa'); await page.wait_for_timeout(400)
     ab = await page.evaluate("() => EDU.DB.all('walog').filter(m=>m.kind==='absent').length")
     check(f'[{W}] absent WhatsApp only for students with phone', ab == 1, ab)
     # کلیک روی دکمهٔ حاضری (زنده)

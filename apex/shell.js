@@ -19,7 +19,10 @@
     var APX_EXTRA_MODS = [
         { id: 'education', title: 'اپیکس ایجوکیشن', short: 'مکتب و آموزشگاه',
           subtitle: 'مکتب و مرکزِ آموزشی: متعلمین، حاضری، فیس، امتحانات و واتساپِ والدین',
-          bizLabel: 'نامِ مکتب یا مرکزِ آموزشی', icon: 'education', storagePrefix: 'apexedu:', idbName: 'apexedu_store' }
+          bizLabel: 'نامِ مکتب یا مرکزِ آموزشی', icon: 'education', storagePrefix: 'apexedu:', idbName: 'apexedu_store' },
+        { id: 'hospital', title: 'اپیکس هاسپیتل', short: 'شفاخانه و کلینیک',
+          subtitle: 'شفاخانه و کلینیک: مریضان، نوبت و معاینه، لابراتوار، دواخانه، بستر و بل',
+          bizLabel: 'نامِ شفاخانه یا کلینیک', icon: 'hospital', storagePrefix: 'apexhos:', idbName: 'apexhos_store' }
     ];
     (function () {
         var list = (window.APEX_CONFIG && window.APEX_CONFIG.modules) || null;
@@ -88,6 +91,7 @@
     }
     window.APEX_LAUNCH_ANY = apxLaunchAny; window.APEX_HAS_SESSION = apxHasSession;
     var ICONS = {
+        hospital: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v14"/><path d="M12 8v6"/><path d="M9 11h6"/><path d="M10 21v-3h4v3"/></svg>',
         education: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9l10-5 10 5-10 5-10-5z"/><path d="M6 11v5c0 1.5 2.7 3 6 3s6-1.5 6-3v-5"/><path d="M22 9v6"/></svg>',
         store: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.5-5h15L21 9"/><path d="M3 9h18v2a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/><path d="M5 13v7h14v-7"/><path d="M10 20v-4h4v4"/></svg>',
         pump: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v16"/><path d="M3 21h13"/><path d="M7 7h5v4H7z"/><path d="M15 9h2a2 2 0 0 1 2 2v6a1.5 1.5 0 0 0 3 0V8l-3-3"/></svg>'

@@ -45,7 +45,7 @@ Deno.serve(async (req) => {
       if (to.length < 10) { out.push({ id: m.id, ok: false, error: "bad_number" }); continue; }
       const payload: any = { messaging_product: "whatsapp", to };
       if (cfg.template) {
-        const params = (Array.isArray(m.params) ? m.params : []).slice(0, 8).map((t: unknown) => ({ type: "text", text: String(t ?? "").slice(0, 200) }));
+        const params = (Array.isArray(m.params) ? m.params : []).slice(0, 8).map((t: unknown) => ({ type: "text", text: String(t ?? "").replace(/[\n\r\t]+/g, " ").replace(/ {4,}/g, " ").trim().slice(0, 1000) }));
         payload.type = "template";
         payload.template = { name: cfg.template, language: { code: cfg.lang || "fa" }, components: params.length ? [{ type: "body", parameters: params }] : [] };
       } else {

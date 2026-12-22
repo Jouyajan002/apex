@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1e3a5f">
+<title>APEX Hospital — اپیکس هاسپیتل</title>
+<link rel="stylesheet" href="../store/assets/fonts/estedad.css">
+<link rel="stylesheet" href="../store/assets/fonts/vazirmatn.css">
+<link rel="stylesheet" href="../store/assets/css/all.min.css">
+<link rel="stylesheet" href="hos.css">
+</head>
+<body>
+<script>try{if(localStorage.getItem('apexhos:dark')==='1')document.body.classList.add('dark-mode')}catch(e){}</script>
+<!-- صفحهٔ بازشدنِ برنامه (مثلِ اپیکس استور منیجر) -->
+<div id="jouya-boot-loader" aria-hidden="true"><div class="jbl-inner">
+  <div class="jbl-logo hos-logo" role="img" aria-label="APEX Hospital"></div>
+  <div class="jbl-title">APEX Hospital<small>سیستم مدیریت شفاخانه و کلینیک</small></div>
+  <div class="jbl-spinner"></div>
+  <div class="jbl-text">در حال پردازش اطلاعات…</div>
+</div></div>
+<div id="hos-root"></div>
+<script src="__jouya_dec.js" onerror="console.warn('__jouya_dec.js not found (build may be unencrypted)')"></script>
+<script src="hos-core.js"></script>
+<script src="hos.js"></script>
+<script src="hos-sec1.js"></script>
+<script src="hos-sec2.js"></script>
+<script>setTimeout(function(){var l=document.getElementById('jouya-boot-loader');if(l){l.classList.add('out');setTimeout(function(){l.remove()},450)}},6000)</script>
+</body>
+</html>

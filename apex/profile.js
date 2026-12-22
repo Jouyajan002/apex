@@ -174,7 +174,7 @@
         var go = function (h) {
             try { if (window.JouyaSync && window.JouyaSync.pushNow) window.JouyaSync.pushNow(); } catch (e) {}
             B.rset(P + 'want_module', type);
-            var LA = window.APEX_LAUNCH_ANY, known = !!(A.moduleById && A.moduleById(type)), extra = type === 'education';
+            var LA = window.APEX_LAUNCH_ANY, known = !!(A.moduleById && A.moduleById(type)), extra = type === 'education' || type === 'hospital';
             if (LA && (!known || (extra && A.isNative && A.isNative()))) { setTimeout(function () { LA(type, h || null); }, 500); return; }   // (2.1.23) برنامهٔ تازه روی نسخهٔ نصب‌شدهٔ قبلی
             setTimeout(function () { if (h) A.handoffReload(h, type); else { B.rset(P + 'active_module', type); location.reload(); } }, 500);
         };
@@ -229,7 +229,7 @@
         }
     }
     // برنامه‌هایی که «ورود با نشستِ جدا» را می‌پذیرند (بی‌رمز)
-    var SESSION_APPS = { education: 1 };
+    var SESSION_APPS = { education: 1, hospital: 1 };
     function forkSession(type) {
         var S = B.session(); if (!S || !S.access_token) return Promise.reject(new Error('no_session'));
         return fetch(CFG.supabaseUrl + '/functions/v1/apex-session', { method: 'POST',
@@ -241,6 +241,7 @@
     function isGuestHere() {
         try { if (window.JouyaDemo && window.JouyaDemo.isActive && window.JouyaDemo.isActive()) return true; } catch (e) {}
         try { if (window.EDU && window.EDU.Auth && window.EDU.Auth.isGuest()) return true; } catch (e) {}
+        try { if (window.HOS && window.HOS.Auth && window.HOS.Auth.isGuest()) return true; } catch (e) {}
         return false;
     }
     // «برنامه‌های من»: برنامه‌های همین حساب + برنامه‌هایی که روی همین دستگاه باز است؛ در حالتِ مهمان همهٔ برنامه‌ها
@@ -321,7 +322,7 @@
         return appsList().map(function (x) {
             var m = modById(x.type), cur = x.type === MOD;
             return '<button type="button" class="apx-pp-b' + (cur ? ' cur' : '') + '" data-biz="' + esc(x.type) + '">' +
-                '<i class="fas ' + (m.icon === 'pump' ? 'fa-gas-pump' : m.icon === 'education' ? 'fa-graduation-cap' : 'fa-store') + '"></i><span>' + esc(m.title) +
+                '<i class="fas ' + (m.icon === 'pump' ? 'fa-gas-pump' : m.icon === 'education' ? 'fa-graduation-cap' : m.icon === 'hospital' ? 'fa-hospital' : 'fa-store') + '"></i><span>' + esc(m.title) +
                 (x.name ? ' <span style="opacity:.7">· ' + esc(x.name) + '</span>' : '') + '</span>' +
                 '<small>' + (cur ? 'فعال' : x.add ? '<i class="fas fa-plus"></i> افزودن' : x.guest ? 'مهمان' : (x.role ? esc(B.roleFa(x.role)) : '')) + '</small></button>';
         }).join('');
@@ -329,7 +330,7 @@
     function section() {
         var u = B.user ? B.user() : { role: B.role(), name: '', login: '' };
         var who = u.name || (u.role === 'owner' ? '' : u.login) || '';
-        var staffUI = MOD !== 'education';   // ورودِ کاربرِ کارمند فعلاً در استور و پمپ
+        var staffUI = MOD !== 'education' && MOD !== 'hospital';   // ورودِ کاربرِ کارمند فعلاً در استور و پمپ
         return '<div class="apx-pp" id="apx-pp">' +
             (staffUI ? '<div class="apx-pp-row"><span>' + (who ? esc(who) + ' — ' : '') + 'نقش: <b>' + esc(B.roleFa(u.role)) + '</b></span>' +
             '<button type="button" class="apx-pp-l pri" data-a="login"><i class="fas fa-right-to-bracket"></i> ورودِ کاربر</button></div>' : '') +

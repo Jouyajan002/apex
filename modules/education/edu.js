@@ -93,15 +93,33 @@
         name: '', phone: '', address: '', logo: '', year: '', currency: 'افغانی',
         startTime: '07:30', lateAfter: '07:45', endTime: '12:30', periods: 6, days: [6, 0, 1, 2, 3],
         notifyIn: true, notifyOut: true, notifyAbsent: true, notifyLate: false,
+        // (2.1.25) متن‌های رسمی؛ همه قابلِ ویرایش در «تنظیمات ← واتساپ» و پیش از هر ارسال
+        tplIn: 'السلام علیکم محترم {guardian}،\nبه اطلاع می‌رساند که فرزند گرامی شما {student}، متعلم {class}، امروز {date} ساعت {time} به {school} حاضر شد.\nبا احترام\nادارهٔ {school}',
+        tplOut: 'السلام علیکم محترم {guardian}،\nبه اطلاع می‌رساند که فرزند گرامی شما {student}، متعلم {class}، امروز {date} ساعت {time} از {school} رخصت شد.\nبا احترام\nادارهٔ {school}',
+        tplAbsent: 'السلام علیکم محترم {guardian}،\nبه اطلاع می‌رساند که فرزند گرامی شما {student}، متعلم {class}، امروز {date} در {school} غیرحاضر بود.\nدر صورت داشتن عذر، لطفاً ادارهٔ مکتب را در جریان قرار دهید.\nبا احترام\nادارهٔ {school}',
+        tplLate: 'السلام علیکم محترم {guardian}،\nبه اطلاع می‌رساند که فرزند گرامی شما {student}، متعلم {class}، امروز {date} با تأخیر، ساعت {time} به {school} رسید.\nلطفاً در حاضر شدن به‌موقع همکاری فرمایید.\nبا احترام\nادارهٔ {school}',
+        tplFee: 'السلام علیکم محترم {guardian}،\nبه اطلاع می‌رساند که باقی‌ماندهٔ فیس فرزند گرامی شما {student}، متعلم {class}، مبلغ {amount} {currency} می‌باشد.\nخواهشمندیم در اولین فرصت جهت پرداخت آن اقدام فرمایید.\nبا احترام\nادارهٔ مالی {school}',
+        tplResult: 'السلام علیکم محترم {guardian}،\nنتیجهٔ امتحان «{exam}» فرزند گرامی شما {student}، متعلم {class}، قرار ذیل است:\nمجموع نمرات: {total} از {max}\nفیصدی: {percent}٪\nدرجه: {grade}\nبا احترام\nادارهٔ {school}',
+        tplPay: 'السلام علیکم محترم {guardian}،\nمبلغ {amount} {currency} بابت فیس فرزند گرامی شما {student} به تاریخ {date} دریافت گردید.\nشمارهٔ رسید: {receipt}\nباقی‌ماندهٔ فیس: {balance} {currency}\nاز همکاری شما سپاسگزاریم.\nادارهٔ مالی {school}',
+        tplNotice: 'السلام علیکم محترم {guardian}،\n{title}\n{text}\nبا احترام\nادارهٔ {school}',
+        tplMsg: 'السلام علیکم محترم {guardian}،\n\nبا احترام\nادارهٔ {school}',
+        tplStaff: 'السلام علیکم محترم {name}،\n\nبا احترام\nادارهٔ {school}',
+        nextStudent: 1001, nextStaff: 101, nextReceipt: 1
+    };
+    // متن‌های پیش‌فرضِ قبلی: اگر کاربر تغییرشان نداده بود، متنِ رسمیِ تازه به‌کار می‌رود (متنِ نوشتهٔ کاربر دست نمی‌خورد)
+    var OLD_TPL = {
         tplIn: 'محترم {guardian}، فرزندِ شما {student} ساعتِ {time} وارد {school} شد.',
         tplOut: 'محترم {guardian}، فرزندِ شما {student} ساعتِ {time} از {school} خارج شد.',
         tplAbsent: 'محترم {guardian}، فرزندِ شما {student} امروز ({date}) در {school} غیرحاضر است. لطفاً با مکتب تماس بگیرید.',
         tplLate: 'محترم {guardian}، فرزندِ شما {student} امروز با تأخیر (ساعتِ {time}) به {school} رسید.',
         tplFee: 'محترم {guardian}، باقیِ فیسِ {student} در {school} مبلغِ {amount} {currency} است. لطفاً در اولین فرصت پرداخت کنید.',
-        tplResult: 'محترم {guardian}، نتیجهٔ {exam} فرزندِ شما {student}: مجموع {total} از {max} ({percent}٪) — {grade}.',
-        nextStudent: 1001, nextStaff: 101, nextReceipt: 1
+        tplResult: 'محترم {guardian}، نتیجهٔ {exam} فرزندِ شما {student}: مجموع {total} از {max} ({percent}٪) — {grade}.'
     };
-    function settings() { return Object.assign({}, DEF, DB.get('settings', 'main') || {}); }
+    function settings() {
+        var o = Object.assign({}, DEF, DB.get('settings', 'main') || {});
+        Object.keys(OLD_TPL).forEach(function (k) { if (String(o[k] || '').trim() === OLD_TPL[k]) o[k] = DEF[k]; });
+        return o;
+    }
     function saveSettings(o) { var s = Object.assign(DB.get('settings', 'main') || {}, o, { id: 'main' }); DB.put('settings', s); }
     function nextCode(kind) {
         var s = settings(), k = kind === 'staff' ? 'nextStaff' : kind === 'receipt' ? 'nextReceipt' : 'nextStudent';
@@ -151,6 +169,48 @@
         if (extra) for (var k in extra) o[k] = extra[k];
         return o;
     }
+    // ═════════════ واتساپ: متنِ آماده، رسمی و قابلِ ویرایش پیش از هر ارسال (2.1.25) ═════════════
+    var WL = { guardian: 'نام ولی', student: 'نام متعلم', 'class': 'صنف', school: 'نام مکتب', date: 'تاریخ', time: 'ساعت', currency: 'واحد پول', amount: 'مبلغ',
+        exam: 'نام امتحان', total: 'مجموع نمرات', max: 'نمرهٔ کامل', percent: 'فیصدی', grade: 'درجه', receipt: 'شمارهٔ رسید', balance: 'باقی‌مانده', name: 'نام', title: 'عنوان', text: 'متن' };
+    function toLab(t) { return String(t || '').replace(/\{(\w+)\}/g, function (m, k) { return WL[k] ? '[' + WL[k] + ']' : m; }); }
+    function labToKeys(t) { var r = String(t || ''); Object.keys(WL).forEach(function (k) { r = r.split('[' + WL[k] + ']').join('{' + k + '}'); }); return r; }
+    function fromLab(t, v) { return WA.fill(labToKeys(t), v || {}); }
+    function oneLine(t) { return String(t || '').replace(/\s*\n+\s*/g, ' ').replace(/\s{2,}/g, ' ').trim(); }
+    function waDone(x, n) {
+        var w = n || 'پیام';
+        toast(x.sent ? fa(x.sent) + ' ' + w + ' فرستاده شد.' : fa(x.queued) + ' ' + w + ' آمادهٔ ارسال است.', false, x.sent || !x.queued ? null : { label: 'ارسال', fn: function () { UI.go('wa'); } });
+    }
+    // o: { title, tpl, rows: [{ to, v, sid, kind, name }], kind, word, onSent(msgs, x) }
+    function waCompose(o) {
+        var seen = {}, rows = (o.rows || []).filter(function (r) { if (!r || !r.to) return false; var k = WA.intl(r.to); if (k.length < 10 || seen[k + '|' + (r.sid || '')]) return false; seen[k + '|' + (r.sid || '')] = 1; return true; });
+        if (!rows.length) { toast('شمارهٔ واتساپ برای فرستادن ثبت نشده است.', true); return null; }
+        var one = rows.length === 1, start = one ? WA.fill(o.tpl, rows[0].v) : toLab(o.tpl);
+        var who = one ? '<b>' + esc(rows[0].name || rows[0].v.guardian || '') + '</b> <span class="ph">' + esc(rows[0].to) + '</span>' : '<b>' + fa(rows.length) + '</b> گیرنده';
+        var d = dlg({ title: o.title || 'پیامِ واتساپ', body:
+                '<div class="wa-to"><i class="fab fa-whatsapp"></i><span>' + (one ? 'گیرنده: ' : 'گیرندگان: ') + who + '</span></div>' +
+                '<label class="fl">متنِ پیام (قابلِ ویرایش)</label><textarea class="in wa-txt" id="wc-t" rows="' + (window.innerWidth < 600 ? 8 : 9) + '">' + esc(start) + '</textarea>' +
+                (one ? '' : '<p class="muted wa-hint">کلمه‌های داخلِ [ ] برای هر گیرنده خودکار نوشته می‌شود.</p><label class="fl">پیش‌نمایش (گیرندهٔ اول: ' + esc(rows[0].v.student || rows[0].name || '') + ')</label><div class="wa-pv" id="wc-pv"></div>'),
+            buttons: [{ label: '<i class="fab fa-whatsapp"></i>ارسال', cls: 'wa', fn: function () {
+                var t = d.$('#wc-t').value.replace(/\s+$/, ''); if (!t.trim()) { toast('متنِ پیام را بنویسید.', true); return false; }
+                var msgs = rows.map(function (r) { var text = one ? t : fromLab(t, r.v); return { to: r.to, text: text, params: [oneLine(text)], sid: r.sid || null, kind: r.kind || o.kind || 'msg' }; });
+                d.close();
+                if (one && !WA.auto()) {
+                    WA.open(msgs[0].to, msgs[0].text);
+                    try { DB.putMany('walog', [{ to: msgs[0].to, text: msgs[0].text, params: msgs[0].params, sid: msgs[0].sid, kind: msgs[0].kind, status: 'sent', at: Date.now(), sentAt: Date.now() }]); } catch (e) {}
+                    if (o.onSent) o.onSent(msgs, { sent: 1, queued: 1 });
+                    return;
+                }
+                WA.queue(msgs).then(function (x) { waDone(x, o.word); if (o.onSent) o.onSent(msgs, x); });
+            } }, { label: 'انصراف' }],
+            onOpen: function (dd) {
+                var pv = dd.$('#wc-pv'); if (!pv) return;
+                var up = function () { pv.textContent = fromLab(dd.$('#wc-t').value, rows[0].v); };
+                dd.$('#wc-t').addEventListener('input', up); up();
+            } });
+        return d;
+    }
+    UI.waCompose = waCompose; UI.waDone = waDone; UI.waLab = { toLab: toLab, labToKeys: labToKeys, oneLine: oneLine, WL: WL };
+
     UI.d = { DEF: DEF, settings: settings, saveSettings: saveSettings, nextCode: nextCode, classes: classes, cls: cls, clsName: clsName, students: students, inClass: inClass, staff: staff,
         stuFee: stuFee, balance: balance, balances: balances, attRec: attRec, markOf: markOf, setMark: setMark, dayStats: dayStats, grade: grade, vars: vars };
     var MK = { p: 'حاضر', a: 'غایب', l: 'تأخیر', e: 'رخصت' };

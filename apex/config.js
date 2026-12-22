@@ -48,7 +48,10 @@ window.APEX_CONFIG = {
           legacyRepo: 'Jouyajan002/apex-pump-station-manager' },
         { id: 'education', title: 'اپیکس ایجوکیشن', short: 'مکتب و آموزشگاه',
           subtitle: 'مکتب و مرکزِ آموزشی: متعلمین، حاضری، فیس، امتحانات و واتساپِ والدین',
-          bizLabel: 'نامِ مکتب یا مرکزِ آموزشی', icon: 'education', storagePrefix: 'apexedu:', idbName: 'apexedu_store' }
+          bizLabel: 'نامِ مکتب یا مرکزِ آموزشی', icon: 'education', storagePrefix: 'apexedu:', idbName: 'apexedu_store' },
+        { id: 'hospital', title: 'اپیکس هاسپیتل', short: 'شفاخانه و کلینیک',
+          subtitle: 'شفاخانه و کلینیک: مریضان، نوبت و معاینه، لابراتوار، دواخانه، بستر و بل',
+          bizLabel: 'نامِ شفاخانه یا کلینیک', icon: 'hospital', storagePrefix: 'apexhos:', idbName: 'apexhos_store' }
     ],
 
     // ══════════ ساخت و بروزرسانی (ابزارِ بیلد پر می‌کند) ══════════

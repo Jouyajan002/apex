@@ -36,7 +36,7 @@
                 var p = DB.put('pay', { sid: s, amount: a, date: dt || E.today(), method: val(d, 'pf-m'), note: val(d, 'pf-n'), no: D.nextCode('receipt') });
                 d.close(); toast('دریافت ثبت شد — رسید ' + fa(p.no) + '.');
                 if (d.$('#pf-pr').checked) receipt(p);
-                if (d.$('#pf-wa').checked) { var st = DB.get('students', s); if (st && st.phone) { var text = 'محترم ' + (st.guardian || 'والدِ محترم') + '، مبلغِ ' + money(a) + ' ' + (D.settings().currency || '') + ' بابتِ فیسِ ' + st.name + ' در ' + (D.settings().name || 'مکتب') + ' دریافت شد (رسید ' + fa(p.no) + '). باقیِ فعلی: ' + money(D.balance(s)) + '.'; WA.queue([{ to: st.phone, text: text, params: [text], sid: s, kind: 'fee' }]); } }
+                if (d.$('#pf-wa').checked) { var st = DB.get('students', s); if (st && st.phone) UI.waCompose({ title: 'رسیدِ فیس به واتساپ', tpl: D.settings().tplPay, kind: 'fee', rows: [{ to: st.phone, sid: s, kind: 'fee', name: st.guardian || st.name, v: D.vars(st, { amount: money(a), date: E.jdate(p.date), receipt: fa(p.no), balance: money(D.balance(s)) }) }] }); else toast('شمارهٔ واتساپِ والدین ثبت نشده است.', true); }
             } }, { label: 'انصراف' }],
             onOpen: function (dd) { bindPicker(dd, 'pf-s', function (id) { var b = D.balance(id); dd.$('#pf-b').innerHTML = 'باقیِ فیس: <b style="color:' + (b > 0 ? 'var(--bad)' : 'var(--ok)') + '">' + money(b) + ' ' + cur() + '</b>'; if (b > 0 && !dd.$('#pf-a').value) dd.$('#pf-a').value = b; }); } });
     }
@@ -86,9 +86,9 @@
     function remind(ids, bal) {
         if (H.ro()) return;
         var set = D.settings();
-        var msgs = ids.map(function (id) { var s = DB.get('students', id); if (!s || !s.phone) return null; var text = WA.fill(set.tplFee, D.vars(s, { amount: money(bal[id] || D.balance(id)) })); return { to: s.phone, text: text, params: [text], sid: id, kind: 'fee' }; }).filter(Boolean);
-        if (!msgs.length) { toast('برای انتخاب‌شده‌ها شمارهٔ واتساپ ثبت نشده است.', true); return; }
-        WA.queue(msgs).then(function (x) { toast(x.sent ? fa(x.sent) + ' یادآوری فرستاده شد.' : fa(x.queued) + ' یادآوری آمادهٔ ارسال است.', false, x.sent ? null : { label: 'ارسال', fn: function () { UI.go('wa'); } }); });
+        var rows = ids.map(function (id) { var s = DB.get('students', id); if (!s || !s.phone) return null; return { to: s.phone, v: D.vars(s, { amount: money(bal[id] || D.balance(id)) }), sid: id, kind: 'fee', name: s.guardian || s.name }; }).filter(Boolean);
+        if (!rows.length) { toast('برای انتخاب‌شده‌ها شمارهٔ واتساپ ثبت نشده است.', true); return; }
+        UI.waCompose({ title: 'یادآوریِ فیس به والدین', tpl: set.tplFee, rows: rows, kind: 'fee', word: 'یادآوری' });
     }
     UI.reg('fees', { title: 'امور مالی', render: function (el, arg) {
         if (arg && arg.tab) FQ.tab = arg.tab;
@@ -239,9 +239,9 @@
         $('#x-wa', el).onclick = function () {
             if (H.ro()) return;
             var R2 = results(x), set = D.settings();
-            var msgs = R2.rows.filter(function (r) { return r.any && r.s.phone; }).map(function (r) { var text = WA.fill(set.tplResult, D.vars(r.s, { exam: x.title, total: fa(r.tot), max: fa(R2.max), percent: fa(r.pct), grade: r.g })); return { to: r.s.phone, text: text, params: [text], sid: r.s.id, kind: 'result' }; });
-            if (!msgs.length) { toast('نمره یا شمارهٔ واتساپی برای فرستادن نیست.', true); return; }
-            ask('نتیجهٔ ' + fa(msgs.length) + ' متعلم به والدین فرستاده شود؟', 'ارسال').then(function (ok) { if (ok) WA.queue(msgs).then(function (q) { toast(q.sent ? fa(q.sent) + ' پیام فرستاده شد.' : fa(q.queued) + ' پیام آمادهٔ ارسال است.', false, q.sent ? null : { label: 'ارسال', fn: function () { UI.go('wa'); } }); }); });
+            var rows = R2.rows.filter(function (r) { return r.any && r.s.phone; }).map(function (r) { return { to: r.s.phone, v: D.vars(r.s, { exam: x.title, total: fa(r.tot), max: fa(R2.max), percent: fa(r.pct), grade: r.g }), sid: r.s.id, kind: 'result', name: r.s.guardian || r.s.name }; });
+            if (!rows.length) { toast('نمره یا شمارهٔ واتساپی برای فرستادن نیست.', true); return; }
+            UI.waCompose({ title: 'نتیجهٔ امتحان «' + x.title + '» به والدین', tpl: set.tplResult, rows: rows, kind: 'result' });
         };
     } });
 
@@ -331,17 +331,22 @@
             buttons: [{ label: 'ثبت', cls: 'pri', fn: function () {
                 var t = val(d, 'n-t'), b = val(d, 'n-b'), c = val(d, 'n-c'); if (!t || !b) { toast('عنوان و متن را بنویسید.', true); return false; }
                 var n = { title: t, body: b, target: c, date: E.today(), sent: 0 };
-                if (d.$('#n-wa').checked) n.sent = sendNotice(n);
-                DB.put('notices', n); d.close();
+                var wa = d.$('#n-wa').checked;
+                n = DB.put('notices', n) || n; d.close();
+                if (wa) sendNotice(n);
             } }, { label: 'انصراف' }] });
     }
     UI.noticeForm = noticeForm;
     function sendNotice(n) {
+        // (2.1.25) متنِ رسمیِ اعلان، قابلِ ویرایش پیش از ارسال؛ شمارِ ارسال پس از «ارسال» ثبت می‌شود
         var seen = {}, st = D.settings();
-        var msgs = D.students().filter(function (s) { return (!n.target || s.classId === n.target) && s.phone; }).filter(function (s) { var k = WA.intl(s.phone); if (seen[k]) return false; seen[k] = 1; return true; })
-            .map(function (s) { var text = (st.name ? st.name + ' — ' : '') + n.title + '\n' + n.body; return { to: s.phone, text: text, params: [text], sid: s.id, kind: 'notice' }; });
-        WA.queue(msgs).then(function (x) { toast(x.sent ? fa(x.sent) + ' پیام فرستاده شد.' : fa(x.queued) + ' پیام آمادهٔ ارسال است.', false, x.sent || !x.queued ? null : { label: 'ارسال', fn: function () { UI.go('wa'); } }); });
-        return msgs.length;
+        var rows = D.students().filter(function (s) { return (!n.target || s.classId === n.target) && s.phone; }).filter(function (s) { var k = WA.intl(s.phone); if (seen[k]) return false; seen[k] = 1; return true; })
+            .map(function (s) { return { to: s.phone, v: D.vars(s, { title: n.title, text: n.body }), sid: s.id, kind: 'notice', name: s.guardian || s.name }; });
+        if (!rows.length) { toast('برای این اعلان شمارهٔ واتساپی ثبت نشده است.', true); return 0; }
+        UI.waCompose({ title: 'فرستادنِ اعلان به والدین', tpl: st.tplNotice, rows: rows, kind: 'notice', onSent: function (msgs) {
+            var cur = n.id ? DB.get('notices', n.id) : null; if (cur) { cur.sent = (cur.sent || 0) + msgs.length; DB.put('notices', cur); }
+        } });
+        return 0;
     }
     UI.reg('notices', { title: 'اعلانات', render: function (el) {
         var l = DB.all('notices').sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
@@ -351,7 +356,7 @@
         }).join('') + '</tbody></table></div>' : '<div class="card">' + H.empty('fa-bullhorn', 'هنوز اعلانی ثبت نشده است.') + '</div>'));
         UI.bindRows(body, null, function (id) { var n = DB.get('notices', id); return [
             { icon: 'fa-print', label: 'چاپ', fn: function () { H.printHTML(n.title, '<div style="white-space:pre-wrap;line-height:2.2;font-size:15px">' + esc(n.body) + '</div>'); } },
-            { icon: 'fa-whatsapp', fab: true, label: 'فرستادنِ دوباره به والدین', fn: function () { if (H.ro()) return; ask('این اعلان دوباره به والدین فرستاده شود؟', 'ارسال').then(function (ok) { if (ok) { n.sent = (n.sent || 0) + sendNotice(n); DB.put('notices', n); } }); } },
+            { icon: 'fa-whatsapp', fab: true, label: 'فرستادنِ دوباره به والدین', fn: function () { if (H.ro()) return; sendNotice(n); } },
             '-', { icon: 'fa-trash-can', label: 'حذف', danger: true, fn: function () { if (H.ro()) return; ask('این اعلان حذف شود؟', 'حذف', true).then(function (ok) { if (ok) DB.del('notices', id); }); } }]; });
     } });
 
@@ -481,8 +486,8 @@
             var ws = WA.status || {}, mode = E.lget('wa_mode') || 'auto';
             h += '<h3><i class="fab fa-whatsapp" style="color:#16a34a"></i>چه پیام‌هایی به والدین برود</h3>' +
                 [['notifyIn', 'ورودِ فرزند به مکتب'], ['notifyOut', 'خروجِ فرزند از مکتب'], ['notifyLate', 'تأخیر (به‌جای پیامِ ورود)'], ['notifyAbsent', 'غیرحاضری (با دکمه در حاضریِ صنف)']].map(function (x) { return '<label class="chk"><input type="checkbox" class="st-n" data-k="' + x[0] + '"' + (st[x[0]] ? ' checked' : '') + '> ' + x[1] + '</label>'; }).join('') +
-                '<h3 style="margin-top:16px">متنِ پیام‌ها</h3><p class="muted" style="margin:0 0 6px;line-height:2">این کلمه‌ها خودکار جای‌گذاری می‌شوند: {student} نامِ متعلم، {guardian} نامِ سرپرست، {class} صنف، {time} ساعت، {date} تاریخ، {school} نامِ مکتب، {amount} مبلغ، {currency} واحدِ پول.</p>' +
-                [['tplIn', 'ورود'], ['tplOut', 'خروج'], ['tplLate', 'تأخیر'], ['tplAbsent', 'غیرحاضری'], ['tplFee', 'یادآوریِ فیس'], ['tplResult', 'نتیجهٔ امتحان (+ {exam} {total} {max} {percent} {grade})']].map(function (x) { return '<label class="fl">' + x[1] + '</label><textarea class="in st-tpl" data-k="' + x[0] + '" rows="2">' + esc(st[x[0]]) + '</textarea>'; }).join('') +
+                '<h3 style="margin-top:16px">متنِ پیام‌ها</h3><p class="muted" style="margin:0 0 6px;line-height:2">کلمه‌های داخلِ [ ] برای هر متعلم خودکار نوشته می‌شود؛ مثلاً [نام متعلم]، [نام ولی]، [صنف]، [تاریخ]، [ساعت]، [نام مکتب]، [مبلغ]، [واحد پول]. پیش از هر ارسال هم متن را می‌توانید ویرایش کنید.</p>' +
+                [['tplIn', 'ورود'], ['tplOut', 'خروج'], ['tplLate', 'تأخیر'], ['tplAbsent', 'غیرحاضری'], ['tplFee', 'یادآوریِ فیس'], ['tplPay', 'رسیدِ فیس'], ['tplResult', 'نتیجهٔ امتحان'], ['tplNotice', 'اعلان'], ['tplMsg', 'پیامِ عمومی به والدین'], ['tplStaff', 'پیام به استادان و کارمندان']].map(function (x) { return '<label class="fl">' + x[1] + '</label><textarea class="in st-tpl" data-k="' + x[0] + '" rows="4">' + esc(UI.waLab.toLab(st[x[0]])) + '</textarea>'; }).join('') +
                 '<div class="bar" style="margin-top:10px"><button class="btn pri" id="st-save">ذخیرهٔ پیام‌ها</button></div></div><div class="card">' +
                 '<h3><i class="fas fa-paper-plane"></i>روشِ ارسال</h3>' +
                 '<label class="chk"><input type="radio" name="wm" value="manual"' + (mode === 'manual' || !ws.enabled ? ' checked' : '') + '> با برنامهٔ واتساپِ همین دستگاه (برای هر پیام، واتساپ باز می‌شود و شما «ارسال» را می‌زنید)</label>' +
@@ -515,7 +520,7 @@
             var o = {};
             if (STAB === 'school') { o = { name: val({ $: function (s) { return $(s, el); } }, 'st-name'), phone: $('#st-phone', el).value.trim(), owner: $('#st-owner', el).value.trim(), address: $('#st-addr', el).value.trim(), year: $('#st-year', el).value.trim(), currency: $('#st-cur', el).value.trim() }; }
             else if (STAB === 'att') { o = { startTime: $('#st-start', el).value, lateAfter: $('#st-late', el).value, endTime: $('#st-end', el).value, periods: Math.max(1, Math.min(12, E.num($('#st-per', el).value) || 6)), days: $$('.st-day', el).filter(function (c) { return c.checked; }).map(function (c) { return +c.value; }) }; }
-            else if (STAB === 'wa') { $$('.st-n', el).forEach(function (c) { o[c.getAttribute('data-k')] = c.checked; }); $$('.st-tpl', el).forEach(function (t) { o[t.getAttribute('data-k')] = t.value.trim() || UI.d.DEF[t.getAttribute('data-k')]; }); }
+            else if (STAB === 'wa') { $$('.st-n', el).forEach(function (c) { o[c.getAttribute('data-k')] = c.checked; }); $$('.st-tpl', el).forEach(function (t) { o[t.getAttribute('data-k')] = UI.waLab.labToKeys(t.value.trim()) || UI.d.DEF[t.getAttribute('data-k')]; }); }
             D.saveSettings(o); toast('ذخیره شد.');
             var n = document.getElementById('e-sname'); if (n && o.name) n.textContent = o.name;
         };
