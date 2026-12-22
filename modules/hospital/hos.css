@@ -341,3 +341,35 @@ body.dark-mode .bed.on{background:rgba(220,38,38,.12);border-color:rgba(220,38,3
 .tchk label{display:flex;gap:6px;align-items:center;font-size:13px;cursor:pointer}.tchk h5{grid-column:1/-1;margin:6px 0 2px;color:var(--org);font-size:12.5px}
 .lab-flag{color:var(--bad);font-weight:800}
 .sumbox{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--soft);border-radius:12px;padding:10px 12px;margin:8px 0;font-weight:700}
+
+/* (2.1.26) صفحهٔ اصلی روی کمپیوتر (مثلِ استور منیجر): همه‌چیز در یک صفحه، بدونِ اسکرولِ صفحه؛
+   اندازه‌ها با ارتفاعِ صفحه کوچک/بزرگ می‌شوند و اگر جای یک فهرستِ بلند باز هم کم بود، فقط داخلِ همان کارت اسکرول می‌شود. */
+@media (min-width:1101px) and (min-height:540px){
+  .e-dash{height:calc(100vh - 44px);height:calc(100dvh - 44px);box-sizing:border-box;overflow:hidden;display:flex;flex-direction:column;
+    padding:clamp(8px,1.6vh,14px) 18px calc(58px + clamp(8px,1.6vh,14px) + env(safe-area-inset-bottom))}
+  .e-dash>#e-banner{flex:0 0 auto}
+  .e-dash>#e-banner>.card{margin-bottom:clamp(8px,1.4vh,14px);padding-top:clamp(6px,1.1vh,14px);padding-bottom:clamp(6px,1.1vh,14px)}
+  .e-dash .dash-grid{flex:1 1 auto;min-height:0;align-items:stretch;gap:clamp(8px,1.6vh,14px)}
+  .e-dash .dash-col{min-height:0;gap:clamp(7px,1.3vh,14px);overflow:hidden}
+  .e-dash .dash-col>*{flex:0 0 auto}
+  .e-dash .dash-col>.card{display:flex;flex-direction:column;min-height:0;padding:clamp(7px,1.4vh,14px) 16px}
+  .e-dash .dash-col>.card h3{flex:0 0 auto;margin-bottom:clamp(3px,.9vh,10px);font-size:clamp(13.5px,1.9vh,15.5px)}
+  .e-dash .dash-col>.card>.kv,.e-dash .dash-col>.card>.feed,.e-dash .dash-col>.card>.lists{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+  .e-dash .biz-row{margin-bottom:0}
+  .e-dash .biz-row .bi{width:clamp(32px,4.8vh,42px);height:clamp(32px,4.8vh,42px);flex-basis:clamp(32px,4.8vh,42px)}
+  .e-dash .biz-row b{font-size:clamp(16px,2.4vh,20px)}
+  .e-dash .kv .r{padding:clamp(1px,.55vh,10px) 2px;line-height:1.3}
+  .e-dash .kv .r span{font-size:clamp(12.5px,1.75vh,13.5px)}
+  .e-dash .kv .r b{font-size:clamp(14px,2vh,16px)}
+  .e-dash .gsearch{margin:0;height:clamp(34px,5.2vh,44px)}
+  .e-dash .qa{gap:clamp(3px,1.1vh,12px) 8px}
+  .e-dash .qa button{gap:clamp(2px,.7vh,7px);padding:2px;font-size:clamp(11.5px,1.65vh,12.5px)}
+  .e-dash .qa .qi{width:clamp(30px,5vh,44px);height:clamp(30px,5vh,44px);font-size:clamp(14px,2.1vh,17px)}
+  .e-dash .lists{gap:clamp(4px,.8vh,8px)}
+  .e-dash .lists button{padding:clamp(4px,1vh,10px) 12px}
+  .e-dash .feed .it{padding:clamp(3px,.8vh,8px) 0}
+  /* نمودار و «بخش‌ها» (ستونِ میانه) و «آخرین نوبت‌ها» (ستونِ چپ) باقیِ جا را میانِ خود تقسیم می‌کنند */
+  .e-dash .dash-col>.card.dc-chart{flex:1 1 0;min-height:clamp(96px,17vh,230px)}
+  .e-dash .dchart{flex:1 1 auto;height:auto!important;min-height:50px}
+  .e-dash .dash-col>.card.dc-deps,.e-dash .dash-col>.card.dc-feed{flex:1 1 0;min-height:clamp(90px,15vh,200px)}
+}

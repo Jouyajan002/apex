@@ -392,6 +392,119 @@
 })();
 
 // ════════════════════════════════════════════════════════════════════════════════
+//  (APEX 2.1.26 — پمپ استیشن) باقی‌ماندهٔ تغییراتِ ۲.۱.۲ استور منیجر، مثلِ همان‌جا:
+//   ۱) ویرایشِ ذخیره از لیستِ انتخاب و برگشت به همان لیست با حالتِ انتخاب
+//   ۲) چرخِ موس عددِ فیلدهای عددی را عوض نکند
+//   ۳) تقویم: تاریخِ میلادی در فیلد همان‌طور که انتخاب شده دیده می‌شود؛ مقدارِ ذخیره‌شده
+//      (و همهٔ ترتیب‌ها، گزارش‌ها و محاسبات) همان معادلِ شمسی می‌ماند.
+//  هیچ محاسبه‌ای تغییر نمی‌کند.
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    if (typeof document === 'undefined' || window.__apex212) return;
+    window.__apex212 = true;
+    var css = document.createElement('style');
+    css.id = 'apex-212-css';
+    css.textContent =
+        '.apx-pick-edit{margin-inline-start:6px;border:1px solid #cbd5e1;background:#fff;color:#1e3a5f;border-radius:8px;padding:4px 9px;font-size:12px;cursor:pointer;}' +
+        '.apx-pick-edit:hover{background:#eef2ff;}';
+    (document.head || document.documentElement).appendChild(css);
+
+    // ─────────────── ۱) ویرایشِ جنس از لیستِ انتخاب (گدام) ───────────────
+    window._apexPickEditProduct = function (id) {
+        window.__apexPickEdit = String(id);
+        if (typeof showProductForm === 'function') showProductForm(id);
+    };
+    // پس از ثبت/برگشت از فورمِ جنس: همان لیستِ انتخاب، با دکمه‌های «انتخاب» و دکمهٔ برگشت به بل
+    window._apexPickEditReturn = function () {
+        if (window.__apexPickEdit == null) return false;
+        window.__apexPickEdit = null;
+        var ret = (typeof _productPickerReturnSection !== 'undefined') ? _productPickerReturnSection : null;
+        if (typeof showSection === 'function') showSection('products-list');
+        if (typeof loadProductsList === 'function') loadProductsList();
+        setTimeout(function () { try { if (ret && typeof _setupPickerBackButton === 'function') _setupPickerBackButton('products-list', ret); } catch (e) {} }, 0);
+        return true;
+    };
+
+    // ─────────────── ۲) چرخِ موس روی فیلدِ عددی ───────────────
+    document.addEventListener('wheel', function (e) {
+        var el = document.activeElement;
+        if (el && el.tagName === 'INPUT' && String(el.type).toLowerCase() === 'number' && (e.target === el || (el.contains && el.contains(e.target)))) {
+            try { el.blur(); } catch (er) {}
+        }
+    }, { passive: true, capture: true });
+
+    // ─────────────── ۵) تاریخِ میلادی در فیلدِ تاریخ ───────────────
+    var VD = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    var CAL_KEY = 'apx_cal_mode';
+    function latin(s) { try { return (typeof toEnglishDigits === 'function') ? toEnglishDigits(String(s)) : String(s); } catch (e) { return String(s); } }
+    function p2(n) { return (n < 10 ? '0' : '') + n; }
+    var RX = /^\s*(\d{3,4})\s*\/\s*(\d{1,2})\s*\/\s*(\d{1,2})(.*)$/;
+    function g2j(v) {            // میلادی → شمسی (برای همهٔ کدهایی که مقدار را می‌خوانند)
+        var m = RX.exec(latin(v || ''));
+        if (!m || parseInt(m[1], 10) < 1700 || typeof gregorianToJalali !== 'function') return v;
+        var j = gregorianToJalali(parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10));
+        return j[0] + '/' + p2(j[1]) + '/' + p2(j[2]) + m[4];
+    }
+    function j2g(v) {            // شمسی → میلادی (فقط برای نمایش در فیلد)
+        var m = RX.exec(latin(v || ''));
+        if (!m || parseInt(m[1], 10) >= 1700 || typeof jalaliToGregorian !== 'function') return v;
+        var g = jalaliToGregorian(parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10));
+        return g[0] + '/' + p2(g[1]) + '/' + p2(g[2]) + m[4];
+    }
+    function readModes() { try { return JSON.parse(localStorage.getItem(CAL_KEY) || '{}') || {}; } catch (e) { return {}; } }
+    function saveMode(id, mode) {
+        if (!id) return;
+        try { var m = readModes(); if (mode === 'g') m[id] = 'g'; else delete m[id]; localStorage.setItem(CAL_KEY, JSON.stringify(m)); } catch (e) {}
+    }
+    function install(el) {
+        if (!el || el.__apxCal || !VD || el.tagName !== 'INPUT') return;
+        el.__apxCal = true;
+        Object.defineProperty(el, 'value', {
+            configurable: true, enumerable: true,
+            get: function () { var v = VD.get.call(el); return el.__apxCalMode === 'g' ? g2j(v) : v; },
+            set: function (v) { VD.set.call(el, el.__apxCalMode === 'g' ? j2g(v) : v); }
+        });
+    }
+    function setMode(el, mode) {
+        if (!el) return;
+        install(el);
+        var canon = el.value;                 // مقدارِ شمسی (با حالتِ فعلی)
+        el.__apxCalMode = (mode === 'g') ? 'g' : 's';
+        el.value = canon;                     // نمایش با حالتِ تازه
+        saveMode(el.id, el.__apxCalMode);
+    }
+    function applySaved(el) {
+        if (!el || !el.id || el.__apxCal) return;
+        if (readModes()[el.id] === 'g') setMode(el, 'g');
+    }
+    window.apexCalSetMode = setMode;
+    // انتخاب از تقویمِ دوگانه: تبِ میلادی → فیلد میلادی می‌ماند؛ تبِ شمسی → شمسی
+    if (typeof window.selectDualCalDate === 'function' && !window.selectDualCalDate.__apx212) {
+        var _origSel = window.selectDualCalDate;
+        window.selectDualCalDate = function (btn, mode, targetInputId) {
+            var el = document.getElementById(targetInputId);
+            if (el) {
+                install(el);
+                el.__apxCalMode = (mode === 'miladi') ? 'g' : 's';
+                saveMode(el.id, el.__apxCalMode);
+            }
+            return _origSel.apply(this, arguments);
+        };
+        window.selectDualCalDate.__apx212 = true;
+    }
+    if (typeof window.openDualCalendarPicker === 'function' && !window.openDualCalendarPicker.__apx212) {
+        var _origOpen = window.openDualCalendarPicker;
+        window.openDualCalendarPicker = function (targetInputId) {
+            try { applySaved(document.getElementById(targetInputId)); } catch (e) {}
+            return _origOpen.apply(this, arguments);
+        };
+        window.openDualCalendarPicker.__apx212 = true;
+    }
+    // فیلدهایی که قبلاً میلادی انتخاب شده‌اند، از ابتدا میلادی نمایش داده شوند
+    try { Object.keys(readModes()).forEach(function (id) { applySaved(document.getElementById(id)); }); } catch (e) {}
+})();
+
+// ════════════════════════════════════════════════════════════════════════════════
 //  (APEX 2.1.4 — پمپ استیشن) کارمند: «تعریف نقش و دسترسی» (نام نقش، نام کاربری، پسورد و ۶۶ صلاحیت)
 //  با انتخابِ کتگوری «کارمند» در فورمِ ثبت شخص، دکمهٔ «تعریف نقش و دسترسی» دیده می‌شود.
 //  صفحهٔ نقش داخلِ همین فورم باز می‌شود و عنوانِ پنجره «تعریف نقش» می‌شود. صلاحیت‌ها اول در

@@ -262,7 +262,8 @@ async def pending_codes(b, mod):
 async def run():
     async with async_playwright() as p:
         b = await p.chromium.launch()
-        await signup(b)
+        # (2.1.26) ساختِ اکانت فقط یک برنامه می‌گیرد؛ برنامه‌های دیگر از پروفایل اضافه می‌شوند → e2e_2126_addapp.py
+        # await signup(b)
         for mod in ['store', 'pump']:
             await pending_codes(b, mod)
             for W, dark in [(1366, False), (390, True)]:

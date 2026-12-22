@@ -575,6 +575,8 @@
                 if (isPicker) {
                     var pj = JSON.stringify({ id: p.id, name: p.name }).replace(/"/g, '&quot;');
                     actions = '<button class="btn-primary" style="padding:5px 14px;font-size:12px;" onclick="event.stopPropagation();_selectProductForPicker(' + pj + ')">انتخاب</button>';
+                    // (APEX 2.1.26) ویرایشِ ذخیره از همین لیستِ انتخاب (مثلِ استور منیجر)
+                    if (typeof window._apexPickEditProduct === 'function') actions += '<button type="button" class="apx-pick-edit" title="ویرایش ذخیره" onclick="event.stopPropagation();_apexPickEditProduct(' + p.id + ')"><i class="fas fa-pen"></i></button>';
                 } else {
                     actions = '<button class="product-card-kebab action-trigger-btn" type="button" onmouseenter="showProductActionBar(event, ' + p.id + ')" onmouseleave="handleProductActionBtnLeave(event)" onclick="event.stopPropagation();showProductActionBar(event, ' + p.id + ')"><i class="fas fa-ellipsis-v"></i></button>';
                 }

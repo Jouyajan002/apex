@@ -3977,7 +3977,9 @@ function saveProduct() {
         delete document.getElementById('productForm').dataset.editId;
         _pendingProductImageData = null;
         if (typeof resetProductForm === 'function') resetProductForm();
-        if (_productPickerInput && result.data) {
+        if (editId && _productPickerInput && typeof _apexPickEditReturn === 'function' && _apexPickEditReturn()) {
+            // (APEX 2.1.26) ویرایش از لیستِ انتخاب → برگشت به همان لیست، حالتِ انتخاب حفظ می‌شود
+        } else if (_productPickerInput && result.data) {
             // در حالت picker: ذخیره جدید را مستقیم انتخاب کن
             _selectProductForPicker(result.data);
         } else if (_productDetailReturnForForm != null) {
@@ -7814,6 +7816,8 @@ function loadProductsList(productsArg) {
         if (isPickerMode) {
             var _pj = JSON.stringify({ id: product.id, name: product.name }).replace(/"/g, '&quot;');
             actionsHtml = '<button class="btn-primary" style="padding:5px 14px;font-size:12px;" onclick="event.stopPropagation();_selectProductForPicker(' + _pj + ')">انتخاب</button>';
+            // (APEX 2.1.26) ویرایشِ ذخیره از همین لیستِ انتخاب؛ پس از ثبت/برگشت، دوباره همین لیست با حالتِ انتخاب
+            if (typeof _apexPickEditProduct === 'function') actionsHtml += '<button type="button" class="apx-pick-edit" title="ویرایش ذخیره" onclick="event.stopPropagation();_apexPickEditProduct(' + product.id + ')"><i class="fas fa-pen"></i></button>';
         } else {
             // onclick برای لمس لازم است: روی اندروید باز شدن با هاورِ ساختگی غیرفعال شده،
             // پس نوار فقط با لمسِ خودِ این دکمه باز می‌شود. روی دسکتاپ هاور مثلِ قبل کار می‌کند.
@@ -33224,6 +33228,8 @@ function openProductInoutFromDetail(productId) {
 }
 // دکمهٔ برگشتِ فورم ثبت ذخیره: اگر از مشخصات آمده به مشخصات، وگرنه به لیست ذخایر
 function productFormGoBack() {
+    // (APEX 2.1.26) ویرایش از لیستِ انتخاب → برگشت به همان لیست با حالتِ انتخاب
+    if (_productPickerInput && typeof _apexPickEditReturn === 'function' && _apexPickEditReturn()) return;
     if (_productDetailReturnForForm != null) {
         var id = _productDetailReturnForForm; _productDetailReturnForForm = null;
         if (typeof showProductDetail === 'function') { showProductDetail(id); return; }

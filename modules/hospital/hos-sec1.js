@@ -49,7 +49,7 @@
         var days = []; for (var i = 6; i >= 0; i--) days.push(E.addDays(t, -i));
         var byDay = {}; DB.all('visits').forEach(function (v) { if (v.status !== 'cancel' && days.indexOf(v.date) !== -1) byDay[v.date] = (byDay[v.date] || 0) + 1; });
         var mx = Math.max.apply(null, days.map(function (d) { return byDay[d] || 0; }).concat([1]));
-        var chart = '<div style="display:flex;align-items:flex-end;gap:8px;height:150px;padding:8px 4px 0">' + days.map(function (d) {
+        var chart = '<div class="dchart" style="display:flex;align-items:flex-end;gap:8px;height:150px;padding:8px 4px 0">' + days.map(function (d) {
             var v = byDay[d] || 0;
             return '<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end" title="' + E.jdate(d) + '"><small class="muted" style="font-size:10.5px">' + (v ? fa(v) : '') + '</small><div style="width:100%;max-width:30px;border-radius:7px 7px 3px 3px;background:' + (v ? 'var(--org)' : 'var(--soft)') + ';height:' + (v ? Math.max(6, v * 100 / mx) : 5) + '%"></div><small class="muted" style="font-size:10.5px;white-space:nowrap">' + E.weekday(d) + '</small></div>';
         }).join('') + '</div>';
@@ -68,7 +68,7 @@
             ['ops', 'fa-syringe', 'عملیات جراحی', '#0f766e'], ['fin', 'fa-file-invoice-dollar', 'بل‌ها و دریافت‌ها', '#ea580c'], ['exp', 'fa-receipt', 'مصارف و معاشات', '#64748b'], ['services', 'fa-tags', 'نرخ‌نامهٔ خدمات', '#0891b2']];
         var lists = LISTS.map(function (l) { return '<button data-go="' + l[0] + '"><i class="fas ' + l[1] + '" style="color:' + l[3] + '"></i>' + l[2] + '</button>'; }).join('');
         var c = cur();
-        el.innerHTML = UI.topbar() + '<div class="e-body"><div id="e-banner"></div>' +
+        el.innerHTML = UI.topbar() + '<div class="e-body e-dash"><div id="e-banner"></div>' +
             '<div class="dash-grid"><div class="dash-col">' +
             '<div class="biz-row">' + (set.logo ? '<span class="bi lg" style="background-image:url(' + esc(set.logo) + ')"></span>' : '<span class="bi"><i class="fas fa-hospital"></i></span>') + '<b>' + esc(set.name || (Auth.session() && Auth.session().wsName) || 'شفاخانهٔ من') + '</b></div>' +
             '<div class="card"><h3>وضعیتِ امروز<span class="sp"></span><small class="muted" style="font-weight:600">' + E.weekday(t) + ' ' + E.jlong(t) + '</small></h3><div class="kv">' +
@@ -81,9 +81,9 @@
             '</div>' +
             '<div class="dash-col"><div style="position:relative"><div class="gsearch" style="margin:0"><i class="fas fa-magnifying-glass"></i><input id="d-q" placeholder="جستجو روی تمام بخش ها" autocomplete="off"></div><div id="d-res" class="gres-pop" hidden style="top:50px"></div></div>' +
             '<div class="card"><h3>دسترسی سریع/روزنامچه</h3><div class="qa">' + qa + '</div></div>' +
-            '<div class="card"><h3>مراجعینِ هفت روزِ اخیر</h3>' + chart + '</div>' +
-            '<div class="card"><h3>بخش‌ها (امروز)<span class="sp"></span><button class="lnk" data-go="deps">مدیریتِ بخش‌ها</button></h3><div class="lists">' + (depCards || H.empty('fa-sitemap', 'هنوز بخشی ثبت نشده است')) + '</div></div></div>' +
-            '<div class="dash-col"><div class="card"><h3>آخرین نوبت‌ها<span class="sp"></span><button class="lnk" data-go="opd">مشاهده همه</button></h3><div class="feed">' + (feed || H.empty('fa-ticket', 'امروز هنوز نوبتی ثبت نشده')) + '</div></div>' +
+            '<div class="card dc-chart"><h3>مراجعینِ هفت روزِ اخیر</h3>' + chart + '</div>' +
+            '<div class="card dc-deps"><h3>بخش‌ها (امروز)<span class="sp"></span><button class="lnk" data-go="deps">مدیریتِ بخش‌ها</button></h3><div class="lists">' + (depCards || H.empty('fa-sitemap', 'هنوز بخشی ثبت نشده است')) + '</div></div></div>' +
+            '<div class="dash-col"><div class="card dc-feed"><h3>آخرین نوبت‌ها<span class="sp"></span><button class="lnk" data-go="opd">مشاهده همه</button></h3><div class="feed">' + (feed || H.empty('fa-ticket', 'امروز هنوز نوبتی ثبت نشده')) + '</div></div>' +
             '<div class="card"><h3>لیست ها</h3><div class="lists">' + lists + '</div></div></div></div></div>';
         UI.bindTop(el);
         $$('[data-go]', el).forEach(function (b) { b.onclick = function () { UI.go(b.getAttribute('data-go')); }; });
