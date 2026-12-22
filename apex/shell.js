@@ -165,7 +165,8 @@
     }
 
     // (APEX 2.1.18) در «ساختِ حساب» چند ماژول هم‌زمان قابلِ انتخاب است (هر ماژول اطلاعاتِ جدای خودش را دارد)
-    function multi() { return state.tab === 'register' && MODS.length > 1 && !state.auth.guest; }
+    // (2.1.26) در «ساختِ حساب» فقط یک برنامه انتخاب می‌شود؛ برنامه‌های دیگر بعداً از پروفایل («افزودنِ اپلیکیشن») اضافه می‌شوند.
+    function multi() { return false; }
     function selTypes() { if (!Array.isArray(state.types)) state.types = state.type ? [state.type] : []; return state.types; }
     function isSel(id) { return multi() ? selTypes().indexOf(id) !== -1 : state.type === id; }
     function typeCards() {
@@ -384,13 +385,14 @@
         if (!ok) return;
         // (APEX 2.1.18) چند ماژول انتخاب شده: کدِ اصلی + در صورتِ نیاز کدِ جدا برای هر ماژولِ دیگر
         if (multi() && selTypes().length > 1) { registerMulti(code); return; }
-        // (APEX 2.1.16) کدِ چندماژوله: اول ماژول‌های داخلِ کد نشان داده می‌شود تا کاربر انتخاب کند
+        // (2.1.26) فقط همان برنامهٔ انتخاب‌شده ساخته می‌شود (کدِ چندبرنامه‌ای هم برای همان برنامه به کار می‌رود)
+        if (state.type) { hideBundle(); finishRegister(code, null); return; }
         if (!bundleSel || state.bundleCode !== code) {
             busy(true, 'در حال بررسیِ کدِ فعال‌سازی…');
             post(CFG.supabaseUrl + '/rest/v1/rpc/apex_check_bundle', CFG.supabaseAnonKey, { p_code: code }).then(function (r) {
                 var j = r && r.ok ? r.json : null;
                 var mods = (j && Array.isArray(j.modules)) ? j.modules.filter(function (x) { return mod(x.business_type); }) : [];
-                if (mods.length > 1) { busy(false, 'ساختِ حساب و فعال‌سازی'); showBundle(code, mods); return; }
+                if (mods.length > 1) { busy(false, 'ساختِ حساب و فعال‌سازی'); err('apex-type', 'نوعیتِ کسب‌وکار را انتخاب کنید.'); return; }
                 hideBundle(); state.bundleCode = code; state.bundleMods = null;
                 if (!state.type && mods.length === 1) {   // کدِ یک‌ماژوله: نوعیت از خودِ کد
                     state.type = mods[0].business_type;

@@ -152,6 +152,26 @@
     // ═════════════════════════ ۲) پروژهٔ ابری ═════════════════════════
     var UNIFIED = String(CFG.supabaseUrl || '').replace(/\/+$/, '');
     var ON_UNIFIED = !!UNIFIED && (MOD !== 'pump' || CFG.pumpOnUnified === true);
+    // (2.1.26) حساب‌ها و کدهای پمپ استیشن به سرورِ واحد منتقل شد. نشستی که هنوز از سرورِ قدیمیِ پمپ است
+    //  روی سرورِ واحد کار نمی‌کند (ثبت و همگام‌سازی ناکام می‌شد) → فقط همان نشست برداشته می‌شود تا کاربر یک بار
+    //  با همان ایمیل و رمز وارد شود. اطلاعاتِ روی دستگاه، اکانت و کد دست نمی‌خورد.
+    try {
+        if (ON_UNIFIED && MOD === 'pump') {
+            var _lp = (CFG.legacyProjects && CFG.legacyProjects.pump && CFG.legacyProjects.pump.url) || '';
+            var _lref = (String(_lp).match(/^https?:\/\/([^.]+)\./) || [])[1];
+            var _pp = (MODS.filter(function (m) { return m.id === 'pump'; })[0] || {}).storagePrefix || 'apexps:';
+            var _ss = rjson(_pp + 'jouya_sync_session', null);
+            if (_lref && _ss && _ss.access_token) {
+                var _pl = String(_ss.access_token).split('.')[1] || '';
+                _pl = JSON.parse(decodeURIComponent(escape(atob(_pl.replace(/-/g, '+').replace(/_/g, '/')))));
+                if (_pl && String(_pl.iss || '').indexOf(_lref) !== -1) {
+                    rdel(_pp + 'jouya_sync_session');
+                    rset(_pp + 'jouya_session_logged_out', '1');
+                    rset(P + 'pump_relogin', String(Date.now()));
+                }
+            }
+        }
+    } catch (e) {}
     try {
         if (ON_UNIFIED) {
             var _cfgVal;
@@ -895,7 +915,12 @@
         el.value = v == null ? '' : v;
         try { el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) {}
     }
-    function prefillEmail() { try { var S = window.JouyaSync && window.JouyaSync.session && window.JouyaSync.session(); return (S && S.email) || ''; } catch (e) { return ''; } }
+    function prefillEmail() {
+        try { var S = window.JouyaSync && window.JouyaSync.session && window.JouyaSync.session(); if (S && S.email) return S.email; } catch (e) {}
+        // (2.1.26) پس از خروج: ایمیلِ همان اکانتِ روی دستگاه (فقط برای پرکردنِ فرمِ ورود)
+        try { var ac = JSON.parse(localStorage.getItem('jouya_user_account') || 'null'); if (ac && ac.email) return String(ac.email); } catch (e) {}
+        return '';
+    }
     function backToApex(tab) {
         if (A.openAuth) A.openAuth({ tab: tab || 'login', module: MOD, email: prefillEmail() });
     }
@@ -1071,10 +1096,20 @@
         setTimeout(showAuthUI, 8000);   // گاردِ زمان
     } catch (e) {}
 
+    // (2.1.26) صفحهٔ ورودِ ماژول که فقط به دستِ همین پل پنهان است (apx-hide-auth) هم «هست» حساب شود؛
+    //  وگرنه پس از «خروج از حساب» تا ۸ ثانیه داشبوردِ ماژول بی‌حساب دیده و قابلِ کلیک می‌ماند.
+    function hiddenOverlay() {
+        try {
+            if (!document.documentElement.classList.contains('apx-hide-auth')) return null;
+            var o = document.getElementById('auth-screen-overlay'); if (!o) return null;
+            var cs = getComputedStyle(o); if (cs.display === 'none' || cs.visibility === 'hidden') return null;
+            return o;
+        } catch (e) { return null; }
+    }
     function watchAuth() {
         var stable = 0, waited = 0;
         var t = setInterval(function () {
-            var ov = authOverlay();
+            var ov = authOverlay() || (A.handoff || A.handoffActive ? null : hiddenOverlay());
             noOldRegister();
             if (A.handoffActive && !ov && !A.handoff) A.handoffActive = false;   // ورود/ساختِ حساب کامل شد
             // ۱) کاری که صفحهٔ اپیکس فرستاده
@@ -1109,6 +1144,34 @@
         }, 350);
     }
 
+    function applyNewBiz() {
+        var nb = rjson(P + 'newbiz:' + MOD, null);
+        if (!nb || typeof nb !== 'object') return true;
+        if (nb.at && Date.now() - nb.at > 30 * 86400000) { rdel(P + 'newbiz:' + MOD); return true; }
+        try {
+            var UIx = window.EDUI || window.HOSUI;
+            if (UIx && UIx.d && UIx.d.settings && UIx.d.saveSettings) {
+                if (!(window.EDU || window.HOS).Auth.session()) return false;
+                var st = UIx.d.settings(), o = {};
+                if (!st.name && nb.name) o.name = nb.name;
+                if (!st.phone && nb.phone) o.phone = nb.phone;
+                if (!st.address && nb.address) o.address = nb.address;
+                if (Object.keys(o).length) UIx.d.saveSettings(o);
+                rdel(P + 'newbiz:' + MOD); return true;
+            }
+            if (window.db && typeof db.getSettings === 'function' && typeof db.saveSettings === 'function') {
+                if (!session()) return false;
+                var s0 = db.getSettings() || {}, ch = false;
+                var DEF_N = { '': 1, 'فروشگاه من': 1, 'پمپ استیشن من': 1 }, DEF_P = { '': 1, '۰۷۸۰۰۰۰۰۰۰': 1 }, DEF_A = { '': 1, 'کابل، افغانستان': 1 };
+                if (nb.name && DEF_N[String(s0.storeName || '').trim()]) { s0.storeName = nb.name; ch = true; }
+                if (nb.phone && DEF_P[String(s0.storePhone || '').trim()]) { s0.storePhone = nb.phone; ch = true; }
+                if (nb.address && DEF_A[String(s0.storeAddress || '').trim()]) { s0.storeAddress = nb.address; ch = true; }
+                if (ch) db.saveSettings(s0);
+                rdel(P + 'newbiz:' + MOD); return true;
+            }
+        } catch (e) {}
+        return false;
+    }
     // ═════════════════════════ ۸) راه‌اندازی پس از بالا آمدنِ ماژول ═════════════════════════
     function onReady() {
         var tries = 0;
@@ -1126,6 +1189,9 @@
         });
         // (APEX 2.1.3) نقش و صلاحیت‌های کاربرِ واردشده از سرور تازه شود (تغییراتِ مالک فوراً اعمال شود)
         setTimeout(function () { try { refreshMe(); } catch (e) {} }, 3000);
+        // (2.1.26) اپلیکیشنی که از «افزودنِ اپلیکیشن» ساخته شد: نام، تماس و آدرسِ واردشده یک بار در اطلاعاتِ همان برنامه
+        //  نوشته می‌شود (فقط اگر خالی یا مقدارِ پیش‌فرض باشد؛ اطلاعاتی که کاربر نوشته دست نمی‌خورد).
+        var _nbTry = 0, _nbT = setInterval(function () { if (++_nbTry > 40 || applyNewBiz()) clearInterval(_nbT); }, 1500);
         // (APEX 2.1.3) پشتیبانِ خودکارِ روزانه (پس از بالا آمدنِ کاملِ برنامه)
         setTimeout(function () { try { safeDaily(); } catch (e) {} }, 20000);
         // بروزرسانیِ مستقیم: نسخهٔ فعلی سالم بالا آمد → تأیید؛ سپس بستهٔ تازه در پس‌زمینه

@@ -188,10 +188,7 @@
         // (2.1.25) برنامه‌ای که هنوز در این حساب نیست → افزودن با کدِ فعال‌سازی (اطلاعاتِ فعلی دست نمی‌خورد)
         if (!cachedBiz().some(function (x) { return x.type === type; })) {
             if (!B.rjson(P + 'acct_ws', null) && !switchTo._r) { switchTo._r = 1; refreshBiz(function () { switchTo(type); }); setTimeout(function () { switchTo._r = 0; }, 4000); return; }
-            var dd = B.dialog('<h3>افزودنِ «' + esc(B.modTitle(type)) + '»</h3><p>این برنامه هنوز در حسابِ شما نیست. با کدِ فعال‌سازیِ آن، کنارِ برنامه‌های فعلی‌تان اضافه می‌شود و اطلاعاتِ هر برنامه جدا می‌ماند.</p>' +
-                '<div class="apx-row"><button class="apx-btn pri" id="apx-add-ok">افزودن با کدِ فعال‌سازی</button><button class="apx-btn" id="apx-add-x">انصراف</button></div>');
-            dd.$('#apx-add-x').onclick = dd.close;
-            dd.$('#apx-add-ok').onclick = function () { dd.close(); if (A.openAuth) A.openAuth({ tab: 'register', module: type, email: email(), add: true }); };
+            addApp(type);   // (2.1.26) در خودِ برنامه
             return;
         }
         if (navigator.onLine === false) { B.toast('برای بارِ اول باز کردنِ این برنامه روی این دستگاه اینترنت لازم است.'); return; }
@@ -227,6 +224,86 @@
         d.$('#apx-sw-pw').addEventListener('keydown', function (e) { if (e.key === 'Enter') ok(); });
         setTimeout(function () { try { d.$('#apx-sw-pw').focus(); } catch (e) {} }, 50);
         }
+    }
+    // ═════════ (2.1.26) «افزودنِ اپلیکیشن»: انتخابِ برنامه + کدِ فعال‌سازی + اطلاعاتِ کسب‌وکار، در خودِ برنامه ═════════
+    //  برنامهٔ تازه با همین حساب ساخته و فعال می‌شود؛ اطلاعات، کارمندان و نقش‌های هر برنامه جداست و به برنامهٔ فعلی دست نمی‌خورد.
+    function canAddApp() {
+        if (!B.session() || !B.onUnified) return false;
+        var role = B.cloudRole ? B.cloudRole() : 'owner';
+        return !role || role === 'owner';
+    }
+    var AA_ERR = { not_found: 'این کدِ فعال‌سازی درست نیست.', already_used: 'این کدِ فعال‌سازی قبلاً استفاده شده است.',
+        expired: 'مدتِ این کدِ فعال‌سازی تمام شده است.', inactive: 'این کدِ فعال‌سازی فعال نیست.' };
+    var AA_ICON = { store: 'fa-store', pump: 'fa-gas-pump', education: 'fa-graduation-cap', hospital: 'fa-hospital' };
+    function addApp(pre) {
+        if (!canAddApp()) { B.toast(B.session() ? 'دسترسی محدود است.' : 'برای افزودنِ اپلیکیشن، اول وارد حسابِ خود شوید.'); return; }
+        var have = {}; cachedBiz().forEach(function (x) { have[x.type] = 1; }); have[MOD] = 1;
+        var list = B.modules.filter(function (m) { return !have[m.id]; });
+        if (!list.length) { B.toast('همهٔ اپلیکیشن‌ها در حسابِ شما فعال است.'); return; }
+        var sel = (pre && !have[pre] && modById(pre)) ? pre : list[0].id;
+        var d = B.dialog('<h3>افزودنِ اپلیکیشن</h3><p class="apx-muted" style="margin-top:0">اپلیکیشنِ تازه کنارِ برنامه‌های فعلیِ شما با همین حساب فعال می‌شود و اطلاعاتِ هر کدام جدا می‌ماند.</p>' +
+            '<div class="apx-roles" id="aa-apps">' + list.map(function (m) {
+                return '<label' + (m.id === sel ? ' class="cur"' : '') + '><input type="radio" name="aa-t" value="' + esc(m.id) + '"' + (m.id === sel ? ' checked' : '') + '>' +
+                    '<span><b><i class="fas ' + (AA_ICON[m.id] || 'fa-cube') + '"></i> ' + esc(m.title) + '</b><small>' + esc(m.subtitle || '') + '</small></span></label>';
+            }).join('') + '</div>' +
+            '<label class="apx-muted" for="aa-code" style="display:block;margin-top:10px">کدِ فعال‌سازی</label><input class="apx-in" id="aa-code" dir="ltr" autocomplete="off" placeholder="APEX-XXXX-XXXX-XXXX" style="text-transform:uppercase;letter-spacing:1px;font-family:monospace">' +
+            '<label class="apx-muted" for="aa-name" id="aa-bl" style="display:block;margin-top:8px"></label><input class="apx-in" id="aa-name" autocomplete="organization">' +
+            '<label class="apx-muted" for="aa-phone" style="display:block;margin-top:8px">شماره تماس (اختیاری)</label><input class="apx-in" id="aa-phone" dir="ltr" inputmode="tel" placeholder="07xxxxxxxx">' +
+            '<label class="apx-muted" for="aa-addr" style="display:block;margin-top:8px">آدرس (اختیاری)</label><input class="apx-in" id="aa-addr" placeholder="شهر، ولایت">' +
+            '<div class="apx-err" id="aa-err"></div>' +
+            '<div class="apx-row"><button class="apx-btn pri" id="aa-ok">افزودن</button><button class="apx-btn" id="aa-x">انصراف</button></div>');
+        var cur = function () { var r = d.el.querySelector('input[name=aa-t]:checked'); return r ? r.value : sel; };
+        var paint = function () {
+            var t = cur(), m = modById(t);
+            [].forEach.call(d.el.querySelectorAll('#aa-apps label'), function (l) { l.classList.toggle('cur', l.querySelector('input').value === t); });
+            d.$('#aa-bl').textContent = (m && m.bizLabel) || 'نامِ کسب‌وکار';
+        };
+        [].forEach.call(d.el.querySelectorAll('input[name=aa-t]'), function (r) { r.onchange = function () { paint(); d.$('#aa-err').textContent = ''; }; });
+        paint();
+        d.$('#aa-x').onclick = d.close;
+        var errEl = d.$('#aa-err'), btn = d.$('#aa-ok');
+        var fail = function (msg) { errEl.textContent = msg; btn.disabled = false; btn.textContent = 'افزودن'; };
+        btn.onclick = function () {
+            var t = cur(), code = String(d.$('#aa-code').value || '').trim().toUpperCase(), name = String(d.$('#aa-name').value || '').trim();
+            if (!code) { errEl.textContent = 'کدِ فعال‌سازی را بنویسید.'; d.$('#aa-code').focus(); return; }
+            if (!name) { errEl.textContent = (((modById(t) || {}).bizLabel) || 'نامِ کسب‌وکار') + ' را بنویسید.'; d.$('#aa-name').focus(); return; }
+            if (navigator.onLine === false) { errEl.textContent = 'برای افزودنِ اپلیکیشن به اینترنت وصل شوید.'; return; }
+            btn.disabled = true; btn.textContent = 'در حالِ بررسی…'; errEl.textContent = '';
+            var info = { name: name, phone: String(d.$('#aa-phone').value || '').trim(), address: String(d.$('#aa-addr').value || '').trim(), at: Date.now() };
+            var ws = null;
+            B.rpc('apex_check_license', { p_code: code, p_type: t }).then(function (j) {
+                if (!j || j.valid !== true) {
+                    var e = j && j.error;
+                    throw new Error(e === 'wrong_type' ? ('این کد مخصوصِ «' + B.modTitle(j.business_type) + '» است.') : (AA_ERR[e] || 'این کدِ فعال‌سازی درست نیست.'));
+                }
+                btn.textContent = 'در حالِ افزودن…';
+                return B.rpc('apex_bootstrap_workspace', { p_type: t, p_name: name });
+            }).then(function (j) {
+                if (!j || !j.ok || !j.workspace_id) throw new Error('افزودن ممکن نشد؛ لطفاً دوباره تلاش کنید.');
+                ws = j.workspace_id;
+                return B.rpc('apex_claim_license', { p_code: code, p_workspace: ws });
+            }).then(function (j) {
+                if (!j || !j.ok) throw new Error(AA_ERR[j && j.error] || 'فعال‌سازی ممکن نشد؛ لطفاً دوباره تلاش کنید.');
+                B.rset(P + 'newbiz:' + t, JSON.stringify(info));
+                // فهرستِ برنامه‌های حساب تازه شود
+                var c = B.rjson(P + 'acct_ws', null) || { list: [] }, lst = (c.list || []).filter(function (w) { return w.workspace_id !== ws; });
+                lst.push({ workspace_id: ws, business_type: t, name: name, role: 'owner' });
+                B.rset(P + 'acct_ws', JSON.stringify({ at: Date.now(), list: lst, email: email() }));
+                refreshBiz(function () { var el = document.getElementById('apx-pp-biz'); if (el) el.innerHTML = bizHtml(); });
+                d.close();
+                var dd = B.dialog('<h3><i class="fas fa-circle-check" style="color:#16a34a"></i> «' + esc(B.modTitle(t)) + '» اضافه شد</h3><p>اپلیکیشنِ تازه با همین حساب فعال است و اطلاعاتِ آن جدا از برنامه‌های دیگر نگه‌داری می‌شود.</p>' +
+                    '<div class="apx-row"><button class="apx-btn pri" id="aa-open">باز کردنِ «' + esc(B.modTitle(t)) + '»</button><button class="apx-btn" id="aa-later">بعداً</button></div>');
+                dd.$('#aa-later').onclick = dd.close;
+                dd.$('#aa-open').onclick = function () { dd.close(); switchTo(t); };
+            }).catch(function (e) {
+                var m = e && e.message;
+                if (e && (e.status === 401 || m === 'no_session')) m = 'برای ادامه یک بار دوباره وارد حسابِ خود شوید.';
+                else if (!m || /^HTTP|fetch|network|Failed/i.test(m)) m = 'اتصال برقرار نشد؛ لطفاً اینترنت را بررسی و دوباره تلاش کنید.';
+                fail(m);
+            });
+        };
+        d.$('#aa-code').addEventListener('keydown', function (e) { if (e.key === 'Enter') d.$('#aa-name').focus(); });
+        setTimeout(function () { try { d.$('#aa-code').focus(); } catch (e) {} }, 60);
     }
     // برنامه‌هایی که «ورود با نشستِ جدا» را می‌پذیرند (بی‌رمز)
     var SESSION_APPS = { education: 1, hospital: 1 };
@@ -337,6 +414,7 @@
             (staffUI && (u.login || email()) ? '<div class="apx-pp-row" style="opacity:.8"><span dir="ltr" style="font-size:12px">' + esc(B.loginLabel ? B.loginLabel(email()) : email()) + '</span></div>' : '') +
             // (2.1.24) «برنامه‌های من» — برای حسابِ واردشده و مهمان؛ رفتن بینِ برنامه‌ها بی‌صفحهٔ ورود
             '<div id="apx-pp-bizwrap"' + (appsList().length > 1 ? '' : ' hidden') + '><div class="apx-pp-cap">برنامه‌های من</div><div class="apx-pp-biz" id="apx-pp-biz">' + bizHtml() + '</div></div>' +
+            (canAddApp() ? '<div class="apx-pp-act"><button type="button" class="apx-pp-l pri" data-a="addapp" id="apx-pp-addapp"><i class="fas fa-plus"></i> افزودنِ اپلیکیشن</button></div>' : '') +
             '</div>';
     }
     function decorate() {
@@ -354,6 +432,7 @@
             else if (a === 'role') openRoles();
             else if (a === 'members') openMembers();
             else if (a === 'add') addBusiness();
+            else if (a === 'addapp') addApp();
             else if (a === 'account') { try { window.AuthUI && window.AuthUI.handleLogout ? window.AuthUI.handleLogout() : B.backToApex('login'); } catch (e) {} }
         });
         refreshBiz(function () {
@@ -452,6 +531,7 @@
             return cachedBiz().map(function (x) { var m = modById(x.type); return { type: x.type, title: m ? m.title : x.type, name: x.name, role: x.role }; });
         },
         switchTo: function (type) { return switchTo(type); },
+        addApp: function (type) { return addApp(type); },
         refresh: function (cb) { refreshBiz(cb); },
         processPending: processPending
     };
