@@ -438,6 +438,7 @@
 
     function processHandoff(h) {
         if (h.mode === 'guest') {
+            try { (A.rawDel || function (k) { localStorage.removeItem(k); })('__apex:guest_go:education'); } catch (e) {}
             Auth.startGuest(); enter(); return;   // پس از ۷ روز: برنامه دیده می‌شود ولی تغییر ممکن نیست
         }
         if (h.mode === 'login') {
@@ -520,6 +521,8 @@
         if (HO) { var h = HO; HO = null; processHandoff(h); return; }
         if (Auth.signedIn()) { enter(); return; }
         if (Auth.isGuest()) { enter(); return; }
+        // (2.1.25) رفتن به همین برنامه به‌صورتِ مهمان در راه بود ولی برنامه پیش از شروع بسته شد
+        try { var gg = +((A.rawGet ? A.rawGet('__apex:guest_go:education') : localStorage.getItem('__apex:guest_go:education')) || 0); if (gg) { (A.rawDel || function (k) { localStorage.removeItem(k); })('__apex:guest_go:education'); Auth.startGuest(); enter(); return; } } catch (e) {}
         if (A.openAuth) A.openAuth({ tab: 'login', module: 'education' });
         else authBox('<h2>اپیکس ایجوکیشن</h2><p>برای ورود، برنامهٔ APEX را باز کنید.</p>');
     }

@@ -181,10 +181,19 @@
         if (hasLocalSession(type)) { go(null); return; }
         // (2.1.24) مهمان → همان برنامه هم به‌صورتِ مهمان (اطلاعاتِ هر برنامه جدا)
         if (!B.session()) {
-            if (isGuestHere() || B.rget(P + 'guest:' + type) === '1') { go({ mode: 'guest' }); return; }
+            if (isGuestHere() || B.rget(P + 'guest:' + type) === '1') { B.rset(P + 'guest_go:' + type, String(Date.now())); go({ mode: 'guest' }); return; }
             if (A.openAuth) { A.openAuth({ tab: 'login', module: type }); return; }
         }
-        if (B.rget(P + 'guest:' + type) === '1' && !cachedBiz().some(function (x) { return x.type === type; })) { go({ mode: 'guest' }); return; }   // آن برنامه در این حساب نیست ولی روی دستگاه مهمان است
+        if (B.rget(P + 'guest:' + type) === '1' && !cachedBiz().some(function (x) { return x.type === type; })) { B.rset(P + 'guest_go:' + type, String(Date.now())); go({ mode: 'guest' }); return; }   // آن برنامه در این حساب نیست ولی روی دستگاه مهمان است
+        // (2.1.25) برنامه‌ای که هنوز در این حساب نیست → افزودن با کدِ فعال‌سازی (اطلاعاتِ فعلی دست نمی‌خورد)
+        if (!cachedBiz().some(function (x) { return x.type === type; })) {
+            if (!B.rjson(P + 'acct_ws', null) && !switchTo._r) { switchTo._r = 1; refreshBiz(function () { switchTo(type); }); setTimeout(function () { switchTo._r = 0; }, 4000); return; }
+            var dd = B.dialog('<h3>افزودنِ «' + esc(B.modTitle(type)) + '»</h3><p>این برنامه هنوز در حسابِ شما نیست. با کدِ فعال‌سازیِ آن، کنارِ برنامه‌های فعلی‌تان اضافه می‌شود و اطلاعاتِ هر برنامه جدا می‌ماند.</p>' +
+                '<div class="apx-row"><button class="apx-btn pri" id="apx-add-ok">افزودن با کدِ فعال‌سازی</button><button class="apx-btn" id="apx-add-x">انصراف</button></div>');
+            dd.$('#apx-add-x').onclick = dd.close;
+            dd.$('#apx-add-ok').onclick = function () { dd.close(); if (A.openAuth) A.openAuth({ tab: 'register', module: type, email: email(), add: true }); };
+            return;
+        }
         if (navigator.onLine === false) { B.toast('برای بارِ اول باز کردنِ این برنامه روی این دستگاه اینترنت لازم است.'); return; }
         // (2.1.24) حسابِ واردشده → نشستِ جدا برای برنامهٔ مقصد، بی‌پرسیدنِ دوبارهٔ رمز (اگر آن برنامه پشتیبانی کند)
         if (SESSION_APPS[type]) {
@@ -228,6 +237,7 @@
             .then(function (r) { return r.json().then(function (j) { if (!r.ok || !j || !j.session) throw new Error((j && j.error) || 'fork'); return j.session; }); });
     }
     function hasLocalSession(t) { return !!((A.hasSession && A.hasSession(t)) || (window.APEX_HAS_SESSION && window.APEX_HAS_SESSION(t))); }
+    function hasRealSession(t) { try { return !!(A.hasSession && A.hasSession(t)); } catch (e) { return false; } }   // (2.1.25) برچسبِ «مهمان» درست
     function isGuestHere() {
         try { if (window.JouyaDemo && window.JouyaDemo.isActive && window.JouyaDemo.isActive()) return true; } catch (e) {}
         try { if (window.EDU && window.EDU.Auth && window.EDU.Auth.isGuest()) return true; } catch (e) {}
@@ -238,10 +248,13 @@
         var guest = !B.session() && isGuestHere(), out = [], seen = {};
         var add = function (type, x) { if (seen[type] || !modById(type)) return; seen[type] = 1; x = x || {}; x.type = type; out.push(x); };
         add(MOD, { cur: true, guest: guest, role: guest ? '' : B.cloudRole() });
-        if (guest) B.modules.forEach(function (m) { add(m.id, { guest: !hasLocalSession(m.id) }); });
+        if (guest) B.modules.forEach(function (m) { add(m.id, { guest: !hasRealSession(m.id) }); });
         else {
             cachedBiz().forEach(function (x) { add(x.type, { name: x.name, role: x.role }); });
-            B.modules.forEach(function (m) { if (hasLocalSession(m.id) || B.rget(P + 'guest:' + m.id) === '1') add(m.id, { guest: !hasLocalSession(m.id) }); });
+            B.modules.forEach(function (m) { if (hasLocalSession(m.id) || B.rget(P + 'guest:' + m.id) === '1') add(m.id, { guest: !hasRealSession(m.id) }); });
+            // (2.1.25) برنامه‌های دیگرِ APEX همیشه دیده شوند؛ برای مالک: «افزودن» با کدِ فعال‌سازی
+            var role = B.cloudRole ? B.cloudRole() : 'owner';
+            if (B.session() && (!role || role === 'owner')) B.modules.forEach(function (m) { add(m.id, { add: true }); });
         }
         return out;
     }
@@ -310,7 +323,7 @@
             return '<button type="button" class="apx-pp-b' + (cur ? ' cur' : '') + '" data-biz="' + esc(x.type) + '">' +
                 '<i class="fas ' + (m.icon === 'pump' ? 'fa-gas-pump' : m.icon === 'education' ? 'fa-graduation-cap' : 'fa-store') + '"></i><span>' + esc(m.title) +
                 (x.name ? ' <span style="opacity:.7">· ' + esc(x.name) + '</span>' : '') + '</span>' +
-                '<small>' + (cur ? 'فعال' : x.guest ? 'مهمان' : (x.role ? esc(B.roleFa(x.role)) : '')) + '</small></button>';
+                '<small>' + (cur ? 'فعال' : x.add ? '<i class="fas fa-plus"></i> افزودن' : x.guest ? 'مهمان' : (x.role ? esc(B.roleFa(x.role)) : '')) + '</small></button>';
         }).join('');
     }
     function section() {
@@ -429,7 +442,7 @@
     setTimeout(checkAvailable, 6500);
     // (2.1.24) نشانِ «این برنامه روی این دستگاه در حالتِ مهمان است» برای «برنامه‌های من»ِ برنامه‌های دیگر
     function markGuest() { try { if (B.session()) B.rdel(P + 'guest:' + MOD); else if (isGuestHere()) B.rset(P + 'guest:' + MOD, '1'); } catch (e) {} }
-    setTimeout(markGuest, 3000); setInterval(markGuest, 60000);
+    setTimeout(markGuest, 1500); setTimeout(markGuest, 6000); setInterval(markGuest, 30000);
     setInterval(checkAvailable, 30 * 60000);
 
     // (APEX 2.1.15) برای انتخابِ ماژول در سرِ داشبورد (فقط حساب‌های چندماژوله)

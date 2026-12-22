@@ -25,7 +25,7 @@ async def role(b, mod, W=1300):
           [...document.querySelectorAll('#apr-sections .apr-sec')].map(s=>s.classList.contains('open')), document.getElementById('apr-for').textContent,
           [...document.querySelectorAll('.apr-count')].map(c=>c.textContent)]; }""")
     check(T + 'page open: title «تعریف نقش», form hidden, nav hidden', st[0] == 'تعریف نقش' and st[1] and st[2] == 0 and st[3] == 'none', st[:4])
-    check(T + '66 permissions, stats, special open', st[4] == 66 and st[5] == '۶۶' and st[6] == '۰' and st[7] == [True, False, False, False] and st[8] == 'کارمند: علی کارمند', st[4:])
+    check(T + '84 permissions (incl. finance), stats, special open', st[4] == 84 and st[5] == '۸۴' and st[6] == '۰' and st[7] == [True, False, False, False, False] and st[8] == 'کارمند: علی کارمند', st[4:])
     await page.screenshot(path=f'/tmp/t214_{mod}{W}_role.png', full_page=False)
     # search
     await page.fill('#apr-search', 'خزانه'); await page.wait_for_timeout(200)
@@ -89,7 +89,7 @@ async def role(b, mod, W=1300):
     await page.fill('#person-phone', '0700')
     await page.evaluate("() => document.querySelector('#personForm').requestSubmit()"); await page.wait_for_timeout(700)
     r = await page.evaluate("(id) => [window.__rpc.length, db.getPersons().find(p=>p.id==id)]", pid)
-    check(T + 'edit shows status; save w/o role change: no RPC, apexUser kept', s.translate(str.maketrans('۰۱۲۳۴۵۶۷۸۹', '0123456789')) == 'فروشنده • ali.k • 45 صلاحیت فعال' and r[0] == 0 and r[1]['phone'] == '0700' and r[1]['apexUser']['grants']['e.sale'] == 2, [s, r[0]])
+    check(T + 'edit shows status; save w/o role change: no RPC, apexUser kept', s.translate(str.maketrans('۰۱۲۳۴۵۶۷۸۹', '0123456789')) == 'فروشنده • ali.k • 63 صلاحیت فعال' and r[0] == 0 and r[1]['phone'] == '0700' and r[1]['apexUser']['grants']['e.sale'] == 2, [s, r[0]])
     # edit: change only roleName (local) → no RPC, saved
     await page.evaluate("(id) => showPersonForm(id)", pid); await page.wait_for_timeout(600)
     await page.click('#apx-role-link'); await page.wait_for_timeout(200)
@@ -97,7 +97,7 @@ async def role(b, mod, W=1300):
     await page.fill('#apr-role-name', 'صندوق‌دار'); await page.click('#apr-apply'); await page.wait_for_timeout(200)
     await page.evaluate("() => document.querySelector('#personForm').requestSubmit()"); await page.wait_for_timeout(700)
     r = await page.evaluate("(id) => [window.__rpc.length, db.getPersons().find(p=>p.id==id).apexUser.roleName]", pid)
-    check(T + 'edit loads role (no password); roleName-only change saved locally', f[:3] == ['فروشنده', 'ali.k', ''] and 'برای تغییر' in f[3] and f[4] == '۴۵' and r == [0, 'صندوق‌دار'], [f, r])
+    check(T + 'edit loads role (no password); roleName-only change saved locally', f[:3] == ['فروشنده', 'ali.k', ''] and 'برای تغییر' in f[3] and f[4] == '۶۳' and r == [0, 'صندوق‌دار'], [f, r])
     # edit: manager → RPC role manager, perms null
     await page.evaluate("(id) => showPersonForm(id)", pid); await page.wait_for_timeout(600)
     await page.click('#apx-role-link'); await page.wait_for_timeout(200)

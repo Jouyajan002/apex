@@ -421,7 +421,9 @@
             login: login || w.username || (S && S.email) || prev.login || '', name: nm, role: w.role || 'owner', at: Date.now() }));
     }
     function canAny(list) { for (var i = 0; i < list.length; i++) if (can(list[i])) return true; return false; }
-    function denied(what) { toast('اجازهٔ «' + esc(what || 'این بخش') + '» برای نقشِ «' + esc(myRoleLabel()) + '» نیست.', null, 4500); }
+    // (2.1.25) پیامِ کوتاه و یکسان؛ بدونِ نامِ کارمند و جزئیاتِ فنی
+    var _dnAt = 0;
+    function denied() { if (Date.now() - _dnAt < 800) return; _dnAt = Date.now(); toast('دسترسی محدود است.', null, 3000); }
     // نامِ نقش: اگر مالک برای کارمند «نام نقش» تعریف کرده، همان؛ وگرنه نامِ نقشِ پیش‌فرض
     function myRoleLabel() { var r = effRole(); if (r === 'owner') return roleFa(r); try { var m = myGrants(); if (m && m.roleName) return m.roleName; } catch (e) {} return roleFa(r); }
 
@@ -494,8 +496,19 @@
             ['e.product', 'ویرایش جنس'], ['e.in', 'ویرایش ورودی جنس'], ['e.out', 'ویرایش خروجی جنس'], ['e.warehouse', 'ویرایش گدام'], ['e.service', 'ویرایش خدمات'],
             ['e.cashbox', 'ویرایش خزانه'], ['e.bank', 'ویرایش حساب بانکی'], ['e.deposit', 'ویرایش افزودن به خزانه'], ['e.withdraw', 'ویرایش برداشت از خزانه'],
             ['e.expense', 'ویرایش مصارف'], ['e.preturn', 'ویرایش برگشت از خرید'], ['e.sreturn', 'ویرایش برگشت از فروش'], ['e.order', 'ویرایش سفارش'],
-            ['e.currency', 'ویرایش ارز'], ['e.fx', 'ویرایش تبدیل ارز']] }
+            ['e.currency', 'ویرایش ارز'], ['e.fx', 'ویرایش تبدیل ارز']] },
+        // (2.1.25) امور مالی با جزئیات: شرکا و مضاربت + کارمندان (هر کار جدا)
+        { id: 'finance', title: 'مجوزهای امور مالی (شرکا و کارمندان)', icon: 'wallet', type: 2, items: [
+            ['f.p.view', 'نمایش شرکا و مضاربت'], ['f.p.create', 'ثبت شریک جدید'], ['f.p.edit', 'ویرایش اطلاعات شریک'], ['f.p.delete', 'حذف شریک'],
+            ['f.p.capital', 'افزایش و کاهش سرمایهٔ شریک'], ['f.p.allocate', 'تخصیص مفاد و ضرر'], ['f.p.pay', 'پرداخت مفاد و برداشت علی‌الحساب'],
+            ['f.p.convert', 'تبدیل مفاد به سرمایه'], ['f.p.transfer', 'انتقال سهم بین شرکا'], ['f.p.settle', 'تصفیه حساب شریک'], ['f.p.journal', 'نمایش روزنامچهٔ شریک'],
+            ['f.e.view', 'نمایش کارمندان'], ['f.e.salary', 'تغییر معاش کارمند'], ['f.e.pay', 'پرداخت معاش'], ['f.e.ot', 'ثبت اضافه‌کاری'],
+            ['f.e.att', 'ثبت حاضری و غیرحاضری کارمند'], ['f.e.journal', 'نمایش روزنامچهٔ کارمند'], ['f.e.contract', 'چاپ قرارداد کارمند']] }
     ];
+    // صلاحیتِ تازهٔ امور مالی که مالک هنوز برایش تصمیم نگرفته → همان رفتارِ قبلی (هیچ کارمندی ناگهان محدود نشود)
+    var _FB_FIN = ['c.cashbox', 'c.bank', 'c.transfer', 'c.deposit', 'c.withdraw', 'c.expense', 'c.fx', 'c.currency', 'e.cashbox', 'e.bank', 'e.currency', 'e.fx'];
+    var _FB_EMP = ['c.person', 'e.person'];
+    function finFallback(id) { return id === 'f.e.pay' ? ['c.purchase', 'c.payment', 'c.preturn'] : (id.indexOf('f.p.') === 0 ? _FB_FIN : _FB_EMP); }
     // گرنت‌ها → همان ۱۴ صلاحیتِ کلیِ سرور (برای کنترلِ نوشتن در سرور و بخش‌های نگاشت‌نشده)
     function grantsToPerms(g) {
         g = g || {};
@@ -512,6 +525,12 @@
         add('persons.manage', on('e.person'));
         add('persons.create_customer', on('c.person'));
         add('persons.view', on('v.person', 'c.person', 'e.person'));
+        // (2.1.25) امور مالیِ با جزئیات → همان صلاحیت‌های کلیِ سرور (برای ذخیره و همگام‌سازی)
+        //  (همان صلاحیت‌های قبلیِ هر کارمند تغییر نمی‌کند؛ فقط اگر کارِ تازه‌ای داده شود ثبتِ آن در سرور ممکن می‌شود)
+        add('finance.manage', on('f.p.create', 'f.p.edit', 'f.p.delete', 'f.p.capital', 'f.p.allocate', 'f.p.pay', 'f.p.convert', 'f.p.transfer', 'f.p.settle'));
+        add('purchases.create', on('f.e.pay'));
+        add('persons.create_customer', out.indexOf('persons.manage') === -1 && on('f.e.salary', 'f.e.att', 'f.e.ot'));
+        add('persons.view', on('f.e.view', 'f.e.salary', 'f.e.att', 'f.e.ot', 'f.e.journal', 'f.e.contract'));
         return out;
     }
     // صلاحیت‌های کلیِ قبلی → گرنت (برای کارمندی که با فورمِ قبلی ساخته شده بود)
@@ -528,6 +547,19 @@
         if (has('persons.manage')) set(['c.person'], 1), set(['v.person', 'e.person'], 2);
         if (has('persons.create_customer')) set(['c.person'], 1);
         if (has('persons.view')) set(['v.person'], 2);
+        return fillFin(g);
+    }
+    // (2.1.25) برای کارمندانِ قبلی: صلاحیت‌های تازهٔ امور مالی از صلاحیت‌های قبلی پُر می‌شود (همان دسترسیِ قبلی)
+    function fillFin(g) {
+        g = g || {};
+        var grp = null; for (var i = 0; i < GRANT_GROUPS.length; i++) if (GRANT_GROUPS[i].id === 'finance') grp = GRANT_GROUPS[i];
+        if (!grp) return g;
+        grp.items.forEach(function (it) {
+            var id = it[0]; if (g[id] !== undefined) return;
+            var fb = finFallback(id), v = (g['s.manager'] || 0) > 0 ? 1 : 0;
+            for (var j = 0; j < fb.length && !v; j++) if ((g[fb[j]] || 0) > 0) v = 1;
+            g[id] = v;
+        });
         return g;
     }
     // صلاحیت‌های ریزِ همین کارمند: از رکوردِ همان شخص (apexUser) که مالک ساخته و با همه سینک می‌شود
@@ -551,7 +583,15 @@
         _gCache = { at: Date.now(), v: v };
         return v;
     }
-    function lvl(id) { var m = myGrants(); if (!m) return null; if ((m.g['s.manager'] || 0) > 0) return 2; return m.g[id] || 0; }
+    function lvl(id) {
+        var m = myGrants(); if (!m) return null; if ((m.g['s.manager'] || 0) > 0) return 2;
+        if (m.g[id] === undefined && /^f\.[pe]\./.test(id)) {   // (2.1.25) هنوز تعیین نشده → از صلاحیت‌های قبلی
+            var fb = finFallback(id);
+            for (var i = 0; i < fb.length; i++) if ((m.g[fb[i]] || 0) > 0) return 1;
+            return 0;
+        }
+        return m.g[id] || 0;
+    }
     function lvlAny(ids) { var best = 0; for (var i = 0; i < ids.length; i++) { var l = lvl(ids[i]); if (l === null) return null; if (l > best) best = l; } return best; }
     function isMine(rec) { try { var uid = (rjson(P + 'user:' + MOD, null) || {}).userId; return !!(rec && rec.createdBy && uid && rec.createdBy.userId === uid); } catch (e) { return false; } }
     // بخش → صلاحیت‌ها (کافی است یکی از آن‌ها فعال باشد)
@@ -569,9 +609,11 @@
         'cash-boxes': ['v.cashbox', 'v.bank'], 'cashbox-transactions-list': ['v.transfer', 'v.deposit', 'v.withdraw'], 'expenses': ['v.expense'],
         'purchase-returns-list': ['v.preturn'], 'sales-returns-list': ['v.sreturn'], 'return-transactions': ['v.sreturn', 'v.preturn'], 'proforma-list': ['v.order'],
         'fx-list': ['c.fx', 'e.fx'], 'reports': ['v.reports'], 'financial': ['v.financial'],
-        'employee-management': ['c.person', 'e.person'], 'employees-section': ['c.person', 'e.person'], 'employee-form': ['c.person'],
-        'emp-overtime-form': ['c.person', 'e.person'], 'emp-ot-form': ['c.person', 'e.person'],
-        'apx-emp-ops': ['c.person', 'e.person']
+        'employee-management': ['f.e.view'], 'employees-section': ['f.e.view'], 'employee-form': ['c.person'],
+        'emp-overtime-form': ['f.e.ot'], 'emp-ot-form': ['f.e.ot'],
+        'apx-emp-ops': ['f.e.salary', 'f.e.att', 'f.e.journal'],
+        'apx-partners': ['f.p.view'], 'apx-partner-hist': ['f.p.journal'], 'apx-partner-form': ['f.p.create', 'f.p.edit'],
+        'apx-partner-tx': ['f.p.capital', 'f.p.allocate', 'f.p.pay', 'f.p.convert', 'f.p.transfer', 'f.p.settle']
     };
     var SSB_GRANTS = { currency: ['c.currency', 'e.currency'], sarafi: ['c.fx', 'e.fx', 'c.currency'] };
     function secOk(id) {
@@ -624,8 +666,40 @@
         promptAddWarehouse: function () { var l = lvl('c.warehouse'); return l === null ? null : l > 0; },
         _fxEdit: function () { var l = lvl('e.fx'); return l === null ? null : l > 0; },
         _fxDelete: function () { var l = lvl('e.fx'); return l === null ? null : l > 0; },
-        openCurrencyModal: function () { var l = lvlAny(['c.currency', 'e.currency']); return l === null ? null : l > 0; }
+        openCurrencyModal: function () { var l = lvlAny(['c.currency', 'e.currency']); return l === null ? null : l > 0; },
+        // (2.1.25) کارمندان
+        apexEmpSalaryOpen: function () { var l = lvl('f.e.pay'); return l === null ? null : l > 0; },
+        apexEmpOtOpen: function () { var l = lvl('f.e.ot'); return l === null ? null : l > 0; },
+        apexEmpPrintContract: function () { var l = lvl('f.e.contract'); return l === null ? null : l > 0; },
+        apexEmpPrintContractFor: function () { var l = lvl('f.e.contract'); return l === null ? null : l > 0; }
     };
+    // (2.1.25) دکمه‌های شرکا و گزینه‌های کارمند (داخلِ صفحه‌ها) → صلاحیتِ لازم
+    var P_OPS = { increase: 'f.p.capital', decrease: 'f.p.capital', allocate: 'f.p.allocate', loss: 'f.p.allocate', profit: 'f.p.pay', advance: 'f.p.pay',
+        convert: 'f.p.convert', transfer: 'f.p.transfer', settle: 'f.p.settle', history: 'f.p.journal', edit: 'f.p.edit', 'delete': 'f.p.delete' };
+    var E_OPS = { salary: 'f.e.salary', attendance: 'f.e.att', history: 'f.e.journal' };
+    function finNeed(el) {
+        if (!el || !el.closest) return null;
+        var b = el.closest('[data-op][data-pid]'); if (b) return P_OPS[b.getAttribute('data-op')] || null;
+        if (el.closest('#apb-fab')) return 'f.p.create';
+        b = el.closest('[data-apb]'); if (b) return E_OPS[b.getAttribute('data-apb')] || null;
+        b = el.closest('#apb-etabs button[data-p]'); if (b) return E_OPS[b.getAttribute('data-p')] || null;
+        if (el.closest('#apb-salsave')) return 'f.e.salary';
+        if (el.closest('#apb-attsave')) return 'f.e.att';
+        return null;
+    }
+    function finOk(need) { var l = lvl(need); return l === null || l > 0; }
+    function markFin(root) {
+        try {
+            (root || document).querySelectorAll('[data-op][data-pid], #apb-fab, [data-apb], #apb-etabs button[data-p]').forEach(function (el) {
+                var n = finNeed(el); el.classList.toggle('apx-denied', !!(n && !finOk(n)));
+            });
+        } catch (e) {}
+    }
+    document.addEventListener('click', function (e) {
+        var n = finNeed(e.target);
+        if (n && !finOk(n)) { e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); denied(); return; }
+        if (e.target.closest && e.target.closest('.product-card-kebab')) setTimeout(function () { markFin(); }, 0);
+    }, true);
     // «نمایش … : ثبت خود» → فهرست فقط رکوردهای خودِ کارمند (فقط هنگامِ ساختنِ همان فهرست؛ محاسبات دست نمی‌خورد)
     var OWN_LISTS = {
         loadSalesList: ['v.sale', 'getTransactions', function (t) { return t && t.type === 'فروش'; }],
@@ -694,6 +768,7 @@
                 var m = /ssbOpenSub\(\s*['"]([^'"]+)['"]/.exec(el.getAttribute('onclick') || '');
                 el.classList.toggle('apx-denied', !!(m && !ssbOk(m[1])));
             });
+            markFin();
             // «نمایش گراف: هیچ‌کدام» → گراف‌های داشبورد پنهان
             var gc = lvl('v.charts');
             document.documentElement.classList.toggle('apx-no-charts', gc === 0);
@@ -925,9 +1000,10 @@
     var _forgotUntil = 0;
     function runHandoff(h) {
         handoffUsed = true;
-        if (h.mode === 'register' || h.mode === 'login' || h.mode === 'guest') A.handoffActive = true;   // تا پایانِ کار، صفحهٔ ورود بماند
+        if (h.mode === 'register' || h.mode === 'login') A.handoffActive = true;   // تا پایانِ کار، صفحهٔ ورود بماند
         if (h.mode === 'register') rset(P + 'add_business', MOD);   // ساختِ همین نوع، حتی اگر ایمیل کسب‌وکارِ دیگری هم دارد
-        showAuthUI();
+        // (2.1.25) مهمان: صفحهٔ ورودِ قدیمی اصلاً نشان داده نشود؛ مستقیم برنامه به‌صورتِ مهمان باز شود
+        if (h.mode !== 'guest') showAuthUI();
         var UI = window.AuthUI;
         try {
             if (h.mode === 'register') {
@@ -959,7 +1035,10 @@
                 UI.openForgotPassword();
                 setTimeout(function () { setVal('auth-forgot-email', h.email); }, 50);
             } else if (h.mode === 'guest') {
-                if (window.JouyaDemo) window.JouyaDemo.start();
+                var okG = false;
+                if (window.JouyaDemo) okG = window.JouyaDemo.start() !== false;
+                if (okG) { try { rset(P + 'guest:' + MOD, '1'); rdel(P + 'guest_go:' + MOD); } catch (e) {} }
+                else showAuthUI();   // مهمانی ممکن نبود (پیامِ خودِ برنامه دیده شود)
             }
         } catch (e) { try { console.warn('[apex] handoff', e); } catch (_) {} }
     }
@@ -998,10 +1077,21 @@
             // ۱) کاری که صفحهٔ اپیکس فرستاده
             if (A.handoff) {
                 waited++;
-                if (ov && window.AuthUI) { var h = A.handoff; A.handoff = null; runHandoff(h); return; }
+                // (2.1.25) صفحهٔ ورودِ ماژول ساخته شده ولی هنوز پنهان است (تا صفحهٔ قدیمی دیده نشود) → کار همان لحظه انجام شود
+                var ovEl = ov || document.getElementById('auth-screen-overlay');
+                if (A.handoff.mode === 'guest' && ovEl && window.JouyaDemo) { var hg = A.handoff; A.handoff = null; runHandoff(hg); return; }
+                if (ovEl && window.AuthUI && (ov || waited >= 3)) { var h = A.handoff; A.handoff = null; runHandoff(h); return; }
                 if (waited > 60) { A.handoff = null; handoffUsed = true; }   // ماژول از قبل وارد بود
                 return;
             }
+            // (2.1.25) رفتن به همین برنامه به‌صورتِ مهمان در راه بود ولی برنامه پیش از شروع بسته شد → همان مهمانی ادامه یابد
+            try {
+                var gg = +(rget(P + 'guest_go:' + MOD) || 0);
+                if (gg && !session() && window.JouyaDemo && document.getElementById('auth-screen-overlay')) {
+                    rdel(P + 'guest_go:' + MOD);
+                    if (Date.now() - gg < 7 * 86400000) { runHandoff({ mode: 'guest' }); return; }
+                }
+            } catch (e) {}
             if (!ov) { stable = 0; return; }
             if (A.handoffActive || Date.now() < _forgotUntil) { showAuthUI(); addBackLink(ov); stable = 0; return; }
             // ۲) صفحهٔ ورود/ساختِ حسابِ خودِ ماژول (پس از خروج، پایانِ مهمانی، …) → همیشه صفحهٔ اپیکس
@@ -1231,7 +1321,7 @@
         session: session, rpc: rpc, wsId: wsId, audit: audit, modTitle: modTitle,
         rget: rget, rset: rset, rdel: rdel, rjson: rjson, esc: esc, toast: toast, dialog: dialog, injectCss: injectCss,
         backToApex: backToApex,
-        GRANT_GROUPS: GRANT_GROUPS, grantsToPerms: grantsToPerms, permsToGrants: permsToGrants, grantLevel: lvl, myGrants: function () { _gCache.at = 0; return myGrants(); },
+        GRANT_GROUPS: GRANT_GROUPS, grantsToPerms: grantsToPerms, permsToGrants: permsToGrants, grantLevel: lvl, fillGrants: fillFin, myGrants: function () { _gCache.at = 0; return myGrants(); },
         safety: { list: safeList, save: safeSave, download: safeDownload }
     };
 })();

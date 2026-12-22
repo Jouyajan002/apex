@@ -482,8 +482,8 @@
 
     function grantsOf(u) {
         if (!u) return {};
-        if (u.grants && typeof u.grants === 'object') return clone(u.grants);
         var b = B() || {};
+        if (u.grants && typeof u.grants === 'object') { var g0 = clone(u.grants); try { if (b.fillGrants) g0 = b.fillGrants(g0); } catch (e) {} return g0; }
         if (u.role === 'manager' && !u.custom) return { 's.manager': 1 };
         var list = (u.custom && Array.isArray(u.perms)) ? u.perms : ((b.ROLE_PERMS || {})[u.role] || []);
         try { return b.permsToGrants ? b.permsToGrants(list) : {}; } catch (e) { return {}; }
@@ -534,7 +534,7 @@
             '<button type="button" class="apr-no" id="apr-cancel">لغو</button></div>';
         layout.appendChild(pg);
         var root = $('apr-sections');
-        var ICON = { shield: 'fa-shield-halved', plus: 'fa-square-plus', eye: 'fa-eye', edit: 'fa-pen-to-square' };
+        var ICON = { shield: 'fa-shield-halved', plus: 'fa-square-plus', eye: 'fa-eye', edit: 'fa-pen-to-square', wallet: 'fa-wallet' };
         groups().forEach(function (g) {
             var sec = document.createElement('section');
             sec.className = 'apr-sec' + (g.id === 'special' ? ' open' : ''); sec.dataset.group = g.id;
