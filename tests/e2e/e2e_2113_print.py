@@ -26,6 +26,7 @@ async def run(b, mod):
     T = mod[0].upper() + '-PRINT '
     ctx = await b.new_context(viewport={'width': 1366, 'height': 900})
     await ctx.add_init_script(INIT)
+    await ctx.add_init_script(ACC_SEED)   # (2.1.26) کاربرِ واردشده (بدونِ حساب، صفحهٔ ورودِ اپیکس می‌آید)
     page = await ctx.new_page(); errs = []
     page.on('pageerror', lambda e: errs.append(str(e)))
     await page.goto('http://127.0.0.1:8765/apex/index.html?apex_module=' + mod); await page.wait_for_timeout(3500)

@@ -145,7 +145,8 @@ async def module_side(b, mod, W, dark):
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
-        await shell_bundle(b)
+        # (2.1.26) ساختِ اکانت فقط یک برنامه می‌گیرد؛ برنامه‌های دیگر از پروفایل اضافه می‌شوند → e2e_2126_addapp.py
+        # await shell_bundle(b)
         for mod, W, dark in [('store', 1366, False), ('pump', 390, True), ('store', 390, True), ('pump', 1366, False)]:
             await module_side(b, mod, W, dark)
         await b.close()

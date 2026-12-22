@@ -6,6 +6,7 @@ sys.path.insert(0, '/home/claude/apex-platform/tests/e2e')
 sys.path.insert(0, '/tmp/dj')
 from playwright.async_api import async_playwright
 from seed import SEED
+ACC_SEED = SEED   # (2.1.26) حساب + کدِ دستگاه؛ آزمون‌هایی که SEED را با «دادهٔ نمونه» عوض می‌کنند هم واردشده بالا بیایند
 U = 'https://osddigmzfrxiryzerlro.supabase.co'
 OK = []; BAD = []
 def check(name, cond, extra=''):
@@ -14,7 +15,7 @@ def check(name, cond, extra=''):
 async def boot(b, W, path='/apex/index.html?apex_module=store', seed=True):
     mob = W < 600
     ctx = await b.new_context(service_workers='block', viewport={'width': W, 'height': 900 if not mob else 820}, is_mobile=mob, has_touch=mob)
-    if seed: await ctx.add_init_script(SEED)
+    if seed: await ctx.add_init_script(ACC_SEED)
     async def h(route):
         url = route.request.url
         if 'device' in url: return await route.fulfill(status=200, content_type='application/json', body=json.dumps({'ok': True, 'status': 'approved'}))

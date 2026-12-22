@@ -206,7 +206,7 @@ async def lock(b, mod):
     r = await page.evaluate("() => [document.getElementById('app-lock-overlay').style.display, typeof showSection, !!window.__appUnlocked]")
     check(T + '3 wrong passwords hand over to the full lock (app stays locked)', r[0] != 'none' and r[1] == 'function' and not r[2], r)
     # نیتیو: پلاگینِ اثرِ انگشت (شبیه‌سازی) — بدونِ قیدِ «strong»
-    await page.evaluate("""() => { localStorage.setItem('apx_bio_v1', JSON.stringify({ kind: 'native', at: 1 })); }""")
+    await page.evaluate("""() => { localStorage.setItem('apx_bio_v1', JSON.stringify({ kind: 'native', at: 1 })); localStorage.setItem('jouya_android_login_ok', '1'); }""")
     await page.add_init_script("""(function () { window.__bioOpts = null; window.Capacitor = { isNativePlatform: function () { return true; }, getPlatform: function () { return 'android'; }, Plugins: { BiometricAuthNative: {
         checkBiometry: function () { return Promise.resolve({ isAvailable: true, biometryType: 3, strongBiometryIsAvailable: false }); },
         internalAuthenticate: function (o) { window.__bioOpts = o; return Promise.resolve({}); } } } }; })();""")
