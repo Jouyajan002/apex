@@ -2989,6 +2989,14 @@
     // =========================================================================
     // ۱۴. Bootstrap
     // =========================================================================
+    // (APEX 2.1.30) پلِ اپیکس: اگر ورود از صفحهٔ اپیکس رسیده ولی صفحهٔ ورودِ برنامه ساخته نشده بود، همان صفحهٔ ورودِ
+    //  همیشگی ساخته شود (فقط ساختنِ صفحه؛ هیچ داده یا منطقی تغییر نمی‌کند).
+    AuthUI._buildAuthScreen = function () {
+        if (document.getElementById('auth-screen-overlay')) return;
+        try { document.body.style.overflow = 'hidden'; } catch (e) {}
+        buildAuthScreen();
+    };
+
     function bootstrap() {
         const account = AuthDB.getAccount();
         const license = AuthDB.getLicense();

@@ -18,7 +18,7 @@ OTH = 'store' if MOD != 'store' else 'pump'   # برنامهٔ دومِ همین
 FAKE = "window.Capacitor = { isNativePlatform: function(){return true}, getPlatform: function(){return 'android'}, platform:'android', Plugins: {} };"
 ACC = {   # ایمیل → (رمز، شناسهٔ کاربر، فهرستِ کسب‌وکارها)
     'owner@x.com': ('pw123456', 'u-a', [('ws-a-' + MOD, MOD, 'کسب‌وکارِ آزمون')] + ([('ws-a-' + OTH, OTH, 'برنامهٔ دوم')] if SCEN == 'multi' else [])),
-    'other@x.com': ('pw123456', 'u-b', [('ws-b-store', 'store', 'دکانِ دیگر')] + ([('ws-b-' + MOD, MOD, 'حسابِ دیگر')] if SCEN == 'stale' and MOD != 'store' else [])),
+    'other@x.com': ('pw123456', 'u-b', [('ws-b-store', 'store', 'دکانِ دیگر')] + ([('ws-b-' + MOD, MOD, 'حسابِ دیگر')] if SCEN in ('stale', 'killov') and MOD != 'store' else [])),
 }
 R = []
 def check(n, c, info=''):
@@ -68,7 +68,9 @@ class Srv:
                 w = 'ws-new-' + e.split('@')[0] + '-' + bt; ACC[e][2].append((w, bt, 'تازه'))
                 return await J({'ok': True, 'workspace_id': w, 'business_type': bt, 'created': True, 'role': 'owner'})
             if fn == 'apex_available_modules': return await J([])
-            if fn == 'apex_diag_submit': return await J({'ok': True, 'code': (body or {}).get('p_device')})
+            if fn == 'apex_diag_submit':
+                s.diag = getattr(s, 'diag', []) + [((body or {}).get('p_module'), [x.get('ev') for x in ((body or {}).get('p_events') or [])])]
+                return await J({'ok': True, 'code': (body or {}).get('p_device')})
             return await J({'ok': True})
         if p.startswith('/rest/v1/'):
             t = p.split('/rest/v1/')[1]; Tb = s.T.setdefault(t, {}); e = s.who(req)
@@ -176,6 +178,11 @@ async def main():
         PH = await b.new_context(service_workers='block', viewport={'width': 390, 'height': 800}, is_mobile=True, has_touch=True,
                                  user_agent='Mozilla/5.0 (Linux; Android 10; SM-G885F Build/QP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/159.0.0.0 Mobile Safari/537.36')
         await PH.add_init_script(FAKE)
+        # (killov) چیزی روی گوشی اولین صفحهٔ ورودِ برنامه را در هر بارگذاری برمی‌دارد (حالتی که روی گوشیِ کاربر دیده شد:
+        #  پس از «خروج از حساب» برنامه دوباره بی‌حساب باز می‌شد)
+        await PH.add_init_script("""(function(){ try { if (localStorage.getItem('__t_kill_ov') !== '1') return; var done = false;
+          var kill = function(){ if (done) return; var o = document.getElementById('auth-screen-overlay'); if (o) { done = true; o.remove(); try { document.body.style.overflow = ''; } catch (e) {} } };
+          setInterval(kill, 30); try { new MutationObserver(kill).observe(document, { childList: true, subtree: true }); } catch (e) {} } catch (e) {} })();""")
         if os.environ.get('TRACE'):
             await PH.add_init_script("""(function(){ var v; Object.defineProperty(window, '__APEX', { configurable: true, get: function(){ return v; }, set: function(x){ v = x;
               ['openAuth', 'switchBusiness', 'handoffReload', 'showShell'].forEach(function(n){ var f = x && x[n]; if (typeof f === 'function') x[n] = function(){ console.log('XAUTH ' + n + ' ' + JSON.stringify([].slice.call(arguments)).slice(0, 200) + ' ' + (new Error().stack || '').split('\\n').slice(2, 7).join(' | ')); return f.apply(this, arguments); }; }); } }); })();""")
@@ -191,7 +198,7 @@ async def main():
             cur = await ph.evaluate("() => JSON.stringify(window.__APEX.current || null)")
             print('OTA', json.dumps(res)[:300], cur[:200])
         T = f'[{MOD} {SCEN}] phone: '
-        if SCEN == 'stale':
+        if SCEN in ('stale', 'killov'):
             # همین برنامه با حسابِ دیگری روی گوشی باز بود؛ کاربر (بی‌خروج از آن) به صفحهٔ اپیکس رفت و با حسابِ خودش وارد شد
             await shell_login(ph, 'other@x.com')
             if MOD != 'store':
@@ -202,9 +209,17 @@ async def main():
             await ph.wait_for_timeout(2500)
             await ph.evaluate("() => { db.savePerson({name: 'شخصِ حسابِ دیگر', category: 'مشتری', phone: '0700000007'}); JouyaSync.pushNow(); }")
             await ph.wait_for_timeout(2500)
-            await ph.evaluate("() => __APEX.openAuth({tab: 'login'})")
-            st, t = await wait_in(ph, lambda s: s.get('shell'), 30)
-        if SCEN in ('guest', 'other', 'guestx'):
+            if SCEN == 'killov':
+                await ph.evaluate("() => __APEX.rawSet('__t_kill_ov', '1')")
+                await ph.evaluate("() => { var li = document.querySelector('#ssb-main-list [data-logout-item]'); if (li) li.click(); else AuthUI.handleLogout(); }")
+                await ph.wait_for_timeout(700)
+                await ph.evaluate("() => { var b = [...document.querySelectorAll('#logout-confirm-overlay button')].find(x => /خارج/.test(x.textContent)); if (b) b.click(); }")
+                st, t = await wait_in(ph, lambda s: s.get('shell') and not s.get('db'), 40)
+                check(T + 'logout while the app hides its sign-in screen → still the APEX sign-in page', t is not None, st)
+            else:
+                await ph.evaluate("() => __APEX.openAuth({tab: 'login'})")
+                st, t = await wait_in(ph, lambda s: s.get('shell'), 30)
+        if SCEN in ('guest', 'other', 'guestx', 'loop'):
             if SCEN == 'other':
                 await shell_login(ph, 'other@x.com')
                 st, t = await wait_in(ph, lambda s: s.get('db') and s.get('email') == 'other@x.com' and not s.get('ov'), 90)
@@ -220,6 +235,7 @@ async def main():
             check(T + 'guest (trial) opened', t is not None, st)
             await ph.wait_for_timeout(2500)
             await ph.evaluate("() => db.savePerson({name: 'شخصِ مهمان', category: 'مشتری', phone: '0700000009'})")
+            DEMO_ST = await ph.evaluate("() => localStorage.getItem('__jouya_demo_state')")
             await ph.wait_for_timeout(800)
             if SCEN == 'guestx':   # هفتهٔ مهمانی تمام شد → برنامه فقط‌خواندنی؛ کاربر «ورود به حساب» را می‌زند
                 await ph.evaluate("() => { __APEX.rawSet('__t_future', '1'); }")
@@ -242,7 +258,7 @@ async def main():
         pulls = [x for x in srv.log if x[0] == 'pull' and x[1] == 'phone' and x[3] == WS]
         check(T + 'phone pulled from the account workspace', bool(pulls), len(pulls))
         check(T + 'no guest / other-account data mixed into the account', not ({'شخصِ مهمان', 'شخصِ حسابِ دیگر'} & set(((st or {}).get('persons') or []) + srv.names('persons', WS))), (st or {}).get('persons'))
-        if SCEN == 'stale':
+        if SCEN in ('stale', 'killov'):
             check(T + "the other account's data is still on its own server space", 'شخصِ حسابِ دیگر' in srv.names('persons', 'ws-b-' + MOD), srv.names('persons', 'ws-b-' + MOD))
 
         # ── ۳) ثبت روی گوشی → کمپیوتر ──
@@ -254,6 +270,22 @@ async def main():
         pcp = await pc.evaluate("() => (db.getPersons() || []).map(x => x.name)")
         check(f'[{MOD} {SCEN}] PC: sees the person added on the phone', 'شخصِ گوشی' in pcp, pcp)
 
+        # ── خروج از حساب از سایدبار (مسیرِ کاربر) → صفحهٔ ورودِ اپیکس؛ ورودِ دوباره → همان اطلاعات ──
+        async def sidebar_logout(pg):
+            await pg.evaluate("() => { var li = document.querySelector('#ssb-main-list [data-logout-item]'); if (li) li.click(); else AuthUI.handleLogout(); }")
+            await pg.wait_for_timeout(700)
+            await pg.evaluate("() => { var b = [...document.querySelectorAll('#logout-confirm-overlay button')].find(x => /خارج/.test(x.textContent)); if (b) b.click(); }")
+            return await wait_in(pg, lambda s: s.get('shell') and not s.get('db'), 40)
+        if SCEN == 'loop':   # نشانِ مهمانیِ کهنه کنارِ حسابِ واقعی مانده است (حالتی که برنامه پس از خروج دوباره بی‌حساب باز می‌شد)
+            await ph.evaluate("(v) => localStorage.setItem('__jouya_demo_state', v)", DEMO_ST)
+            await ph.reload(); await wait_in(ph, lambda s: s.get('db') and not s.get('ov'), 60); await ph.wait_for_timeout(2500)
+        st, t = await sidebar_logout(ph)
+        check(T + 'sidebar «خروج از حساب» → APEX sign-in page (not the app again)', t is not None, st)
+        await shell_login(ph, 'owner@x.com')
+        if SCEN == 'multi':
+            await ph.wait_for_selector(f'#apex-choose [data-go="{MOD}"]', timeout=30000); await ph.click(f'#apex-choose [data-go="{MOD}"]')
+        st, t = await wait_in(ph, lambda s: s.get('db') and s.get('email') == 'owner@x.com' and s.get('ws') == WS and not s.get('ov') and {'شخصِ کمپیوتر', 'شخصِ گوشی'} <= set(s.get('persons') or []), 90)
+        check(T + 'sign in again after logout: same account data', t is not None, st)
         # ── (multi) جابه‌جایی میانِ برنامه‌های همین حساب: آنلاین، سپس آفلاین؛ بازکردنِ دوباره → آخرین برنامه ──
         if SCEN == 'multi':
             async def switch(to):
@@ -307,6 +339,9 @@ async def main():
         await ph.wait_for_timeout(2000); st2 = await state(ph)
         check(T + 'reopen offline: same app with its data', t is not None and st2.get('mod') == MOD and 'شخصِ گوشی' in (st2.get('persons') or []), st2)
         srv.offline = False
+        if SCEN == 'killov':
+            evs = set(e for _, l in getattr(srv, 'diag', []) for e in l)
+            check(f'[{MOD} {SCEN}] diagnostic report reached the server with the sign-in/logout trail', {'logout', 'logout_loop'} <= evs and ('ho_force' in evs or 'ho_run' in evs), sorted(evs))
         check(f'[{MOD} {SCEN}] no page errors', not errs, errs[:4])
         await b.close()
     f = [n for ok, n in R if not ok]

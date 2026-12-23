@@ -1105,6 +1105,48 @@
         }, 500);
     }
 
+    // ═════ (2.1.30) وضعیتِ ورودِ همین برنامه برای گزارشِ تشخیصی (بی‌نام و بی‌ایمیل؛ ایمیل فقط به‌صورتِ نشانِ درهم) ═════
+    function _eh(x) { x = lowerEmail(x); if (!x) return ''; var h = 5381; for (var i = 0; i < x.length; i++) h = ((h << 5) + h + x.charCodeAt(i)) >>> 0; return h.toString(36); }
+    function authSnap() {
+        var o = {};
+        try {
+            var S = session(), ac = null;
+            try { ac = window.AuthDB && window.AuthDB.getAccount && window.AuthDB.getAccount(); } catch (e) {}
+            o.acct = !!ac; o.ae = _eh(ac && ac.email); o.se = _eh(S && S.email); o.sess = !!S; o.ws = !!wsId();
+            try { o.lo = !!(window.AuthDB && window.AuthDB.isLoggedOut && window.AuthDB.isLoggedOut()); } catch (e) {}
+            try { var L = window.AuthDB && window.AuthDB.getLicense && window.AuthDB.getLicense(); o.lic = !!(L && L.code); } catch (e) {}
+            try { o.linked = !!(window.JouyaAuth && window.JouyaAuth.isLinked && window.JouyaAuth.isLinked()); } catch (e) {}
+            o.demo = demoOn(); o.ro = guestRO();
+            var oe = document.getElementById('auth-screen-overlay'); o.ov = oe ? (authOverlay() ? 'vis' : 'hid') : 'none';
+            o.hide = document.documentElement.classList.contains('apx-hide-auth'); o.boot = bootBusy();
+            try { o.aok = localStorage.getItem('jouya_android_login_ok') || ''; } catch (e) {}
+            o.h = A.handoff ? A.handoff.mode : (A.handoffActive ? 'active' : '');
+        } catch (e) { o.err = String((e && e.message) || e).slice(0, 80); }
+        return o;
+    }
+    // (2.1.30) «خروج از حساب» همیشه به صفحهٔ ورودِ اپیکس می‌رسد — هر حالتی که برنامه پس از بارگذاریِ دوباره داشته باشد
+    //  (پیش از این روی بعضی گوشی‌ها برنامه پس از خروج دوباره با صفحهٔ خالی و بی‌حساب باز می‌شد). منطقِ خروجِ خودِ ماژول
+    //  همان قبلی است (تغییرهای همگام‌نشده اول به سرور؛ هیچ داده‌ای پاک نمی‌شود)؛ فقط مقصدِ پس از آن قطعی شد.
+    var _afterLogout = false;
+    try {
+        var _alo = rjson(P + 'after_logout', null);
+        if (_alo) { rdel(P + 'after_logout'); if (_alo.m === MOD && Date.now() - (+_alo.at || 0) < 180000) _afterLogout = true; }
+    } catch (e) {}
+    (function wrapLogout(n) {
+        var U = window.AuthUI;
+        if (U && typeof U._confirmLogout === 'function') {
+            if (U._confirmLogout.__apx) return;
+            var f = U._confirmLogout;
+            U._confirmLogout = function () {
+                try { rset(P + 'after_logout', JSON.stringify({ m: MOD, at: Date.now() })); APEX_DIAG.log('logout', authSnap()); } catch (e) {}
+                return f.apply(this, arguments);
+            };
+            U._confirmLogout.__apx = 1;
+            return;
+        }
+        if (n < 240) setTimeout(function () { wrapLogout(n + 1); }, 500);
+    })(0);
+
     // ═════ (2.1.29) ورود با حسابی دیگر، وقتی همین برنامه روی این دستگاه هنوز با حسابِ قبلی باز است ═════
     //  پیش از این، اگر ماژول از قبل وارد بود (حسابِ دیگر، حسابِ فقط‌محلی، یا مهمانیِ تمام‌شده)، صفحهٔ ورودِ
     //  ماژول ساخته نمی‌شد و ورودِ صفحهٔ اپیکس بی‌صدا کنار گذاشته می‌شد؛ کاربر حسابِ قبلی (یا برنامهٔ خالی)
@@ -1117,6 +1159,8 @@
         var S = session(); if (S && S.email) return lowerEmail(S.email);
         try { var a = window.AuthDB && window.AuthDB.getAccount && window.AuthDB.getAccount(); return lowerEmail(a && a.email); } catch (e) { return ''; }
     }
+    // برنامه واقعاً با همین حساب وارد و به سرور وصل است؟ (نشستِ ابریِ همین ایمیل)
+    function inAs(em) { var S = session(); return !!(S && em && lowerEmail(S.email) === em); }
     function demoOn() { try { return !!(window.JouyaDemo && window.JouyaDemo.isActive && window.JouyaDemo.isActive()); } catch (e) { return false; } }
     function guestRO() { try { return !!(window.APEX_GUEST && window.APEX_GUEST.isExpiredMode && window.APEX_GUEST.isExpiredMode()); } catch (e) { return false; } }
     function needAcctSwitch(h) {
@@ -1127,13 +1171,14 @@
         if (navigator.onLine === false) return false;
         if (demoOn() || guestRO()) return h.mode === 'login';         // مهمان → ورود: اول اطلاعاتِ مهمان (ساختِ حساب: اطلاعاتِ مهمان در حسابِ تازه می‌ماند)
         var cur = moduleAcctEmail();
-        if (cur && cur !== em) return true;                            // حسابِ دیگری در همین برنامه باز است
+        if (!cur) return h.mode === 'login';                           // (2.1.30) برنامه بی‌هیچ حسابی باز مانده است
+        if (cur !== em) return true;                                   // حسابِ دیگری در همین برنامه باز است
         if (cur === em && !session()) return true;   // همان حساب ولی وصل به سرور نیست
         return false;
     }
     function switchAccountThen(h) {
         h._sw = 1;
-        try { APEX_DIAG.log('acct_switch', { mode: h.mode, same: moduleAcctEmail() === handoffEmail(h), guest: demoOn() || guestRO(), sess: !!session() }); } catch (e) {}
+        try { var _sn = authSnap(); _sn.mode = h.mode; _sn.he = _eh(handoffEmail(h)); APEX_DIAG.log('ho_switch', _sn); } catch (e) {}
         var msg = document.createElement('div');
         msg.id = 'apx-acct-switch';
         msg.style.cssText = 'position:fixed;inset:0;background:#f1f5f9;z-index:2147483646;display:flex;align-items:center;justify-content:center;font:700 15px Vazirmatn,Tahoma,sans-serif;direction:rtl;color:#475569';
@@ -1286,16 +1331,54 @@
                 if (!ov) { if (!document.getElementById('auth-screen-overlay') || ++_hoGone >= 4) { A.handoffActive = false; _hoGone = 0; } }
                 else _hoGone = 0;
             }
+            // (2.1.30) پس از «خروج از حساب» → همان لحظه صفحهٔ ورودِ اپیکس (برنامه هر حالتی داشته باشد)
+            if (_afterLogout && !A.handoff && !bootBusy()) {
+                _afterLogout = false; clearInterval(t);
+                var _as = authSnap();
+                try { APEX_DIAG.log(_as.ov === 'none' ? 'logout_loop' : 'after_logout', _as); } catch (e) {}
+                try { if (window.AuthDB && window.AuthDB.logoutSession && !window.AuthDB.isLoggedOut()) window.AuthDB.logoutSession(); } catch (e) {}
+                if (guestActive()) { backToApex('login'); return; }
+                var _gone = false, _go = function () { if (_gone) return; _gone = true; backToApex('login'); };
+                if (_as.ov === 'none') { try { var _ut = setTimeout(_go, 2500); APEX_DIAG.upload().then(function () { clearTimeout(_ut); _go(); }, _go); return; } catch (e) {} }
+                try { if (window.JouyaStore && typeof window.JouyaStore.whenSaved === 'function') { var _tt = setTimeout(_go, 3000); window.JouyaStore.whenSaved().then(function () { clearTimeout(_tt); _go(); }, function () { clearTimeout(_tt); _go(); }); return; } } catch (e) {}
+                _go(); return;
+            }
             // ۱) کاری که صفحهٔ اپیکس فرستاده
             if (A.handoff) {
                 waited++;
                 // (2.1.25) صفحهٔ ورودِ ماژول ساخته شده ولی هنوز پنهان است (تا صفحهٔ قدیمی دیده نشود) → کار همان لحظه انجام شود
                 var ovEl = ov || document.getElementById('auth-screen-overlay');
                 if (A.handoff.mode === 'guest' && ovEl && window.JouyaDemo) { var hg = A.handoff; A.handoff = null; runHandoff(hg); return; }
-                if (ovEl && window.AuthUI && (ov || waited >= 3)) { var h = A.handoff; A.handoff = null; runHandoff(h); return; }
+                if (ovEl && window.AuthUI && (ov || waited >= 3)) { var h = A.handoff; A.handoff = null; try { APEX_DIAG.log('ho_run', { mode: h.mode, he: _eh(handoffEmail(h)), sw: !!h._sw, s: authSnap() }); } catch (e) {} runHandoff(h); return; }
                 // (2.1.29) برنامه از قبل با حسابِ دیگری (یا فقط‌محلی/مهمان) باز است → خروج از آن و ورود با حسابِ انتخاب‌شده
-                if (!ovEl && !bootBusy()) { _hoIdle++; if (_hoIdle >= 4 && needAcctSwitch(A.handoff)) { var hs2 = A.handoff; A.handoff = null; handoffUsed = true; switchAccountThen(hs2); return; } } else _hoIdle = 0;
-                if (waited > 60) { A.handoff = null; handoffUsed = true; }   // ماژول از قبل وارد بود
+                if (!ovEl && !bootBusy()) {
+                    _hoIdle++;
+                    if (_hoIdle >= 4 && needAcctSwitch(A.handoff)) { var hs2 = A.handoff; A.handoff = null; handoffUsed = true; switchAccountThen(hs2); return; }
+                    // (2.1.30) پس از خروج از حسابِ قبلی هم صفحهٔ ورودِ برنامه ساخته نشد → همان صفحهٔ ورود ساخته و ورود ادامه یابد
+                    var hx = A.handoff;
+                    if (_hoIdle >= 6 && hx._sw && !hx._forced && (hx.mode === 'login' || hx.mode === 'register') && handoffEmail(hx) && !inAs(handoffEmail(hx)) &&
+                        window.AuthUI && typeof window.AuthUI._buildAuthScreen === 'function' && navigator.onLine !== false) {
+                        hx._forced = 1;
+                        try { APEX_DIAG.log('ho_force', authSnap()); } catch (e) {}
+                        try { if (window.AuthDB && !window.AuthDB.isLoggedOut()) window.AuthDB.logoutSession(); } catch (e) {}
+                        try { window.AuthUI._buildAuthScreen(); } catch (e) {}
+                        waited = 0; return;
+                    }
+                } else _hoIdle = 0;
+                if (waited > 60) {   // ماژول از قبل وارد بود
+                    var hd = A.handoff; A.handoff = null; handoffUsed = true;
+                    // (2.1.30) اگر با حسابِ دیگری جز حسابِ خواسته‌شده باز مانده، بی‌صدا رها نمی‌شود: گزارش + بازگشت به صفحهٔ ورود
+                    try {
+                        var _ds = authSnap(); _ds.mode = hd.mode; _ds.he = _eh(handoffEmail(hd)); _ds.sw = !!hd._sw;
+                        var _bad = (hd.mode === 'login' || hd.mode === 'register') && handoffEmail(hd) && !inAs(handoffEmail(hd));
+                        APEX_DIAG.log(_bad ? 'ho_fail' : 'ho_drop', _ds);
+                        if (_bad && A.openAuth && window.AuthUI) {
+                            clearInterval(t);
+                            APEX_DIAG.upload();
+                            setTimeout(function () { A.openAuth({ tab: 'login', module: MOD, email: hd.mode === 'register' ? (hd.f || {}).email : hd.email, error: 'ورود به این برنامه کامل نشد؛ لطفاً دوباره وارد شوید.' }); }, 1200);
+                        }
+                    } catch (e) {}
+                }
                 return;
             }
             // (2.1.25) رفتن به همین برنامه به‌صورتِ مهمان در راه بود ولی برنامه پیش از شروع بسته شد → همان مهمانی ادامه یابد
@@ -1375,14 +1458,16 @@
         //  ثبت شده بود، خودکار به سرور فرستاده می‌شود تا پشتیبانی بدونِ کارِ اضافهٔ کاربر ببیند.
         try {
             var _bootInfo = { up_ms: Date.now() - ((window.performance && performance.timing && performance.timing.navigationStart) || Date.now()), ps: typeof window.psSwitchTab, forms: (function () { var o = {}; ['personForm', 'productForm', 'salesForm', 'expenseForm'].forEach(function (id) { var f = document.getElementById(id); if (f) o[id] = typeof f.onsubmit; }); return o; })() };
+            _bootInfo.auth = authSnap();
             APEX_DIAG.log('ready', _bootInfo);
+            setTimeout(function () { try { APEX_DIAG.log('auth5', authSnap()); } catch (e) {} }, 5000);
             // (2.1.28) بستهٔ بروزرسانی همین که برنامه کامل بالا آمد «سالم» حساب می‌شود (نه ۶ ثانیه بعد)؛ پیش از این اگر کاربر
             //  در همان چند ثانیه چیزی ثبت می‌کرد و صفحه دوباره بار می‌شد، نسخهٔ تازه «خراب» حساب و نسخهٔ قدیمیِ نصبی باز می‌شد.
             try { var _tr = rjson(P + 'ota_trial', null); if (_tr) APEX_DIAG.log('ota_trial', _tr); var _bad = rjson(P + 'ota_bad', null); if (_bad && Object.keys(_bad).length) APEX_DIAG.log('ota_bad', _bad); } catch (e) {}
             try { if (A.OTA) A.OTA.confirm(); } catch (e) {}
             setTimeout(function () {
                 var sent = +(rget(P + 'diag_sent') || 0);
-                var imp = APEX_DIAG.all().some(function (x) { return x.t > sent && /^(abrupt_end|init_fail|native_submit|heal_fail)$/.test(x.ev); });
+                var imp = APEX_DIAG.all().some(function (x) { return x.t > sent && /^(abrupt_end|init_fail|native_submit|heal_fail|logout|after_logout|logout_loop|ho_run|ho_switch|ho_drop|ho_fail)$/.test(x.ev); });
                 if (imp) APEX_DIAG.upload();
             }, 10000);
         } catch (e) {}
