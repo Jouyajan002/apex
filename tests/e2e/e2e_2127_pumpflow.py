@@ -112,7 +112,10 @@ async def main():
             await pg.reload(); await wait_app('open after update')
             cur = await pg.evaluate("() => JSON.stringify(window.__APEX.current)")
             check(T + 'installed app took the direct update (pump + core)', '"bundle":{' in cur and '"core":{' in cur, [res, cur])
-        st = await pg.evaluate("() => [document.title, typeof window.psSwitchTab, (function(){try{return JouyaDemo.isActive()}catch(e){return null}})(), !!(window.JouyaSync && JouyaSync.session && JouyaSync.session())]")
+        for _k in range(40):   # شروعِ مهمانی ناهمگام است (روی گوشیِ کُند چند ثانیه)
+            st = await pg.evaluate("() => [document.title, typeof window.psSwitchTab, (function(){try{return JouyaDemo.isActive()}catch(e){return null}})(), !!(window.JouyaSync && JouyaSync.session && JouyaSync.session())]")
+            if st[2 if MODE == 'guest' else 3]: break
+            await pg.wait_for_timeout(500)
         check(T + 'pump open (not sent back to the sign-in page)', st[1] == 'function' and (st[2] if MODE == 'guest' else st[3]), st)
         await pg.wait_for_timeout(1500)
         st = await pg.evaluate("() => document.title")
@@ -124,7 +127,7 @@ async def main():
         if mob: await pg.locator('.bottom-nav').get_by_text('ذخایر').first.click()
         else: await pg.evaluate("() => showSection('products-list')")
         await pg.wait_for_timeout(700)
-        try: await pg.click('[data-pstab=meters]', timeout=6000)
+        try: await pg.click('[data-pstab=meters]', timeout=int(os.environ.get('CLICK_MS', '6000')))
         except Exception as e:
             print('OVS', await pg.evaluate("() => [...document.querySelectorAll('.apx-ov')].map(x => x.innerText.slice(0, 300))"))
             raise
