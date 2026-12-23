@@ -1,0 +1,21 @@
+# تشخیصِ موقت (فقط خواندنی): اجرای پمپ استیشنِ منتشرشده در مرورگرِ واقعی با سرورِ شبیه‌سازی‌شده
+name: diag — pump live
+on:
+  push:
+    branches: [ 'diag/pump-live' ]
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q playwright && python -m playwright install --with-deps chromium >/dev/null
+      - name: live web (production files)
+        run: python tools/diag/pumplive.py https://jouyajan002.github.io/apex/index.html
+      - name: pump bundle info
+        run: |
+          curl -s https://jouyajan002.github.io/apex/bundles/manifest.json | python3 -c "import json,sys; m=json.load(sys.stdin); print([(b['module'],b['version'],b['size']) for b in m['bundles']])"
