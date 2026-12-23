@@ -784,23 +784,33 @@ document.addEventListener('click', function(e) {
         
     } catch (error) {
         console.error('DOMContentLoaded error:', error);
+        try { if (window.APEX_DIAG) window.APEX_DIAG.log('init_fail', { step: 'dom', msg: String(error && error.message || error).slice(0, 200), stack: String(error && error.stack || '').slice(0, 400) }); } catch (x) {}
     }
 });
 function updatePageTitle(title){
     document.title = title;
 }
 function initApp() {
-    try { runDatabaseMigrations(); } catch(e) {}
-    updateCurrentDate();
-    updatePageTitle('داشبورد');
-    initDatePickers();
-    setupEventListeners();
+    // (APEX 2.1.28) هر مرحله جدا: اگر یک مرحله روی دستگاهی خطا بدهد، بقیه (به‌ویژه وصل‌شدنِ دکمه‌های «ثبت»)
+    // باز هم انجام می‌شوند. پیش از این، خطا در یک مرحلهٔ پیش از setupEventListeners باعث می‌شد «ثبت» صفحه را
+    // دوباره بار کند و هیچ چیز ذخیره نشود. هیچ منطقی تغییر نمی‌کند؛ فقط ترتیب و ایمنی.
+    var _step = function (name, fn) {
+        try { fn(); } catch (e) {
+            try { console.error('initApp/' + name + ':', e); } catch (x) {}
+            try { if (window.APEX_DIAG) window.APEX_DIAG.log('init_fail', { step: name, msg: String(e && e.message || e).slice(0, 200), stack: String(e && e.stack || '').slice(0, 400) }); } catch (x) {}
+        }
+    };
+    _step('migrations', function () { runDatabaseMigrations(); });
+    _step('date', function () { updateCurrentDate(); });
+    _step('title', function () { updatePageTitle('داشبورد'); });
+    _step('events', function () { setupEventListeners(); });
+    _step('datepickers', function () { initDatePickers(); });
     // پرکردنِ همهٔ انتخابگرهای ارز با ارزهای تعریف‌شدهٔ سیستم (پویا؛ بدونِ AFN/USD هاردکد)
-    try { if (typeof _populateAllCurrencySelects === 'function') _populateAllCurrencySelects(); } catch(e) {}
-    showSection('dashboard');
+    _step('currencies', function () { if (typeof _populateAllCurrencySelects === 'function') _populateAllCurrencySelects(); });
+    _step('section', function () { showSection('dashboard'); });
     // نمایش فوری و همگام لوگو و نام پمپ استیشن — پیش از loadDashboard
-    try { if (typeof _renderDashboardStoreInfo === 'function') _renderDashboardStoreInfo(); } catch(e) {}
-    loadDashboard();
+    _step('storeinfo', function () { if (typeof _renderDashboardStoreInfo === 'function') _renderDashboardStoreInfo(); });
+    _step('dashboard', function () { loadDashboard(); });
     // اعمال تنظیمات ذخیره‌شده در سراسر UI هنگام بارگذاری
     setTimeout(function() {
         try {

@@ -238,6 +238,27 @@
     // (2.1.27) مهمان هم دکمهٔ «افزودنِ اپلیکیشن» را می‌بیند؛ افزودن به «حساب» نیاز دارد، پس اول ساختِ حساب
     //  با کدِ فعال‌سازی (اطلاعاتِ همین دستگاه می‌ماند) یا ورود به حسابِ موجود.
     function guestAdd() { try { return !B.session() && isGuestHere() && !!(window.APEX_GUEST && window.APEX_GUEST.activate); } catch (e) { return false; } }
+    // (2.1.28) گزارشِ تشخیصی برای پشتیبانی: فقط رویدادهای فنی (بدونِ هیچ اطلاعاتِ کسب‌وکار)
+    function sendDiag() {
+        var D = window.APEX_DIAG; if (!D) return;
+        var d = B.dialog('<h3>گزارشِ تشخیصی</h3><p class="apx-muted">در حالِ فرستادن…</p>');
+        D.upload(true).then(function (j) {
+            d.close();
+            var code = (j && j.code) || D.device();
+            var ok = !!(j && j.ok);
+            var d2 = B.dialog('<h3>گزارشِ تشخیصی</h3><p>' + (ok ? 'گزارش فرستاده شد.' : 'اتصال برقرار نشد؛ گزارش روی همین دستگاه نگه داشته شد و با اتصال دوباره فرستاده می‌شود.') + '</p>' +
+                '<p>کدِ گزارش: <b dir="ltr" style="font-size:18px;letter-spacing:1px">' + esc(code) + '</b></p><p class="apx-muted">همین کد را برای پشتیبانی بفرستید.</p>' +
+                '<div class="apx-row"><button class="apx-btn" id="dg-copy">کپیِ متنِ گزارش</button><button class="apx-btn pri" id="dg-ok">بستن</button></div>');
+            d2.$('#dg-ok').onclick = d2.close;
+            // اگر فرستادن ممکن نبود: متنِ گزارش کپی شود تا در واتساپ/تلگرام فرستاده شود
+            d2.$('#dg-copy').onclick = function () {
+                var txt = 'APEX-DIAG ' + code + '\n' + JSON.stringify({ v: D.versions(), ua: navigator.userAgent, ev: D.all().slice(-120) });
+                var done = function () { B.toast('متنِ گزارش کپی شد؛ آن را برای پشتیبانی بفرستید.'); };
+                try { navigator.clipboard.writeText(txt).then(done, function () { fallback(); }); } catch (e) { fallback(); }
+                function fallback() { try { var t = document.createElement('textarea'); t.value = txt; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); done(); } catch (e) {} }
+            };
+        });
+    }
     function guestAddApp() {
         var d = B.dialog('<h3>افزودنِ اپلیکیشن</h3><p>برای افزودنِ اپلیکیشن به حساب، اول با کدِ فعال‌سازی حساب بسازید یا وارد حسابِ خود شوید. ' +
             'اطلاعاتی که در حالتِ مهمان ثبت کرده‌اید روی همین دستگاه می‌ماند.</p>' +
@@ -427,6 +448,7 @@
             (staffUI && (u.login || email()) ? '<div class="apx-pp-row" style="opacity:.8"><span dir="ltr" style="font-size:12px">' + esc(B.loginLabel ? B.loginLabel(email()) : email()) + '</span></div>' : '') +
             // (2.1.24) «برنامه‌های من» — برای حسابِ واردشده و مهمان؛ رفتن بینِ برنامه‌ها بی‌صفحهٔ ورود
             '<div id="apx-pp-bizwrap"' + (appsList().length > 1 ? '' : ' hidden') + '><div class="apx-pp-cap">برنامه‌های من</div><div class="apx-pp-biz" id="apx-pp-biz">' + bizHtml() + '</div></div>' +
+            (window.APEX_DIAG ? '<div class="apx-pp-act"><button type="button" class="apx-pp-l" data-a="diag" id="apx-pp-diag"><i class="fas fa-stethoscope"></i> ارسالِ گزارشِ تشخیصی</button></div>' : '') +
             (canAddApp() || guestAdd() ? '<div class="apx-pp-act"><button type="button" class="apx-pp-l pri" data-a="addapp" id="apx-pp-addapp"><i class="fas fa-plus"></i> افزودنِ اپلیکیشن</button></div>' : '') +
             '</div>';
     }
@@ -446,6 +468,7 @@
             else if (a === 'members') openMembers();
             else if (a === 'add') addBusiness();
             else if (a === 'addapp') addApp();
+            else if (a === 'diag') sendDiag();
             else if (a === 'account') { try { window.AuthUI && window.AuthUI.handleLogout ? window.AuthUI.handleLogout() : B.backToApex('login'); } catch (e) {} }
         });
         refreshBiz(function () {

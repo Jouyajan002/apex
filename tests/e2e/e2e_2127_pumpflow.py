@@ -53,6 +53,7 @@ class Srv:
             if 'license' in fn: return await J({'ok': True, 'status': 'active', 'active': True, 'valid': True, 'expired': False, 'expires_at': None, 'business_type': 'pump'})
             if 'device' in fn: return await J({'ok': True, 'status': 'approved', 'approved': True})
             if fn == 'apex_my_workspaces': return await J([{'workspace_id': 'ws-p', 'business_type': 'pump', 'name': 'پمپ نور', 'role': 'owner'}])
+            if fn == 'apex_diag_submit': s.diag = getattr(s, 'diag', []) + [body or {}]; return await J({'ok': True, 'code': (body or {}).get('p_device')})
             if fn == 'apex_available_modules': return await J([])
             if fn == 'apex_bootstrap_workspace': return await J({'ok': True, 'workspace_id': 'ws-p', 'created': False, 'role': 'owner'})
             return await J({'ok': True})

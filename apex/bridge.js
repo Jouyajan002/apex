@@ -49,6 +49,86 @@
         if (!list) return;
         APX_EXTRA_MODS.forEach(function (m) { if (!list.some(function (x) { return x.id === m.id; })) list.push(m); });
     })();
+    // ═══ (APEX 2.1.28) گزارشِ تشخیصی (فقط رویدادهای فنی؛ هیچ نام، عدد یا متنِ واردشدهٔ کاربر ثبت نمی‌شود) ═══
+    //  آغاز/آماده‌شدنِ برنامه، نسخه‌ها، خطاهای برنامه، مرحلهٔ ناموفقِ راه‌اندازی، «ثبتی که به بارگذاریِ دوباره رسید»
+    //  و بسته‌شدنِ ناگهانیِ صفحه (بدونِ خروجِ عادی). روی خودِ دستگاه نگه داشته می‌شود (حداکثر ۲۰۰ رویداد) و با
+    //  دکمهٔ «ارسالِ گزارش» در پروفایل (یا خودکار پس از رویدادِ مهم) به سرور فرستاده می‌شود.
+    var APEX_DIAG = (function () {
+        var KEY = P + 'diag', DEV_KEY = P + 'diag_dev', ALIVE = P + 'diag_alive', MAX = 200, t0 = Date.now();
+        function dev() { var d = rget(DEV_KEY); if (!d) { d = 'D' + Math.random().toString(36).slice(2, 8).toUpperCase(); rset(DEV_KEY, d); } return d; }
+        function all() { var a = rjson(KEY, []); return Array.isArray(a) ? a : []; }
+        function log(ev, d) {
+            try {
+                var a = all(); a.push({ t: Date.now(), m: MOD, ev: String(ev).slice(0, 40), d: d || null });
+                if (a.length > MAX) a = a.slice(a.length - MAX);
+                rset(KEY, JSON.stringify(a));
+            } catch (e) {}
+        }
+        function vers() {
+            var c = window.__APEX && window.__APEX.current;
+            return { mod: MOD, shell: CFG.SHELL_VERSION || '', build: CFG.BUILD_CODE || 0, bundle: c && c.bundle ? c.bundle.version : null, core: c && c.core ? c.core.version : null };
+        }
+        function upload(force) {
+            var url = String(CFG.supabaseUrl || '').replace(/\/+$/, ''), key = CFG.supabaseAnonKey;
+            var a = all(); if (!url || !key || !a.length) return Promise.resolve(null);
+            var sent = +(rget(P + 'diag_sent') || 0), fresh = a.filter(function (x) { return x.t > sent; });
+            if (!fresh.length && !force) return Promise.resolve(null);
+            var body = { p_device: dev(), p_module: MOD, p_info: { v: vers(), ua: String(navigator.userAgent || '').slice(0, 220), mem: (navigator.deviceMemory || null), w: (window.innerWidth || 0) + 'x' + (window.innerHeight || 0) }, p_events: (force ? a : fresh).slice(-MAX) };
+            return fetch(url + '/rest/v1/rpc/apex_diag_submit', { method: 'POST', headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+                .then(function (r) { return r.ok ? r.json() : null; })
+                .then(function (j) { if (j && j.ok) rset(P + 'diag_sent', String(a[a.length - 1].t)); return j; })
+                .catch(function () { return null; });
+        }
+        // آغاز: اگر نشستِ قبلی بی‌خروجِ عادی تمام شده بود (مثلاً WebView بسته/خراب شد) ثبت می‌شود
+        try {
+            var al = rjson(ALIVE, null);
+            if (al && al.alive) log('abrupt_end', { prev_mod: al.m, prev_age_s: Math.round((Date.now() - al.t) / 1000), last: al.last || null });
+        } catch (e) {}
+        var lastAct = null;
+        function alive(on) { try { rset(ALIVE, JSON.stringify({ alive: !!on, t: Date.now(), m: MOD, last: lastAct })); } catch (e) {} }
+        log('boot', vers()); alive(true);
+        try {
+            document.addEventListener('click', function (e) {
+                var el = e.target && e.target.closest ? e.target.closest('button, a, [onclick], .bottom-nav *') : null;
+                if (!el) return;
+                lastAct = { k: 'click', id: el.id || '', c: String(el.className || '').slice(0, 40), sec: (document.querySelector('.section.active') || {}).id || '', at: Date.now() };
+                alive(true);
+            }, true);
+            window.addEventListener('pagehide', function () { log('page_close', { last: lastAct, up_s: Math.round((Date.now() - t0) / 1000) }); alive(false); });
+            window.addEventListener('error', function (e) { log('error', { msg: String(e && (e.message || (e.error && e.error.message)) || '').slice(0, 200), src: String(e && e.filename || '').split('/').pop().slice(0, 40), ln: e && e.lineno, col: e && e.colno, last: lastAct }); });
+            window.addEventListener('unhandledrejection', function (e) { var r = e && e.reason; log('rejection', { msg: String(r && (r.message || r) || '').slice(0, 200), last: lastAct }); });
+        } catch (e) {}
+        return { log: log, all: all, upload: upload, device: dev, versions: vers, last: function () { return lastAct; } };
+    })();
+    window.APEX_DIAG = APEX_DIAG;
+
+    // ═══ (APEX 2.1.28) «ثبت» هرگز صفحه را دوباره بار نمی‌کند ═══
+    //  فورم‌های برنامه نشانیِ ارسال ندارند و همیشه با برنامه ذخیره می‌شوند. اگر روی دستگاهی دکمهٔ «ثبت» هنوز به
+    //  برنامه وصل نشده باشد (خطا در راه‌اندازی)، مرورگر فورم را «ارسال» می‌کرد و صفحه از نو بار می‌شد و هیچ چیز
+    //  ذخیره نمی‌شد. این‌جا آن ارسال گرفته می‌شود، دکمه‌ها دوباره وصل می‌شوند و همان «ثبت» یک بار دیگر انجام می‌شود.
+    try {
+        var _healed = {};
+        window.addEventListener('submit', function (e) {
+            var f = e.target;
+            if (!f || f.tagName !== 'FORM' || e.defaultPrevented || f.getAttribute('action')) return;
+            e.preventDefault();
+            var fid = f.id || '';
+            APEX_DIAG.log('native_submit', { form: fid, had: typeof f.onsubmit, sec: (document.querySelector('.section.active') || {}).id || '' });
+            if (!_healed[fid] && typeof f.onsubmit !== 'function' && typeof window.setupEventListeners === 'function') {
+                _healed[fid] = 1;
+                try { window.setupEventListeners(); } catch (x) { APEX_DIAG.log('heal_fail', { msg: String(x && x.message || x).slice(0, 200) }); }
+                if (typeof f.onsubmit === 'function') {
+                    APEX_DIAG.log('healed', { form: fid });
+                    setTimeout(function () { try { if (f.requestSubmit) f.requestSubmit(); else f.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); } catch (x) {} }, 0);
+                    setTimeout(function () { try { APEX_DIAG.upload(); } catch (x) {} }, 3000);
+                    return;
+                }
+            }
+            setTimeout(function () { try { APEX_DIAG.upload(); } catch (x) {} }, 1500);
+            try { (window.APEX_BRIDGE && window.APEX_BRIDGE.toast ? window.APEX_BRIDGE.toast : function (m) { alert(m); })('ثبت انجام نشد. لطفاً یک بار برنامه را ببندید و دوباره باز کنید.'); } catch (x) {}
+        }, false);
+    } catch (e) {}
+
     var APX_K_WANT = '__apex:want_module';
     function apxRaw(k, v) {
         var A0 = window.__APEX || {};
@@ -1214,6 +1294,21 @@
         var _nbTry = 0, _nbT = setInterval(function () { if (++_nbTry > 40 || applyNewBiz()) clearInterval(_nbT); }, 1500);
         // (APEX 2.1.3) پشتیبانِ خودکارِ روزانه (پس از بالا آمدنِ کاملِ برنامه)
         setTimeout(function () { try { safeDaily(); } catch (e) {} }, 20000);
+        // (2.1.28) گزارشِ تشخیصی: زمانِ آماده‌شدن؛ و اگر رویدادِ مهمی (بسته‌شدنِ ناگهانی، خطای راه‌اندازی، ثبتِ ناموفق)
+        //  ثبت شده بود، خودکار به سرور فرستاده می‌شود تا پشتیبانی بدونِ کارِ اضافهٔ کاربر ببیند.
+        try {
+            var _bootInfo = { up_ms: Date.now() - ((window.performance && performance.timing && performance.timing.navigationStart) || Date.now()), ps: typeof window.psSwitchTab, forms: (function () { var o = {}; ['personForm', 'productForm', 'salesForm', 'expenseForm'].forEach(function (id) { var f = document.getElementById(id); if (f) o[id] = typeof f.onsubmit; }); return o; })() };
+            APEX_DIAG.log('ready', _bootInfo);
+            // (2.1.28) بستهٔ بروزرسانی همین که برنامه کامل بالا آمد «سالم» حساب می‌شود (نه ۶ ثانیه بعد)؛ پیش از این اگر کاربر
+            //  در همان چند ثانیه چیزی ثبت می‌کرد و صفحه دوباره بار می‌شد، نسخهٔ تازه «خراب» حساب و نسخهٔ قدیمیِ نصبی باز می‌شد.
+            try { var _tr = rjson(P + 'ota_trial', null); if (_tr) APEX_DIAG.log('ota_trial', _tr); var _bad = rjson(P + 'ota_bad', null); if (_bad && Object.keys(_bad).length) APEX_DIAG.log('ota_bad', _bad); } catch (e) {}
+            try { if (A.OTA) A.OTA.confirm(); } catch (e) {}
+            setTimeout(function () {
+                var sent = +(rget(P + 'diag_sent') || 0);
+                var imp = APEX_DIAG.all().some(function (x) { return x.t > sent && /^(abrupt_end|init_fail|native_submit|heal_fail)$/.test(x.ev); });
+                if (imp) APEX_DIAG.upload();
+            }, 10000);
+        } catch (e) {}
         // بروزرسانیِ مستقیم: نسخهٔ فعلی سالم بالا آمد → تأیید؛ سپس بستهٔ تازه در پس‌زمینه
         setTimeout(function () {
             try { if (A.OTA) A.OTA.confirm(); } catch (e) {}
