@@ -1032,7 +1032,55 @@
     //  صفحهٔ عمومیِ APEX است. فرمِ قدیمی فقط پنهانی، برای انجامِ همان کارِ قبلی (ساختِ حساب، فعال‌سازی،
     //  سینک) به‌کار می‌رود. اگر خطایی پیش آمد، کاربر با همان پیام و اطلاعاتِ پرشده (بی‌رمز) به صفحهٔ APEX برمی‌گردد.
     var REG_BUSY_TXT = 'در حالِ ساختِ حساب و فعال‌سازی…';
+    // ═════ (2.1.31) صفحهٔ «در حالِ…» با همان لوگو و طرحِ صفحهٔ بارگذاریِ همین برنامه ═════
+    //  هنگامِ ورود/ساختِ حساب/خروج، به‌جای فرمِ ورودِ قدیمیِ برنامه همین صفحه دیده می‌شود (فقط یک صفحهٔ ورود: صفحهٔ اپیکس).
+    var _busyOrig = null, _busyOn = false, _busyMo = null;
+    function appTitle() { return (ME && ME.title) || modTitle(MOD); }
+    function busyScreen(on, txt) {
+        try {
+            var L = document.getElementById('jouya-boot-loader'), de = document.documentElement;
+            if (!L) return false;
+            var tx = L.querySelector('.jbl-text');
+            if (on) {
+                if (tx && _busyOrig == null) _busyOrig = tx.textContent;
+                if (tx && txt) tx.textContent = txt;
+                if (!document.getElementById('apx-busy-css')) {
+                    var bc = document.createElement('style'); bc.id = 'apx-busy-css';
+                    bc.textContent = 'html.apx-busy #jouya-boot-loader{display:flex!important;position:fixed!important;inset:0!important;z-index:2147482000!important;' +
+                        'align-items:center!important;justify-content:center!important;background:#ffffff!important;direction:rtl;opacity:1!important;pointer-events:auto!important;' +
+                        "font-family:Estedad,'Vazirmatn','Segoe UI',Tahoma,sans-serif;transition:none!important}";
+                    (document.head || document.documentElement).appendChild(bc);
+                }
+                de.classList.add('apx-busy');
+                _busyOn = true;
+                // اگر خودِ برنامه در این میان پرسشی پرسید (پنجره با دکمه)، صفحهٔ «در حالِ…» کنار می‌رود تا کاربر پاسخ دهد
+                if (!_busyMo && window.MutationObserver && document.body) {
+                    _busyMo = new MutationObserver(function (ms) {
+                        if (!_busyOn) return;
+                        ms.forEach(function (m) {
+                            Array.prototype.forEach.call(m.addedNodes || [], function (n) {
+                                try {
+                                    // پنجره‌های خودِ اپیکس (apx-ov) همیشه روی همین صفحه دیده می‌شوند؛ فقط پرسشِ خودِ برنامه آن را کنار می‌زند
+                                    if (!n || n.nodeType !== 1 || /^(apx-|jouya-boot)/.test(n.id || '') || (n.classList && n.classList.contains('apx-ov'))) return;
+                                    var cs = getComputedStyle(n);
+                                    if (cs.position === 'fixed' && (+cs.zIndex || 0) >= 9000 && n.querySelector && n.querySelector('button,input,select')) busyScreen(false);
+                                } catch (e) {}
+                            });
+                        });
+                    });
+                    _busyMo.observe(document.body, { childList: true });
+                }
+            } else if (_busyOn) {
+                _busyOn = false;
+                de.classList.remove('apx-busy');
+                try { if (tx && _busyOrig != null) tx.textContent = _busyOrig; } catch (e) {}
+            }
+            return true;
+        } catch (e) { return false; }
+    }
     function regBusy(on, txt) {
+        // صفحهٔ «در حالِ…» با پایانِ واقعیِ ورود (بسته‌شدنِ صفحهٔ ورودِ برنامه) برداشته می‌شود، نه زودتر
+        if (on) { try { busyScreen(true, txt ? String(txt).replace('در حالِ ورود…', 'در حالِ ورود به حسابِ ' + appTitle() + '…') : 'در حالِ ساختِ حسابِ ' + appTitle() + '…'); } catch (e) {} }
         try {
             document.documentElement.classList.toggle('apx-reg-busy', !!on);
             var ov = document.getElementById('auth-screen-overlay'), card = ov && ov.querySelector('.auth-card');
@@ -1080,7 +1128,7 @@
         // پایان: صفحهٔ ورودِ ماژول بسته شد (حساب ساخته و وارد شد) یا گاردِ زمان
         var n = 0, t = setInterval(function () {
             n++;
-            if (!authOverlay() || n > 240) { clearInterval(t); stop(); regBusy(false); }
+            if (!authOverlay() || n > 240) { clearInterval(t); stop(); regBusy(false); if (n > 240) busyScreen(false); }
         }, 500);
     }
 
@@ -1101,7 +1149,7 @@
         };
         var n = 0, t = setInterval(function () {
             n++;
-            if (!authOverlay() || n > 240) { clearInterval(t); stop(); regBusy(false); }
+            if (!authOverlay() || n > 240) { clearInterval(t); stop(); regBusy(false); if (n > 240) busyScreen(false); }
         }, 500);
     }
 
@@ -1130,8 +1178,15 @@
     var _afterLogout = false;
     try {
         var _alo = rjson(P + 'after_logout', null);
-        if (_alo) { rdel(P + 'after_logout'); if (_alo.m === MOD && Date.now() - (+_alo.at || 0) < 180000) _afterLogout = true; }
+        if (_alo) { rdel(P + 'after_logout'); if (_alo.m === MOD && Date.now() - (+_alo.at || 0) < 180000 && !A.handoff) _afterLogout = true; }
     } catch (e) {}
+    if (_afterLogout) {
+        _afterLogout = false;
+        try { APEX_DIAG.log('after_logout', { early: 1 }); } catch (e) {}
+        var _alShow = function () { busyScreen(true, 'در حالِ خروج از حسابِ ' + appTitle() + '…'); };
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _alShow); else _alShow();
+        try { if (A.openAuth) A.openAuth({ tab: 'login', module: MOD, email: prefillEmail() }); } catch (e) {}
+    }
     (function wrapLogout(n) {
         var U = window.AuthUI;
         if (U && typeof U._confirmLogout === 'function') {
@@ -1139,6 +1194,9 @@
             var f = U._confirmLogout;
             U._confirmLogout = function () {
                 try { rset(P + 'after_logout', JSON.stringify({ m: MOD, at: Date.now() })); APEX_DIAG.log('logout', authSnap()); } catch (e) {}
+                // (2.1.31) پس از خروج مستقیم صفحهٔ ورودِ اپیکس (بی‌بارگذاریِ دوبارهٔ کلِ برنامه) — همان منطقِ خروجِ برنامه
+                try { var _ao = JSON.stringify({ tab: 'login', module: MOD, email: prefillEmail() }); if (A.rawSet) A.rawSet(P + 'auth', _ao); else rset(P + 'auth', _ao); } catch (e) {}
+                busyScreen(true, 'در حالِ خروج از حسابِ ' + appTitle() + '…');
                 return f.apply(this, arguments);
             };
             U._confirmLogout.__apx = 1;
@@ -1199,7 +1257,7 @@
             reload();
         };
         var logout = function () {
-            try { (document.body || document.documentElement).appendChild(msg); } catch (e) {}
+            if (!busyScreen(true, 'در حالِ ورود به حسابِ ' + appTitle() + '…')) { try { (document.body || document.documentElement).appendChild(msg); } catch (e) {} }
             // همان کارهای «خروج از حساب»ِ ماژول (AuthUI._confirmLogout)، بی‌پنجرهٔ تأیید و بی‌بارگذاریِ خودکارش
             try { ['jouya_gdrive_token', 'jouya_gdrive_email', 'jouya_gdrive_name'].forEach(function (k) { localStorage.removeItem(k); }); } catch (e) {}
             try { window.AuthDB.logoutSession(); } catch (e) {}
@@ -1318,17 +1376,47 @@
             return o;
         } catch (e) { return null; }
     }
+    // (2.1.31) نامِ کسب‌وکار در سرِ داشبورد همیشه همان نامِ تنظیمات باشد (پس از ورود/همگام‌سازی هم تازه شود)
+    function brandFix() {
+        try {
+            var el = document.getElementById('dashboard-store-info-panel');
+            if (!el || !window.db || typeof window.db.getSettings !== 'function' || typeof window._renderDashboardStoreInfo !== 'function') return;
+            var n = String((window.db.getSettings() || {}).storeName || '').trim();
+            var nm = el.querySelector('.dsi-name'), cur = nm ? String(nm.textContent || '').trim() : '';
+            if (n && cur !== n) window._renderDashboardStoreInfo();
+        } catch (e) {}
+    }
+    try {
+        var _bfT = null;
+        window.addEventListener('jouya-data-change', function () { clearTimeout(_bfT); _bfT = setTimeout(brandFix, 500); });
+    } catch (e) {}
+    var _bootLogged = false;
+    function bootDone() {
+        if (_bootLogged || bootBusy()) return;
+        _bootLogged = true;
+        setTimeout(function () {
+            try {
+                var st = (window.__apexBoot && window.__apexBoot.stats) || null, pf = document.getElementById('personForm');
+                var nm = document.querySelector('#dashboard-store-info-panel .dsi-name'), sn = '';
+                try { sn = String(((window.db && window.db.getSettings && window.db.getSettings()) || {}).storeName || ''); } catch (e) {}
+                APEX_DIAG.log('boot_done', { st: st, pf: pf ? typeof pf.onsubmit : 'none', nl: sn.length, bl: nm ? String(nm.textContent || '').trim().length : -1, s: authSnap() });
+            } catch (e) {}
+            brandFix();
+        }, 1500);
+        var k = 0, iv = setInterval(function () { brandFix(); if (++k >= 10) clearInterval(iv); }, 3000);
+    }
     var _hoIdle = 0, _hoGone = 0;
     function watchAuth() {
         var stable = 0, waited = 0;
         var t = setInterval(function () {
+            bootDone();
             var ov = authOverlay() || (A.handoff || A.handoffActive ? null : hiddenOverlay());
             noOldRegister();
             // ورود/ساختِ حساب کامل شد. (2.1.29) فقط وقتی صفحهٔ ورود واقعاً رفته باشد (برداشته شده یا چند لحظه پیاپی
             //  پنهان)؛ پنهان‌شدنِ یک‌لحظه‌ایِ آن در میانهٔ ورود (گوشیِ کُند، حسابِ چندبرنامه‌ای) دیگر کاربر را به
             //  صفحهٔ ورودِ اپیکس برنمی‌گرداند.
             if (A.handoffActive && !A.handoff) {
-                if (!ov) { if (!document.getElementById('auth-screen-overlay') || ++_hoGone >= 4) { A.handoffActive = false; _hoGone = 0; } }
+                if (!ov) { if (!document.getElementById('auth-screen-overlay') || ++_hoGone >= 4) { A.handoffActive = false; _hoGone = 0; busyScreen(false); setTimeout(brandFix, 800); setTimeout(brandFix, 4000); } }
                 else _hoGone = 0;
             }
             // (2.1.30) پس از «خروج از حساب» → همان لحظه صفحهٔ ورودِ اپیکس (برنامه هر حالتی داشته باشد)
@@ -1459,6 +1547,7 @@
         try {
             var _bootInfo = { up_ms: Date.now() - ((window.performance && performance.timing && performance.timing.navigationStart) || Date.now()), ps: typeof window.psSwitchTab, forms: (function () { var o = {}; ['personForm', 'productForm', 'salesForm', 'expenseForm'].forEach(function (id) { var f = document.getElementById(id); if (f) o[id] = typeof f.onsubmit; }); return o; })() };
             _bootInfo.auth = authSnap();
+            try { var _u = rjson(P + 'mods_used', []); if (!Array.isArray(_u)) _u = []; if (_u.indexOf(MOD) === -1) { _u.push(MOD); rset(P + 'mods_used', JSON.stringify(_u.slice(-8))); } } catch (e) {}
             APEX_DIAG.log('ready', _bootInfo);
             setTimeout(function () { try { APEX_DIAG.log('auth5', authSnap()); } catch (e) {} }, 5000);
             // (2.1.28) بستهٔ بروزرسانی همین که برنامه کامل بالا آمد «سالم» حساب می‌شود (نه ۶ ثانیه بعد)؛ پیش از این اگر کاربر
@@ -1467,7 +1556,7 @@
             try { if (A.OTA) A.OTA.confirm(); } catch (e) {}
             setTimeout(function () {
                 var sent = +(rget(P + 'diag_sent') || 0);
-                var imp = APEX_DIAG.all().some(function (x) { return x.t > sent && /^(abrupt_end|init_fail|native_submit|heal_fail|logout|after_logout|logout_loop|ho_run|ho_switch|ho_drop|ho_fail)$/.test(x.ev); });
+                var imp = APEX_DIAG.all().some(function (x) { return x.t > sent && /^(abrupt_end|init_fail|native_submit|heal_fail|logout|after_logout|logout_loop|ho_run|ho_switch|ho_drop|ho_fail|ho_force)$/.test(x.ev); });
                 if (imp) APEX_DIAG.upload();
             }, 10000);
         } catch (e) {}
@@ -1475,7 +1564,11 @@
         setTimeout(function () {
             try { if (A.OTA) A.OTA.confirm(); } catch (e) {}
             try {
-                if (A.OTA && NATIVE) A.OTA.check([MOD, 'core']).then(function (res) {
+                var _used = rjson(P + 'mods_used', []); if (!Array.isArray(_used)) _used = [];
+                var _ids = [MOD].concat(_used.filter(function (x) { return x !== MOD; })).concat(['core']);
+                var _nb = !!(A.current && !A.current.bundle), _lf = +(rget(P + 'ota_force_at') || 0), _force = NATIVE && _nb && Date.now() - _lf > 10 * 60000;
+                if (_force) rset(P + 'ota_force_at', String(Date.now()));
+                if (A.OTA && NATIVE) A.OTA.check(_ids, _force ? { force: true } : undefined).then(function (res) {
                     if (Array.isArray(res) && res.some(function (x) { return x.charAt(0) !== '✗'; })) {
                         try { safeSave('preupdate'); } catch (e) {}   // (APEX 2.1.3) پیش از اجرای نسخهٔ تازه
                         toast('نسخهٔ تازه دریافت شد و آماده است.', { label: 'باز کردنِ دوباره', fn: function () {
@@ -1654,7 +1747,8 @@
     try {
         var _want = rget(P + 'want_module');
         if (_want && _want !== MOD && apxModDef(_want) && !apxLauncherKnows(_want) && apxHasSession(_want)) {
-            window.addEventListener('load', function () { setTimeout(function () { apxLaunchAny(_want); }, 300); });
+            // (2.1.31) از صفحهٔ تمیز (نه نوشتن روی همین برنامه؛ وگرنه لایه‌های این برنامه در برنامهٔ تازه می‌ماند)
+            window.addEventListener('load', function () { setTimeout(function () { try { if (A.rawSet) A.rawSet(P + 'auth', JSON.stringify({ launch: _want })); else rset(P + 'auth', JSON.stringify({ launch: _want })); location.reload(); } catch (e) {} }, 300); });
         }
     } catch (e) {}
     window.APEX_BRIDGE = {

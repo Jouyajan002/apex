@@ -175,7 +175,15 @@
             try { if (window.JouyaSync && window.JouyaSync.pushNow) window.JouyaSync.pushNow(); } catch (e) {}
             B.rset(P + 'want_module', type);
             var LA = window.APEX_LAUNCH_ANY, known = !!(A.moduleById && A.moduleById(type)), extra = type === 'education' || type === 'hospital';
-            if (LA && (!known || (extra && A.isNative && A.isNative()))) { setTimeout(function () { LA(type, h || null); }, 500); return; }   // (2.1.23) برنامهٔ تازه روی نسخهٔ نصب‌شدهٔ قبلی
+            // (2.1.31) برنامه‌ای که لانچرِ نصب‌شده آن را نمی‌شناسد از یک صفحهٔ تمیز باز می‌شود (نه نوشتن روی همین برنامه)؛
+            //  وگرنه لایه‌های برنامهٔ فعلی (حافظه، پل، فهرستِ برنامه‌ها) در برنامهٔ تازه می‌ماند و برگشت ممکن نبود.
+            if (LA && (!known || (extra && A.isNative && A.isNative()))) {
+                setTimeout(function () {
+                    try { if (A.rawSet) A.rawSet(P + 'auth', JSON.stringify({ launch: type })); else B.rset(P + 'auth', JSON.stringify({ launch: type })); } catch (e) {}
+                    if (h && A.handoffReload) A.handoffReload(h, type); else location.reload();
+                }, 500);
+                return;
+            }   // (2.1.23) برنامهٔ تازه روی نسخهٔ نصب‌شدهٔ قبلی
             setTimeout(function () { if (h) A.handoffReload(h, type); else { B.rset(P + 'active_module', type); location.reload(); } }, 500);
         };
         // (2.1.29) نشستِ آن برنامه روی این دستگاه از حسابِ دیگری است → همان مسیرِ ورود با همین حساب (نه بازکردنِ حسابِ دیگر)

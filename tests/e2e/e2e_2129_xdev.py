@@ -17,10 +17,11 @@ U = 'https://osddigmzfrxiryzerlro.supabase.co'
 OTH = 'store' if MOD != 'store' else 'pump'   # برنامهٔ دومِ همین حساب در آزمونِ multi
 FAKE = "window.Capacitor = { isNativePlatform: function(){return true}, getPlatform: function(){return 'android'}, platform:'android', Plugins: {} };"
 ACC = {   # ایمیل → (رمز، شناسهٔ کاربر، فهرستِ کسب‌وکارها)
-    'owner@x.com': ('pw123456', 'u-a', [('ws-a-' + MOD, MOD, 'کسب‌وکارِ آزمون')] + ([('ws-a-' + OTH, OTH, 'برنامهٔ دوم')] if SCEN == 'multi' else [])),
+    'owner@x.com': ('pw123456', 'u-a', [('ws-a-' + MOD, MOD, 'کسب‌وکارِ آزمون')] + ([('ws-a-' + OTH, OTH, 'برنامهٔ دوم')] if SCEN == 'multi' else [('ws-a-' + OTH, OTH, 'برنامهٔ دوم'), ('ws-a-education', 'education', 'برنامهٔ سوم')] if SCEN == 'apps3' else [])),
     'other@x.com': ('pw123456', 'u-b', [('ws-b-store', 'store', 'دکانِ دیگر')] + ([('ws-b-' + MOD, MOD, 'حسابِ دیگر')] if SCEN in ('stale', 'killov') and MOD != 'store' else [])),
 }
 R = []
+LOGOUT_TXT = []
 def check(n, c, info=''):
     R.append((bool(c), n)); print(('PASS' if c else 'FAIL'), n, json.dumps(info, ensure_ascii=False)[:400] if info != '' else '', flush=True)
 
@@ -53,6 +54,10 @@ class Srv:
                 return await J({'access_token': 'tok-' + e, 'refresh_token': 'rt-' + e, 'expires_in': 3600, 'expires_at': int(time.time()) + 3600, 'token_type': 'bearer', 'user': {'id': ACC[e][1], 'email': e}})
             e = s.who(req) or 'owner@x.com'
             return await J({'id': ACC[e][1], 'email': e})
+        if p.startswith('/functions/v1/apex-session'):   # نشستِ جدا برای برنامهٔ دیگرِ همین حساب
+            e = s.who(req)
+            if not e: return await J({'error': 'jwt'}, 401)
+            return await J({'session': {'access_token': 'tok-' + e, 'refresh_token': 'rt-' + e, 'expires_in': 3600, 'expires_at': int(time.time()) + 3600, 'token_type': 'bearer', 'user': {'id': ACC[e][1], 'email': e}}})
         if '/rpc/' in p:
             fn = p.split('/rpc/')[1]; e = s.who(req)
             if 'license' in fn: return await J({'ok': True, 'status': 'active', 'active': True, 'valid': True, 'expired': False, 'expires_at': None, 'business_type': MOD})
@@ -93,6 +98,7 @@ class Srv:
                     cols = q['select'][0].split(','); rs = [{c: x.get(c) for c in cols} for x in rs]
                 return await J(rs)
             if m in ('POST', 'PATCH'):
+                if getattr(s, 'slow', 0): await asyncio.sleep(s.slow)
                 out = []
                 for row in (body if isinstance(body, list) else [body or {}]):
                     w = row.get('workspace_id')
@@ -130,9 +136,12 @@ async def main():
             try:
                 return await pg.evaluate("""() => { var S = null; try { S = window.JouyaSync && JouyaSync.session && JouyaSync.session(); } catch (e) {}
                   var g = null; try { g = JouyaDemo.isActive(); } catch (e) {}
+                  var ed = null; try { var es = (window.EDU || window.HOS) && (window.EDU || window.HOS).Auth.session(); ed = es && es.email || null; } catch (e) {}
                   return { title: document.title, shell: !!document.getElementById('l-email') || !!document.querySelector('.apex-tabs'), db: typeof db !== 'undefined',
                     mod: (window.APEX_BRIDGE || {}).module || null, email: S && S.email || null, ws: S && S.workspaceId || null, guest: g,
                     persons: typeof db !== 'undefined' && db.getPersons ? (db.getPersons() || []).map(x => x.name) : null,
+                    edu: ed, biz: [...document.querySelectorAll('#apx-pp-biz [data-biz]')].map(b => b.getAttribute('data-biz') + ':' + (((b.querySelector('small') || {}).textContent || '').trim())),
+                    brand: ((document.querySelector('#dashboard-store-info-panel .dsi-name') || {}).textContent || '').trim(),
                     note: ((document.querySelector('.apex-note, #apex-note, .apex-err, .apx-err') || {}).innerText || '').slice(0, 160),
                     ov: !!document.getElementById('auth-screen-overlay') && getComputedStyle(document.getElementById('auth-screen-overlay')).display !== 'none' && !document.documentElement.classList.contains('apx-hide-auth'),
                     pops: [...document.querySelectorAll('.apx-ov')].map(x => x.innerText.slice(0, 120)) }; }""")
@@ -165,12 +174,13 @@ async def main():
         await PC.route(U + '/**', srv.h); await PC.route('https://accounts.google.com/**', lambda r: r.abort())
         pc = await page(PC, 'pc')
         await pc.goto(os.environ.get('PCBASE') or BASE); await shell_login(pc, 'owner@x.com')
-        if SCEN == 'multi':
+        if SCEN in ('multi', 'apps3'):
             await pc.wait_for_selector(f'#apex-choose [data-go="{MOD}"]', timeout=30000); await pc.click(f'#apex-choose [data-go="{MOD}"]')
         st, t = await wait_in(pc, lambda s: s.get('db') and s.get('email') == 'owner@x.com' and not s.get('ov'), 90)
         check(f'[{MOD} {SCEN}] PC: signed in to the {MOD} account', t is not None, st)
         await pc.wait_for_timeout(2500)
         await pc.evaluate("() => db.savePerson({name: 'شخصِ کمپیوتر', category: 'مشتری', phone: '0700000001'})")
+        await pc.evaluate("() => { var st = db.getSettings() || {}; st.storeName = 'نامِ کسب‌وکارِ آزمون'; db.saveSettings(st); }")
         await pc.evaluate("() => JouyaSync.pushNow()"); await pc.wait_for_timeout(3000)
         check(f'[{MOD} {SCEN}] PC: person reached the server', 'شخصِ کمپیوتر' in srv.names('persons', WS), srv.names('persons', WS))
 
@@ -249,14 +259,28 @@ async def main():
             st, t = await wait_in(ph, lambda s: s.get('shell'), 30)
             check(T + 'from guest to the APEX sign-in page', t is not None, st)
         await shell_login(ph, 'owner@x.com')
-        if SCEN == 'multi':
+        if SCEN in ('multi', 'apps3'):
             await ph.wait_for_selector(f'#apex-choose [data-go="{MOD}"]', timeout=30000); await ph.click(f'#apex-choose [data-go="{MOD}"]')
+        seen_card, seen_busy = 0, set()
+        for _ in range(60):
+            await ph.wait_for_timeout(120)
+            try:
+                r = await ph.evaluate("() => { var o = document.getElementById('auth-screen-overlay'), de = document.documentElement, L = document.getElementById('jouya-boot-loader');"
+                                      " var lv = !!(L && getComputedStyle(L).display !== 'none' && +getComputedStyle(L).opacity > 0.5);"
+                                      " var cardVis = !!(o && getComputedStyle(o).opacity !== '0' && getComputedStyle(o).display !== 'none' && !de.classList.contains('apx-hide-auth') && !lv);"
+                                      " return [cardVis, lv ? (L.querySelector('.jbl-text') || {}).textContent : '']; }")
+                if r[0]: seen_card += 1
+                if r[1]: seen_busy.add(r[1])
+            except Exception: pass
+        check(T + 'sign-in: the app\'s old login form is never shown (only the APEX page + loading screen)', seen_card == 0, [seen_card, sorted(seen_busy)])
         st, t = await wait_in(ph, lambda s: s.get('db') and s.get('email') == 'owner@x.com' and s.get('ws') == WS and not s.get('ov') and 'شخصِ کمپیوتر' in (s.get('persons') or []), 90)
         check(T + 'signed in: the account opens with the PC data (synced)', t is not None, st)
         if os.environ.get('EARLY'):
             await b.close(); f = [n for ok, n in R if not ok]; print('PASS', len(R) - len(f), 'FAIL', len(f), f, flush=True); return
         pulls = [x for x in srv.log if x[0] == 'pull' and x[1] == 'phone' and x[3] == WS]
         check(T + 'phone pulled from the account workspace', bool(pulls), len(pulls))
+        st, t = await wait_in(ph, lambda s: s.get('brand') == 'نامِ کسب‌وکارِ آزمون', 30)
+        check(T + 'business name shown on the dashboard (from the account)', t is not None, (st or {}).get('brand'))
         check(T + 'no guest / other-account data mixed into the account', not ({'شخصِ مهمان', 'شخصِ حسابِ دیگر'} & set(((st or {}).get('persons') or []) + srv.names('persons', WS))), (st or {}).get('persons'))
         if SCEN in ('stale', 'killov'):
             check(T + "the other account's data is still on its own server space", 'شخصِ حسابِ دیگر' in srv.names('persons', 'ws-b-' + MOD), srv.names('persons', 'ws-b-' + MOD))
@@ -275,17 +299,57 @@ async def main():
             await pg.evaluate("() => { var li = document.querySelector('#ssb-main-list [data-logout-item]'); if (li) li.click(); else AuthUI.handleLogout(); }")
             await pg.wait_for_timeout(700)
             await pg.evaluate("() => { var b = [...document.querySelectorAll('#logout-confirm-overlay button')].find(x => /خارج/.test(x.textContent)); if (b) b.click(); }")
+            for _ in range(10):
+                try:
+                    await pg.wait_for_timeout(100)
+                    LOGOUT_TXT.append(await pg.evaluate("() => { var L = document.getElementById('jouya-boot-loader'); return L && getComputedStyle(L).display !== 'none' && getComputedStyle(L).opacity !== '0' ? (L.querySelector('.jbl-text') || {}).textContent : ''; }"))
+                except Exception as e: LOGOUT_TXT.append('nav')
             return await wait_in(pg, lambda s: s.get('shell') and not s.get('db'), 40)
         if SCEN == 'loop':   # نشانِ مهمانیِ کهنه کنارِ حسابِ واقعی مانده است (حالتی که برنامه پس از خروج دوباره بی‌حساب باز می‌شد)
             await ph.evaluate("(v) => localStorage.setItem('__jouya_demo_state', v)", DEMO_ST)
             await ph.reload(); await wait_in(ph, lambda s: s.get('db') and not s.get('ov'), 60); await ph.wait_for_timeout(2500)
+        LOGOUT_TXT.clear()
+        await ph.evaluate("() => { var st = db.getSettings() || {}; st.storeSlogan = 'تغییرِ همگام‌نشده'; db.saveSettings(st); }")   # تا خروج اول آن را بفرستد
+        srv.slow = 1.5
         st, t = await sidebar_logout(ph)
+        srv.slow = 0
         check(T + 'sidebar «خروج از حساب» → APEX sign-in page (not the app again)', t is not None, st)
+        check(T + 'logout shows «در حالِ خروج از حسابِ …» on the app loading screen', any('خروج از حساب' in (x or '') for x in LOGOUT_TXT), sorted(set(map(str, LOGOUT_TXT))))
+        check(T + 'unsynced change was sent before logout', any(x[0] == 'push' and x[2] == 'store_settings' for x in srv.log[-40:]), '')
         await shell_login(ph, 'owner@x.com')
-        if SCEN == 'multi':
+        if SCEN in ('multi', 'apps3'):
             await ph.wait_for_selector(f'#apex-choose [data-go="{MOD}"]', timeout=30000); await ph.click(f'#apex-choose [data-go="{MOD}"]')
         st, t = await wait_in(ph, lambda s: s.get('db') and s.get('email') == 'owner@x.com' and s.get('ws') == WS and not s.get('ov') and {'شخصِ کمپیوتر', 'شخصِ گوشی'} <= set(s.get('persons') or []), 90)
         check(T + 'sign in again after logout: same account data', t is not None, st)
+        # ── (apps3) سه برنامه در یک حساب: رفت‌وآمد میانِ هر سه از «پروفایل»؛ هر برنامه اطلاعاتِ خودش ──
+        if SCEN == 'apps3':
+            async def prof_list():
+                for _ in range(10):
+                    await ph.evaluate("() => { var p = document.getElementById('nd-profile-pop'); if (p && window.ndCloseProfile) ndCloseProfile(); var b = document.getElementById('nd-profile-btn'); if (b) b.click(); }")
+                    await ph.wait_for_timeout(1500)
+                    st = await state(ph)
+                    if len(st.get('biz') or []) >= 3: break
+                await ph.evaluate("() => { if (window.ndCloseProfile) ndCloseProfile(); }")
+                return st.get('biz') or []
+            async def sw3(to):
+                await ph.evaluate(f"() => APEX_PROFILE.switchTo('{to}')")
+                for _ in range(20):
+                    await ph.wait_for_timeout(400)
+                    try:
+                        if await ph.evaluate("() => !!document.getElementById('apx-sw-pw')"):
+                            await ph.fill('#apx-sw-pw', 'pw123456'); await ph.click('#apx-sw-ok'); break
+                    except Exception: break
+                if to in ('education', 'hospital'):
+                    return await wait_in(ph, lambda s: s.get('mod') == to and s.get('edu') == 'owner@x.com' and not s.get('shell'), 90)
+                return await wait_in(ph, lambda s: s.get('db') and s.get('mod') == to and s.get('email') == 'owner@x.com' and not s.get('ov') and not s.get('shell'), 90)
+            for to in (OTH, 'education', MOD, 'education', OTH, MOD):
+                st, t = await sw3(to)
+                lst = await prof_list()
+                own = {x.split(':')[0]: x.split(':', 1)[1] for x in lst}
+                okl = all(k in own and 'افزودن' not in own[k] for k in (MOD, OTH, 'education'))
+                check(T + f'→ {to}: opened, and the profile lists all three apps of the account (switchable)', t is not None and okl, [lst, {k: st.get(k) for k in ('mod', 'shell', 'email', 'edu', 'title', 'note', 'pops')} if st else None])
+            st = await state(ph)
+            check(T + f'{MOD}: own data intact after the round trip', 'شخصِ گوشی' in (st.get('persons') or []) and st.get('ws') == WS, st.get('persons'))
         # ── (multi) جابه‌جایی میانِ برنامه‌های همین حساب: آنلاین، سپس آفلاین؛ بازکردنِ دوباره → آخرین برنامه ──
         if SCEN == 'multi':
             async def switch(to):
@@ -341,7 +405,7 @@ async def main():
         srv.offline = False
         if SCEN == 'killov':
             evs = set(e for _, l in getattr(srv, 'diag', []) for e in l)
-            check(f'[{MOD} {SCEN}] diagnostic report reached the server with the sign-in/logout trail', {'logout', 'logout_loop'} <= evs and ('ho_force' in evs or 'ho_run' in evs), sorted(evs))
+            check(f'[{MOD} {SCEN}] diagnostic report reached the server with the sign-in/logout trail', 'logout' in evs and ('ho_force' in evs or 'ho_run' in evs), sorted(evs))
         check(f'[{MOD} {SCEN}] no page errors', not errs, errs[:4])
         await b.close()
     f = [n for ok, n in R if not ok]

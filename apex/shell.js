@@ -133,6 +133,11 @@
     var root;
 
     function render(ctx) {
+        // (2.1.31) بازکردنِ برنامه از صفحهٔ تمیز (درخواستِ «برنامه‌های من» یا بازگشت به آخرین برنامه)
+        try {
+            var LQ = ctx && ctx.opts && ctx.opts.auth && ctx.opts.auth.launch;
+            if (LQ && apxModDef(LQ)) { apxLaunchAny(LQ); return; }
+        } catch (e) {}
         // (2.1.23) آخرین برنامه‌ای که کاربر باز کرده بود و لانچرِ نصب‌شده آن را نمی‌شناسد → مستقیم همان
         try {
             var W = apxRaw(APX_K_WANT);

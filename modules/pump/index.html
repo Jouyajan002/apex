@@ -62,7 +62,8 @@
        برنامه دقیقاً مثلِ بارگذاریِ معمولی است. */
     (function () {
         'use strict';
-        if (window.__apexBoot || typeof EventTarget === 'undefined') return;
+        // (APEX 2.1.31) فقط اگر بوتِ همین صفحه در جریان است برگرد؛ نشانِ کهنهٔ صفحهٔ قبلی (همان پنجره) مانع نشود
+        if ((window.__apexBoot && window.__apexBoot.booting && window.__apexBoot.booting()) || typeof EventTarget === 'undefined') return;
         var ET = EventTarget.prototype, add = ET.addEventListener, rem = ET.removeEventListener;
         var held = { dcl: [], load: [] }, booting = true, dclFired = false, loadFired = false;
         add.call(document, 'DOMContentLoaded', function () { dclFired = true; });
@@ -96,6 +97,12 @@
                 ET.addEventListener = add; ET.removeEventListener = rem;
                 try { delete document.readyState; } catch (e) {}
                 var d = held.dcl, l = held.load; held.dcl = []; held.load = [];
+                // (APEX 2.1.31) اگر رویدادِ DOMContentLoaded پیش از این به هر دلیلی رخ داده ولی دیده نشده بود،
+                //  باز هم شنونده‌های نگه‌داشته اجرا شوند (وگرنه راه‌اندازیِ برنامه و صفحهٔ ورود هرگز اجرا نمی‌شد)
+                var _rs = 'loading'; try { _rs = document.readyState; } catch (e) {}
+                if (!dclFired && _rs !== 'loading') dclFired = true;
+                if (!loadFired && _rs === 'complete') loadFired = true;
+                try { window.__apexBoot.stats = { dcl: d.length, load: l.length, fired: dclFired, rs: _rs }; } catch (e) {}
                 if (dclFired) d.forEach(function (h) { call(h, 'DOMContentLoaded'); });
                 else d.forEach(function (h) { add.call(h.t, 'DOMContentLoaded', h.fn); });
                 if (loadFired) setTimeout(function () { l.forEach(function (h) { call(h, 'load'); }); }, 0);
