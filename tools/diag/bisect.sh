@@ -11,7 +11,7 @@ run_variant () {
     for f in $skip; do [ -f "/tmp/hold_$name/$f" ] && mv "/tmp/hold_$name/$f" "$d"; done
     node tools/pack-encrypt.js "$d" | tail -1
   done
-  (cd $out && python3 -m http.server 0 --bind 127.0.0.1 > /tmp/srv_$name.log 2>&1 &) ; sleep 1
+  (cd $out && python3 -u -m http.server 0 --bind 127.0.0.1 > /tmp/srv_$name.log 2>&1 &) ; sleep 2
   port=$(grep -o 'port [0-9]*' /tmp/srv_$name.log | head -1 | awk '{print $2}')
   echo "=== VARIANT $name (skip: $skip; env: $envs) port $port"
   timeout 240 python3 tools/diag/guestflow2.py http://127.0.0.1:$port/index.html 390 native 2>&1 | grep -E "^(boot|state|errs|NAV)" | cut -c1-400
