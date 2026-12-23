@@ -178,7 +178,8 @@
             if (LA && (!known || (extra && A.isNative && A.isNative()))) { setTimeout(function () { LA(type, h || null); }, 500); return; }   // (2.1.23) برنامهٔ تازه روی نسخهٔ نصب‌شدهٔ قبلی
             setTimeout(function () { if (h) A.handoffReload(h, type); else { B.rset(P + 'active_module', type); location.reload(); } }, 500);
         };
-        if (hasLocalSession(type)) { go(null); return; }
+        // (2.1.29) نشستِ آن برنامه روی این دستگاه از حسابِ دیگری است → همان مسیرِ ورود با همین حساب (نه بازکردنِ حسابِ دیگر)
+        if (hasLocalSession(type) && !otherAcctThere(type)) { go(null); return; }
         // (2.1.24) مهمان → همان برنامه هم به‌صورتِ مهمان (اطلاعاتِ هر برنامه جدا)
         if (!B.session()) {
             if (isGuestHere() || B.rget(P + 'guest:' + type) === '1') { B.rset(P + 'guest_go:' + type, String(Date.now())); go({ mode: 'guest' }); return; }
@@ -348,6 +349,10 @@
             .then(function (r) { return r.json().then(function (j) { if (!r.ok || !j || !j.session) throw new Error((j && j.error) || 'fork'); return j.session; }); });
     }
     function hasLocalSession(t) { return !!((A.hasSession && A.hasSession(t)) || (window.APEX_HAS_SESSION && window.APEX_HAS_SESSION(t))); }
+    function sessEmailOf(t) {
+        try { var m = A.moduleById && A.moduleById(t); var o = JSON.parse(B.rget(((m && m.storagePrefix) || '') + 'jouya_sync_session') || 'null'); return o && o.email ? String(o.email).trim().toLowerCase() : ''; } catch (e) { return ''; }
+    }
+    function otherAcctThere(t) { var me = String(email() || '').trim().toLowerCase(), e = sessEmailOf(t); return !!(B.session() && me && e && e !== me); }
     function hasRealSession(t) { try { return !!(A.hasSession && A.hasSession(t)); } catch (e) { return false; } }   // (2.1.25) برچسبِ «مهمان» درست
     function isGuestHere() {
         try { if (window.JouyaDemo && window.JouyaDemo.isActive && window.JouyaDemo.isActive()) return true; } catch (e) {}

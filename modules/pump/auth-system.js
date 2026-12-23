@@ -3160,9 +3160,21 @@
         if (account && !loggedOut && _apxIsAndroidApp()) {
             var _okHere = null;
             try { _okHere = localStorage.getItem(APX_ANDROID_LOGIN_KEY); } catch (e) {}
+            // (APEX 2.1.29) ورود روی همین نصب از صفحهٔ اپیکس انجام شده (ساختِ حساب، افزودنِ برنامه، …) و نشستِ
+            //  ابریِ همین حساب روی همین دستگاه هست → همان «ورودِ انجام‌شده» است (مثلِ استور منیجر، ویندوز و وب
+            //  بستن و بازکردنِ برنامه همان برنامه را باز می‌کند، نه صفحهٔ ورود).
             if (_okHere !== '1') {
-                try { AuthDB.logoutSession(); } catch (e) {}
-                loggedOut = true;
+                var _sessHere = false;
+                try {
+                    var _ss = JSON.parse(localStorage.getItem('jouya_sync_session') || 'null');
+                    _sessHere = !!(_ss && (_ss.refresh_token || _ss.access_token) && _ss.email &&
+                        String(_ss.email).trim().toLowerCase() === String(account.email || '').trim().toLowerCase());
+                } catch (e) {}
+                if (_sessHere) _apxMarkAndroidLogin();
+                else {
+                    try { AuthDB.logoutSession(); } catch (e) {}
+                    loggedOut = true;
+                }
             }
         }
 

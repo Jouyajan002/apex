@@ -1105,6 +1105,74 @@
         }, 500);
     }
 
+    // ═════ (2.1.29) ورود با حسابی دیگر، وقتی همین برنامه روی این دستگاه هنوز با حسابِ قبلی باز است ═════
+    //  پیش از این، اگر ماژول از قبل وارد بود (حسابِ دیگر، حسابِ فقط‌محلی، یا مهمانیِ تمام‌شده)، صفحهٔ ورودِ
+    //  ماژول ساخته نمی‌شد و ورودِ صفحهٔ اپیکس بی‌صدا کنار گذاشته می‌شد؛ کاربر حسابِ قبلی (یا برنامهٔ خالی)
+    //  را می‌دید و اطلاعاتِ حسابِ خودش روی این دستگاه نمی‌آمد. اکنون همان «خروج از حساب»ِ خودِ ماژول انجام
+    //  می‌شود (تغییرهای همگام‌نشدهٔ حسابِ قبلی اول به سرورِ خودش فرستاده می‌شود؛ هیچ داده‌ای پاک نمی‌شود)
+    //  و سپس ورود با حسابِ انتخاب‌شده ادامه می‌یابد — دقیقاً مثلِ وقتی که کاربر خودش خارج و دوباره وارد شود.
+    function lowerEmail(x) { return String(x || '').trim().toLowerCase(); }
+    function handoffEmail(h) { return lowerEmail(h && (h.mode === 'register' ? (h.f || {}).email : h.email)); }
+    function moduleAcctEmail() {
+        var S = session(); if (S && S.email) return lowerEmail(S.email);
+        try { var a = window.AuthDB && window.AuthDB.getAccount && window.AuthDB.getAccount(); return lowerEmail(a && a.email); } catch (e) { return ''; }
+    }
+    function demoOn() { try { return !!(window.JouyaDemo && window.JouyaDemo.isActive && window.JouyaDemo.isActive()); } catch (e) { return false; } }
+    function guestRO() { try { return !!(window.APEX_GUEST && window.APEX_GUEST.isExpiredMode && window.APEX_GUEST.isExpiredMode()); } catch (e) { return false; } }
+    function needAcctSwitch(h) {
+        if (!h || (h.mode !== 'login' && h.mode !== 'register') || h._sw) return false;
+        if (!window.AuthUI || !window.AuthDB || typeof window.AuthDB.logoutSession !== 'function') return false;   // فقط استور/پمپ
+        var em = handoffEmail(h); if (!em) return false;
+        // بی‌اینترنت حسابِ دیگر باز نمی‌شود؛ پس حسابِ فعلی هم بسته نمی‌شود (تغییرهایش اول باید به سرورش برسد)
+        if (navigator.onLine === false) return false;
+        if (demoOn() || guestRO()) return h.mode === 'login';         // مهمان → ورود: اول اطلاعاتِ مهمان (ساختِ حساب: اطلاعاتِ مهمان در حسابِ تازه می‌ماند)
+        var cur = moduleAcctEmail();
+        if (cur && cur !== em) return true;                            // حسابِ دیگری در همین برنامه باز است
+        if (cur === em && !session()) return true;   // همان حساب ولی وصل به سرور نیست
+        return false;
+    }
+    function switchAccountThen(h) {
+        h._sw = 1;
+        try { APEX_DIAG.log('acct_switch', { mode: h.mode, same: moduleAcctEmail() === handoffEmail(h), guest: demoOn() || guestRO(), sess: !!session() }); } catch (e) {}
+        var msg = document.createElement('div');
+        msg.id = 'apx-acct-switch';
+        msg.style.cssText = 'position:fixed;inset:0;background:#f1f5f9;z-index:2147483646;display:flex;align-items:center;justify-content:center;font:700 15px Vazirmatn,Tahoma,sans-serif;direction:rtl;color:#475569';
+        msg.textContent = 'در حالِ ورود…';
+        var finish = function () {
+            if (finish.done) return; finish.done = true;
+            var reload = function () {
+                if (A.handoffReload) { A.handoffReload(h, MOD); return; }
+                try { location.reload(); } catch (e) {}
+            };
+            try {
+                if (window.JouyaStore && typeof window.JouyaStore.whenSaved === 'function') {
+                    var t = setTimeout(reload, 8000);
+                    window.JouyaStore.whenSaved().then(function () { clearTimeout(t); reload(); }, function () { clearTimeout(t); reload(); });
+                    return;
+                }
+            } catch (e) {}
+            reload();
+        };
+        var logout = function () {
+            try { (document.body || document.documentElement).appendChild(msg); } catch (e) {}
+            // همان کارهای «خروج از حساب»ِ ماژول (AuthUI._confirmLogout)، بی‌پنجرهٔ تأیید و بی‌بارگذاریِ خودکارش
+            try { ['jouya_gdrive_token', 'jouya_gdrive_email', 'jouya_gdrive_name'].forEach(function (k) { localStorage.removeItem(k); }); } catch (e) {}
+            try { window.AuthDB.logoutSession(); } catch (e) {}
+            try {
+                if (window.JouyaAuth && typeof window.JouyaAuth.logout === 'function') {
+                    Promise.resolve(window.JouyaAuth.logout()).catch(function () {}).then(finish);
+                    setTimeout(finish, 8000);
+                    return;
+                }
+                if (window.JouyaSync && typeof window.JouyaSync.signOut === 'function') window.JouyaSync.signOut();
+            } catch (e) {}
+            setTimeout(finish, 300);
+        };
+        // مهمان: همان قاعدهٔ همیشگی — اول فایلِ JSONِ اطلاعاتِ مهمان، بعد ورود (تا با حساب قاطی نشود)
+        if (h.mode === 'login' && (demoOn() || guestRO())) { guardGuestBeforeLogin(logout); return; }
+        logout();
+    }
+
     var _forgotUntil = 0;
     function runHandoff(h) {
         handoffUsed = true;
@@ -1205,12 +1273,19 @@
             return o;
         } catch (e) { return null; }
     }
+    var _hoIdle = 0, _hoGone = 0;
     function watchAuth() {
         var stable = 0, waited = 0;
         var t = setInterval(function () {
             var ov = authOverlay() || (A.handoff || A.handoffActive ? null : hiddenOverlay());
             noOldRegister();
-            if (A.handoffActive && !ov && !A.handoff) A.handoffActive = false;   // ورود/ساختِ حساب کامل شد
+            // ورود/ساختِ حساب کامل شد. (2.1.29) فقط وقتی صفحهٔ ورود واقعاً رفته باشد (برداشته شده یا چند لحظه پیاپی
+            //  پنهان)؛ پنهان‌شدنِ یک‌لحظه‌ایِ آن در میانهٔ ورود (گوشیِ کُند، حسابِ چندبرنامه‌ای) دیگر کاربر را به
+            //  صفحهٔ ورودِ اپیکس برنمی‌گرداند.
+            if (A.handoffActive && !A.handoff) {
+                if (!ov) { if (!document.getElementById('auth-screen-overlay') || ++_hoGone >= 4) { A.handoffActive = false; _hoGone = 0; } }
+                else _hoGone = 0;
+            }
             // ۱) کاری که صفحهٔ اپیکس فرستاده
             if (A.handoff) {
                 waited++;
@@ -1218,6 +1293,8 @@
                 var ovEl = ov || document.getElementById('auth-screen-overlay');
                 if (A.handoff.mode === 'guest' && ovEl && window.JouyaDemo) { var hg = A.handoff; A.handoff = null; runHandoff(hg); return; }
                 if (ovEl && window.AuthUI && (ov || waited >= 3)) { var h = A.handoff; A.handoff = null; runHandoff(h); return; }
+                // (2.1.29) برنامه از قبل با حسابِ دیگری (یا فقط‌محلی/مهمان) باز است → خروج از آن و ورود با حسابِ انتخاب‌شده
+                if (!ovEl && !bootBusy()) { _hoIdle++; if (_hoIdle >= 4 && needAcctSwitch(A.handoff)) { var hs2 = A.handoff; A.handoff = null; handoffUsed = true; switchAccountThen(hs2); return; } } else _hoIdle = 0;
                 if (waited > 60) { A.handoff = null; handoffUsed = true; }   // ماژول از قبل وارد بود
                 return;
             }
