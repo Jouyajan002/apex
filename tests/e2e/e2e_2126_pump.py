@@ -39,7 +39,7 @@ async def main():
         await ctx.route(U + '/**', h)
         pg = await ctx.new_page(); errs = []
         pg.on('pageerror', lambda e: errs.append(str(e)[:200]))
-        await pg.goto('http://127.0.0.1:8765/apex/index.html?apex_module=pump')
+        await pg.goto(os.environ.get('APEX_BASE', 'http://127.0.0.1:8765/apex/index.html') + '?apex_module=pump')
         fr = None
         for _ in range(80):
             for f in pg.frames:

@@ -311,6 +311,11 @@
             if (b) OTA.beginTrial(moduleId, b.version_code);
             if (c.bundle) OTA.beginTrial('core', c.bundle.version_code);
             return readFile(b, folder, 'index.html').then(function (html) {
+                // (2.1.27) وب: فایل‌های ماژول با نشانِ همین ساخت خواسته می‌شوند (پس از انتشار، فایلِ کهنهٔ حافظهٔ مرورگر قاطی نشود)
+                if (!b && !isNative()) {
+                    var bm = /<meta name="apex-build" content="([A-Za-z0-9]+)"/.exec(html);
+                    if (bm) html = html.replace(/(\s(?:src|href)\s*=\s*)(["'])([^"'#?:]+\.(?:js|css))\2/g, function (all, pre, q, p) { return pre + q + p + '?b=' + bm[1] + q; });
+                }
                 if (b) {
                     // فایل‌های بسته جای فایل‌های برنامه را می‌گیرند (فقط همان‌هایی که در بسته هست)
                     html = html.replace(/(\s(?:src|href)\s*=\s*)(["'])([^"'#?]+)((?:\?[^"']*)?)\2/g, function (all, pre, q, p) {

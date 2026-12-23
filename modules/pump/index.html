@@ -215,9 +215,19 @@
                 var d = document.documentElement;
                 d.classList.add('jouya-hide-app');
                 d.classList.add('jouya-show-loader');
-                var done = false;
+                var done = false, _revT0 = Date.now(), _revWait = null;
+                // (APEX 2.1.27) برنامه فقط پس از بارگذاریِ «همهٔ» فایل‌ها نشان داده می‌شود؛ روی گوشی‌های کُند
+                // پیش از این، داشبورد وسطِ بارگذاری ظاهر می‌شد و لمسِ دکمه‌ها خطا می‌داد (مثلاً psSwitchTab) یا
+                // ثبت ناقص می‌ماند. صفحهٔ قفل همیشه بی‌درنگ دیده می‌شود؛ گاردِ ۹۰ ثانیه‌ای هم هست.
+                function _bootBusy() { try { var bt = window.__apexBoot; return !!(bt && typeof bt.booting === 'function' && bt.booting()); } catch (e) { return false; } }
+                function _lockShown() { try { var l = document.getElementById('app-lock-overlay'); return !!(l && l.style && l.style.display && l.style.display !== 'none'); } catch (e) { return false; } }
                 function reveal() {
-                    if (done) return; done = true;
+                    if (done) return;
+                    if (_bootBusy() && !_lockShown() && Date.now() - _revT0 < 90000) {
+                        if (!_revWait) _revWait = setInterval(function () { if (!_bootBusy() || _lockShown() || Date.now() - _revT0 >= 90000) { clearInterval(_revWait); _revWait = null; reveal(); } }, 150);
+                        return;
+                    }
+                    done = true;
                     try {
                         d.classList.remove('jouya-hide-app');   // اپ آشکار می‌شود
                         d.classList.add('jouya-fade-loader');    // لودینگ نرم محو می‌شود

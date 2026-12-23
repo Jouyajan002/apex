@@ -23,7 +23,8 @@ self.addEventListener('activate', function (e) {
 
 function networkFirst(req) {
     return fetch(req).then(function (res) {
-        if (res && res.ok && res.type === 'basic') { var c = res.clone(); caches.open(CACHE).then(function (cc) { cc.put(req, c); }); }
+        // (2.1.27) نشانیِ بدونِ ?b=… ذخیره می‌شود تا با هر انتشار، حافظهٔ آفلاین بزرگ‌تر نشود
+        if (res && res.ok && res.type === 'basic') { var c = res.clone(), u = new URL(req.url); caches.open(CACHE).then(function (cc) { cc.put(u.origin + u.pathname, c); }); }
         return res;
     }).catch(function () {
         return caches.open(CACHE).then(function (cc) { return cc.match(req, { ignoreSearch: true }); }).then(function (m) {

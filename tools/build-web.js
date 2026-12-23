@@ -26,6 +26,7 @@ if (target === 'native' && C.moduleIds().indexOf(flavor) === -1) { console.error
 var V = C.versions();
 var shell = String(a['shell-version'] || V.shell).replace(/^v/i, '');
 var buildCode = C.code(shell);
+var BUILD_STAMP = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
@@ -49,6 +50,15 @@ C.moduleIds().forEach(function (m) {
     });
     if (target === 'native') {
         fs.writeFileSync(path.join(out, 'modules', m, 'version.json'), JSON.stringify({ version: shell, repo: '' }) + '\n');
+    } else {
+        // (2.1.27) نشانِ هر ساخت: لانچرِ وب فایل‌های ماژول را با همین نشان می‌خواهد تا پس از هر انتشار، مرورگر
+        // فایلِ کهنه (رمزشده با کلیدِ ساختِ قبلی) را از حافظهٔ خودش با فایلِ تازه قاطی نکند.
+        var ixm = path.join(out, 'modules', m, 'index.html');
+        if (fs.existsSync(ixm)) {
+            var hm = fs.readFileSync(ixm, 'utf8');
+            if (!/name="apex-build"/.test(hm)) hm = hm.replace(/<head[^>]*>/i, function (h) { return h + '\n<meta name="apex-build" content="' + BUILD_STAMP + '">'; });
+            fs.writeFileSync(ixm, hm);
+        }
     }
     counts[m] = n;
 });

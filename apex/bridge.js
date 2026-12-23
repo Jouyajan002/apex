@@ -1065,7 +1065,7 @@
             } else if (h.mode === 'guest') {
                 var okG = false;
                 if (window.JouyaDemo) okG = window.JouyaDemo.start() !== false;
-                if (okG) { try { rset(P + 'guest:' + MOD, '1'); rdel(P + 'guest_go:' + MOD); } catch (e) {} }
+                if (okG) { _guestUntil = Date.now() + 30000; try { rset(P + 'guest:' + MOD, '1'); rdel(P + 'guest_go:' + MOD); } catch (e) {} }
                 else showAuthUI();   // مهمانی ممکن نبود (پیامِ خودِ برنامه دیده شود)
             }
         } catch (e) { try { console.warn('[apex] handoff', e); } catch (_) {} }
@@ -1084,6 +1084,16 @@
 
     // صفحهٔ ورودِ ماژول تا تصمیم پنهان می‌ماند (تا پیش از رفتن به صفحهٔ اپیکس دیده نشود)
     function showAuthUI() { try { document.documentElement.classList.remove('apx-hide-auth'); } catch (e) {} }
+    // ماژول هنوز در حالِ بارگذاریِ فایل‌هایش است؟ (لودرِ بوتِ index.htmlِ ماژول)
+    function bootBusy() { try { var bt = window.__apexBoot; return !!(bt && typeof bt.booting === 'function' && bt.booting()); } catch (e) { return false; } }
+    // شروعِ مهمانی در جریان است (شروعِ JouyaDemo ناهمگام است) → تا فعال‌شدنش صفحهٔ ورود نه دیده شود نه به صفحهٔ اپیکس برگردد
+    var _guestUntil = 0;
+    function guestStarting() {
+        if (!_guestUntil) return false;
+        var act = false; try { act = !!(window.JouyaDemo && window.JouyaDemo.isActive()); } catch (e) {}
+        if (act || Date.now() > _guestUntil) { _guestUntil = 0; return false; }
+        return true;
+    }
     try {
         document.documentElement.classList.add('apx-hide-auth');
         var hs = document.createElement('style');
@@ -1093,7 +1103,15 @@
             'html.apx-reg-busy #auth-screen-overlay .auth-card>*:not(#apx-reg-busy-msg){visibility:hidden!important}' +
             '#apx-reg-busy-msg{display:none}html.apx-reg-busy #apx-reg-busy-msg{display:block;text-align:center;padding:40px 10px;font-weight:700;color:#1e3a5f}';
         (document.head || document.documentElement).appendChild(hs);
-        setTimeout(showAuthUI, 8000);   // گاردِ زمان
+        // گاردِ زمان: ۸ ثانیه «پس از پایانِ بارگذاریِ ماژول» (نه از لحظهٔ شروع)؛ روی گوشیِ کُند بارگذاری خودش
+        // بیش از ۸ ثانیه طول می‌کشد و صفحهٔ ورودِ ماژول نباید پیش از تصمیمِ نهایی دیده شود. (2.1.27)
+        (function () {
+            var t0 = Date.now(), tb = 0;
+            var iv = setInterval(function () {
+                if (!bootBusy()) { if (!tb) tb = Date.now(); if (Date.now() - tb >= 8000) { clearInterval(iv); showAuthUI(); return; } }
+                if (Date.now() - t0 > 120000) { clearInterval(iv); showAuthUI(); }
+            }, 250);
+        })();
     } catch (e) {}
 
     // (2.1.26) صفحهٔ ورودِ ماژول که فقط به دستِ همین پل پنهان است (apx-hide-auth) هم «هست» حساب شود؛
@@ -1101,6 +1119,7 @@
     function hiddenOverlay() {
         try {
             if (!document.documentElement.classList.contains('apx-hide-auth')) return null;
+            if (bootBusy()) return null;   // تا پایانِ بارگذاری تصمیمی گرفته نمی‌شود
             var o = document.getElementById('auth-screen-overlay'); if (!o) return null;
             var cs = getComputedStyle(o); if (cs.display === 'none' || cs.visibility === 'hidden') return null;
             return o;
@@ -1130,6 +1149,7 @@
                     if (Date.now() - gg < 7 * 86400000) { runHandoff({ mode: 'guest' }); return; }
                 }
             } catch (e) {}
+            if (guestStarting()) { try { document.documentElement.classList.add('apx-hide-auth'); } catch (e) {} stable = 0; return; }
             if (!ov) { stable = 0; return; }
             if (A.handoffActive || Date.now() < _forgotUntil) { showAuthUI(); addBackLink(ov); stable = 0; return; }
             // ۲) صفحهٔ ورود/ساختِ حسابِ خودِ ماژول (پس از خروج، پایانِ مهمانی، …) → همیشه صفحهٔ اپیکس

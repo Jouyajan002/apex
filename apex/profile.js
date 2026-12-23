@@ -235,7 +235,20 @@
     var AA_ERR = { not_found: 'این کدِ فعال‌سازی درست نیست.', already_used: 'این کدِ فعال‌سازی قبلاً استفاده شده است.',
         expired: 'مدتِ این کدِ فعال‌سازی تمام شده است.', inactive: 'این کدِ فعال‌سازی فعال نیست.' };
     var AA_ICON = { store: 'fa-store', pump: 'fa-gas-pump', education: 'fa-graduation-cap', hospital: 'fa-hospital' };
+    // (2.1.27) مهمان هم دکمهٔ «افزودنِ اپلیکیشن» را می‌بیند؛ افزودن به «حساب» نیاز دارد، پس اول ساختِ حساب
+    //  با کدِ فعال‌سازی (اطلاعاتِ همین دستگاه می‌ماند) یا ورود به حسابِ موجود.
+    function guestAdd() { try { return !B.session() && isGuestHere() && !!(window.APEX_GUEST && window.APEX_GUEST.activate); } catch (e) { return false; } }
+    function guestAddApp() {
+        var d = B.dialog('<h3>افزودنِ اپلیکیشن</h3><p>برای افزودنِ اپلیکیشن به حساب، اول با کدِ فعال‌سازی حساب بسازید یا وارد حسابِ خود شوید. ' +
+            'اطلاعاتی که در حالتِ مهمان ثبت کرده‌اید روی همین دستگاه می‌ماند.</p>' +
+            '<div class="apx-row"><button class="apx-btn pri" id="ga-reg">ساختِ حساب با کدِ فعال‌سازی</button><button class="apx-btn" id="ga-login">ورود به حساب</button></div>' +
+            '<div class="apx-row"><button class="apx-btn" id="ga-x">انصراف</button></div>');
+        d.$('#ga-x').onclick = d.close;
+        d.$('#ga-reg').onclick = function () { d.close(); window.APEX_GUEST.activate(MOD, 'register'); };
+        d.$('#ga-login').onclick = function () { d.close(); window.APEX_GUEST.activate(MOD, 'login'); };
+    }
     function addApp(pre) {
+        if (guestAdd()) return guestAddApp();
         if (!canAddApp()) { B.toast(B.session() ? 'دسترسی محدود است.' : 'برای افزودنِ اپلیکیشن، اول وارد حسابِ خود شوید.'); return; }
         var have = {}; cachedBiz().forEach(function (x) { have[x.type] = 1; }); have[MOD] = 1;
         var list = B.modules.filter(function (m) { return !have[m.id]; });
@@ -414,7 +427,7 @@
             (staffUI && (u.login || email()) ? '<div class="apx-pp-row" style="opacity:.8"><span dir="ltr" style="font-size:12px">' + esc(B.loginLabel ? B.loginLabel(email()) : email()) + '</span></div>' : '') +
             // (2.1.24) «برنامه‌های من» — برای حسابِ واردشده و مهمان؛ رفتن بینِ برنامه‌ها بی‌صفحهٔ ورود
             '<div id="apx-pp-bizwrap"' + (appsList().length > 1 ? '' : ' hidden') + '><div class="apx-pp-cap">برنامه‌های من</div><div class="apx-pp-biz" id="apx-pp-biz">' + bizHtml() + '</div></div>' +
-            (canAddApp() ? '<div class="apx-pp-act"><button type="button" class="apx-pp-l pri" data-a="addapp" id="apx-pp-addapp"><i class="fas fa-plus"></i> افزودنِ اپلیکیشن</button></div>' : '') +
+            (canAddApp() || guestAdd() ? '<div class="apx-pp-act"><button type="button" class="apx-pp-l pri" data-a="addapp" id="apx-pp-addapp"><i class="fas fa-plus"></i> افزودنِ اپلیکیشن</button></div>' : '') +
             '</div>';
     }
     function decorate() {
