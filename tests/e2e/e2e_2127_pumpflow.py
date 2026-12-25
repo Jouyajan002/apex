@@ -192,11 +192,11 @@ async def main():
 
         # ── ۵) پروفایل ──
         await pg.evaluate("() => { try { ndToggleProfile({stopPropagation(){}}); } catch (e) {} }"); await pg.wait_for_timeout(900)
-        pp = await pg.evaluate("() => { var b = document.getElementById('apx-pp-addapp'); return [!!b && b.offsetParent !== null, (document.getElementById('nd-profile-pop')||{}).innerText || ''] }")
-        check(T + 'profile has «افزودنِ اپلیکیشن»', pp[0], pp[1][:160])
+        pp = await pg.evaluate("() => { var b = document.getElementById('apx-pp-addapp'), a = document.querySelector('#apx-pp-suite [data-aa]'); return [!!(b && b.offsetParent !== null) || !!(a && a.offsetParent !== null), (document.getElementById('nd-profile-pop')||{}).innerText || '', a ? 'suite' : 'btn'] }")
+        check(T + 'profile has «افزودنِ اپلیکیشن» / «مجموعهٔ اپیکس»', pp[0], pp[1][:160])
         await pg.screenshot(path=f'/tmp/t2127_{MODE}_{W}_profile.png')
         if pp[0]:
-            await pg.evaluate("() => document.getElementById('apx-pp-addapp').click()"); await pg.wait_for_timeout(600)
+            await pg.evaluate("() => { var a = document.querySelector('#apx-pp-suite [data-aa]'); if (a && a.offsetParent !== null) a.click(); else document.getElementById('apx-pp-addapp').click(); }"); await pg.wait_for_timeout(600)
             dl = await pg.evaluate("() => { var d = [...document.querySelectorAll('.apx-ov')].pop(); return d ? d.innerText : ''; }")
             if MODE == 'guest': check(T + 'guest: add-app asks to create account / sign in first', 'ساختِ حساب با کدِ فعال‌سازی' in dl and 'ورود به حساب' in dl, dl[:200])
             else: check(T + 'owner: add-app dialog with apps + activation code', 'کدِ فعال‌سازی' in dl and 'اپیکس استور منیجر' in dl, dl[:200])

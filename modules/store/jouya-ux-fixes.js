@@ -1729,6 +1729,8 @@
         '#dashboard .nd-card-head .apx-dc-x{flex:0 0 auto;width:24px;height:24px;border:0;border-radius:7px;background:transparent;color:var(--nd-text-soft,#64748b);cursor:pointer;display:inline-grid;place-items:center;font-size:.8rem;padding:0;margin-inline-start:auto;}' +
         '#dashboard .nd-card-head .apx-dc-x:hover{background:rgba(220,38,38,.10);color:#dc2626;}' +
         '#dashboard .nd-card-head .nd-seeall + .apx-dc-x,#dashboard .nd-card-head .nd-card-act + .apx-dc-x{margin-inline-start:6px;}' +
+        // (2.1.32) «مشاهده همه» کنارِ دکمهٔ بستن (×) — نه در وسطِ سرِ کارت
+        '#dashboard .nd-card-head > .nd-seeall{margin-inline-start:auto;}' +
         '#dashboard .nd-cols.apx-dc-solo > .nd-colA,#dashboard .nd-cols.apx-dc-solo > .nd-colB{flex:1 1 auto !important;max-width:100% !important;}' +
         '#dashboard .nd-card.apx-dc-fill{flex:1 1 auto !important;}' +
         '.apx-dc-menu{position:fixed;z-index:100050;min-width:220px;max-width:92vw;background:var(--nd-card,#fff);color:var(--nd-text,#0f172a);border:1px solid var(--nd-border,#e2e8f0);border-radius:12px;box-shadow:0 10px 30px rgba(15,23,42,.18);padding:8px;direction:rtl;font-family:inherit;}' +
@@ -5629,7 +5631,8 @@ setTimeout(function () {
         var P = window.APEX_PROFILE, list = [];
         try { list = (P && P.businesses) ? P.businesses() : []; } catch (e) { list = []; }
         var sel = document.getElementById('apx-modpick');
-        if (list.length < 2) { if (sel) sel.remove(); return; }
+        // (2.1.32) «کسب‌وکارهای بیشتر من» (هستهٔ APEX) جای این انتخاب‌گر را گرفته است
+        if (list.length < 2 || (P && P.moreBiz)) { if (sel) sel.remove(); return; }
         var cur = (window.APEX_BRIDGE && window.APEX_BRIDGE.module) || '';
         var sig = list.map(function (x) { return x.type + ':' + (x.title || ''); }).join('|') + '#' + cur;
         if (sel && sel.getAttribute('data-sig') === sig) return;

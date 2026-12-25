@@ -26386,6 +26386,9 @@ document.addEventListener('DOMContentLoaded', () => {
 // این دو تابع را دقیقاً در انتهای فایل script.js (بعد از تابع showCashboxForm یا در انتها) اضافه کنید
 // ===== اصلاح‌ شده: نمایش فرم کارمند جدید =====
 function showEmployeeForm(editId = null) {
+    // (APEX 2.1.32) مثلِ استور منیجر: ثبت/ویرایشِ کارمند در فورمِ «ثبت شخص» با کتگوریِ کارمند
+    //  («بیشتر»، «تعریف نقش و دسترسی» و صلاحیت‌ها). اطلاعاتِ کارمندانِ قبلی دست نمی‌خورد (همان رکوردِ شخص).
+    if (typeof apexEmpOpenPersonForm === 'function') { apexEmpOpenPersonForm(editId); return; }
     try {
         // نمایش بخش فرم (section با id="employee-form")
         if (typeof showSection === 'function') {
@@ -41921,6 +41924,8 @@ function ndRenderCategorySales() {
                 else {
                     var p = (it.productId != null) ? prods[it.productId] : null;
                     if (p && p.categoryMain) cat = p.categoryMain;
+                    else if (p && p.fuelType) cat = p.fuelType;
+                    else if (it.fuelType) cat = it.fuelType;
                 }
                 byCat[cat] = (byCat[cat] || 0) + val;
                 total += val;
@@ -47550,7 +47555,12 @@ function apexEmpAddPerson() {
     showPersonForm();
     setTimeout(function () { var c = document.getElementById('person-category'); if (c) { c.value = 'کارمند'; _apexPersonEmpMode(); } }, 30);
 }
-function apexEmpOpenPersonForm(id) { showPersonForm(id); }
+function apexEmpOpenPersonForm(id) {
+    if (id) { showPersonForm(id); return; }
+    showPersonForm();
+    var c = document.getElementById('person-category');
+    if (c) { c.value = 'کارمند'; try { _apexPersonEmpMode(); } catch (e) {} }
+}
 function _apexEmpKebabActions() {
     return [
         { icon: 'fa-id-badge', color: '#0ea5e9', title: 'مشخصات کارمند', action: 'person-detail' },

@@ -29,7 +29,16 @@
         '.apx-pp-b small{margin-inline-start:auto;opacity:.7;font-size:11px}' +
         '.apx-pp-act{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}' +
         '.apx-pp-l{border:0;background:rgba(148,163,184,.18);color:inherit;border-radius:9px;padding:6px 10px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}' +
-        '.apx-pp-l.pri{background:#2563eb;color:#fff}';
+        '.apx-pp-l.pri{background:#2563eb;color:#fff}' +
+        // (2.1.32) «کسب‌وکارهای بیشتر من» زیرِ نامِ کسب‌وکار در صفحهٔ اصلی — بی‌پس‌زمینه
+        '.apx-mb{display:block;margin-top:2px;line-height:1.2;direction:rtl}' +
+        '.apx-mb-btn{border:0 !important;background:transparent !important;box-shadow:none !important;color:inherit;opacity:.78;font:inherit;font-size:12px;font-weight:700;padding:2px 0;margin:0;cursor:pointer;display:inline-flex;align-items:center;gap:5px;min-height:0;width:auto}' +
+        '.apx-mb-btn:hover{opacity:1}' +
+        '.apx-mb-btn i{font-size:10px;transition:transform .15s}' +
+        '.apx-mb-btn[aria-expanded=true] i{transform:rotate(180deg)}' +
+        '.apx-mb-after{margin:-4px 0 8px;padding:0 4px}' +
+        '.apx-mb-pop{position:fixed;z-index:100060;min-width:230px;max-width:92vw;max-height:70vh;overflow:auto;background:var(--nd-card,#fff);color:var(--nd-text,#0f172a);border:1px solid rgba(148,163,184,.45);border-radius:12px;box-shadow:0 10px 30px rgba(15,23,42,.18);padding:8px;direction:rtl;display:flex;flex-direction:column;gap:5px;font-family:inherit}' +
+        'body.dark-mode .apx-mb-pop{background:#1e293b;color:#e2e8f0;border-color:#334155}';
     function css() {
         B.injectCss();
         if (document.getElementById('apx-pp-css')) return;
@@ -332,7 +341,7 @@
                 var c = B.rjson(P + 'acct_ws', null) || { list: [] }, lst = (c.list || []).filter(function (w) { return w.workspace_id !== ws; });
                 lst.push({ workspace_id: ws, business_type: t, name: name, role: 'owner' });
                 B.rset(P + 'acct_ws', JSON.stringify({ at: Date.now(), list: lst, email: email() }));
-                refreshBiz(function () { var el = document.getElementById('apx-pp-biz'); if (el) el.innerHTML = bizHtml(); });
+                refreshBiz(function () { var el = document.getElementById('apx-pp-biz'); if (el) el.innerHTML = bizHtml(); paintSuite(); mbPaint(); });
                 d.close();
                 var dd = B.dialog('<h3><i class="fas fa-circle-check" style="color:#16a34a"></i> «' + esc(B.modTitle(t)) + '» اضافه شد</h3><p>اپلیکیشنِ تازه با همین حساب فعال است و اطلاعاتِ آن جدا از برنامه‌های دیگر نگه‌داری می‌شود.</p>' +
                     '<div class="apx-row"><button class="apx-btn pri" id="aa-open">باز کردنِ «' + esc(B.modTitle(t)) + '»</button><button class="apx-btn" id="aa-later">بعداً</button></div>');
@@ -442,8 +451,28 @@
     }
 
     // ─────────── بخشِ اپیکس در پنجرهٔ پروفایل ───────────
+    // (2.1.32) حسابِ واردشده: پروفایل فقط برنامهٔ فعلی را نشان می‌دهد؛ رفتن به برنامه‌های دیگرِ همین حساب
+    //  از «کسب‌وکارهای بیشتر من» زیرِ نامِ کسب‌وکار در صفحهٔ اصلی است. مهمان مثلِ قبل.
+    function signedIn() { try { return !!B.session(); } catch (e) { return false; } }
+    function iconOf(t) { return AA_ICON[t] || 'fa-store'; }
+    function suiteList() {
+        if (!signedIn() || !canAddApp()) return [];
+        var have = {}; cachedBiz().forEach(function (x) { have[x.type] = 1; }); have[MOD] = 1;
+        return B.modules.filter(function (m) { return !have[m.id]; });
+    }
+    function suiteHtml() {
+        return suiteList().map(function (m) {
+            return '<button type="button" class="apx-pp-b" data-aa="' + esc(m.id) + '"><i class="fas ' + iconOf(m.id) + '"></i><span>' + esc(m.title) + '</span>' +
+                '<small><i class="fas fa-key"></i> فعال‌سازی</small></button>';
+        }).join('');
+    }
+    function paintSuite() {
+        var w = document.getElementById('apx-pp-suitewrap'), el = document.getElementById('apx-pp-suite'); if (!w || !el) return;
+        var h = suiteHtml(); el.innerHTML = h; w.hidden = !h;
+        var aa = document.getElementById('apx-pp-addapp'); if (aa && aa.parentNode && signedIn()) aa.parentNode.style.display = h ? 'none' : '';
+    }
     function bizHtml() {
-        return appsList().map(function (x) {
+        return appsList().filter(function (x) { return !signedIn() || x.type === MOD; }).map(function (x) {
             var m = modById(x.type), cur = x.type === MOD;
             return '<button type="button" class="apx-pp-b' + (cur ? ' cur' : '') + '" data-biz="' + esc(x.type) + '">' +
                 '<i class="fas ' + (m.icon === 'pump' ? 'fa-gas-pump' : m.icon === 'education' ? 'fa-graduation-cap' : m.icon === 'hospital' ? 'fa-hospital' : 'fa-store') + '"></i><span>' + esc(m.title) +
@@ -460,9 +489,11 @@
             '<button type="button" class="apx-pp-l pri" data-a="login"><i class="fas fa-right-to-bracket"></i> ورودِ کاربر</button></div>' : '') +
             (staffUI && (u.login || email()) ? '<div class="apx-pp-row" style="opacity:.8"><span dir="ltr" style="font-size:12px">' + esc(B.loginLabel ? B.loginLabel(email()) : email()) + '</span></div>' : '') +
             // (2.1.24) «برنامه‌های من» — برای حسابِ واردشده و مهمان؛ رفتن بینِ برنامه‌ها بی‌صفحهٔ ورود
-            '<div id="apx-pp-bizwrap"' + (appsList().length > 1 ? '' : ' hidden') + '><div class="apx-pp-cap">برنامه‌های من</div><div class="apx-pp-biz" id="apx-pp-biz">' + bizHtml() + '</div></div>' +
+            '<div id="apx-pp-bizwrap"' + (signedIn() || appsList().length > 1 ? '' : ' hidden') + '><div class="apx-pp-cap">' + (signedIn() ? 'اپلیکیشنِ فعلی' : 'برنامه‌های من') + '</div><div class="apx-pp-biz" id="apx-pp-biz">' + bizHtml() + '</div></div>' +
+            // (2.1.32) «مجموعهٔ اپیکس»: اپلیکیشن‌هایی که هنوز برای این حساب فعال نشده‌اند → فعال‌سازی با کد
+            '<div id="apx-pp-suitewrap"' + (suiteHtml() ? '' : ' hidden') + '><div class="apx-pp-cap">مجموعهٔ اپیکس</div><div class="apx-pp-biz" id="apx-pp-suite">' + suiteHtml() + '</div></div>' +
             (window.APEX_DIAG ? '<div class="apx-pp-act"><button type="button" class="apx-pp-l" data-a="diag" id="apx-pp-diag"><i class="fas fa-stethoscope"></i> ارسالِ گزارشِ تشخیصی</button></div>' : '') +
-            (canAddApp() || guestAdd() ? '<div class="apx-pp-act"><button type="button" class="apx-pp-l pri" data-a="addapp" id="apx-pp-addapp"><i class="fas fa-plus"></i> افزودنِ اپلیکیشن</button></div>' : '') +
+            (canAddApp() || guestAdd() ? '<div class="apx-pp-act"' + (signedIn() && suiteHtml() ? ' style="display:none"' : '') + '><button type="button" class="apx-pp-l pri" data-a="addapp" id="apx-pp-addapp"><i class="fas fa-plus"></i> افزودنِ اپلیکیشن</button></div>' : '') +
             '</div>';
     }
     function decorate() {
@@ -472,9 +503,11 @@
         pop.insertAdjacentHTML('beforeend', section());
         var box = document.getElementById('apx-pp');
         box.addEventListener('click', function (ev) {
-            var b = ev.target.closest && ev.target.closest('[data-a],[data-biz]'); if (!b) return;
-            var a = b.getAttribute('data-a'), biz = b.getAttribute('data-biz');
+            var b = ev.target.closest && ev.target.closest('[data-a],[data-biz],[data-aa]'); if (!b) return;
+            var a = b.getAttribute('data-a'), biz = b.getAttribute('data-biz'), aa = b.getAttribute('data-aa');
+            if (biz && signedIn() && biz === MOD) return;   // برنامهٔ فعلی
             try { window.ndCloseProfile && window.ndCloseProfile(); } catch (e) {}
+            if (aa) return addApp(aa);
             if (biz) return switchTo(biz);
             if (a === 'login') openUserLogin();
             else if (a === 'role') openRoles();
@@ -486,9 +519,66 @@
         });
         refreshBiz(function () {
             var el = document.getElementById('apx-pp-biz'); if (el) el.innerHTML = bizHtml();
-            var w = document.getElementById('apx-pp-bizwrap'); if (w) w.hidden = !(appsList().length > 1);
+            var w = document.getElementById('apx-pp-bizwrap'); if (w) w.hidden = !(signedIn() || appsList().length > 1);
+            paintSuite(); mbPaint();
         });
     }
+
+    // ─────────── (2.1.32) «کسب‌وکارهای بیشتر من» زیرِ نامِ کسب‌وکار در صفحهٔ اصلی ───────────
+    //  فقط برنامه‌های فعال‌شدهٔ همین حساب (فهرستِ ذخیره‌شده؛ بی‌اینترنت هم کار می‌کند). با انتخاب، همان
+    //  مسیرِ موجودِ switchTo (مثلِ تعویضِ حساب، هر برنامه با اطلاعات و همگام‌سازیِ خودش) اجرا می‌شود.
+    function moreList() { if (!signedIn()) return []; return cachedBiz().filter(function (x) { return x.type !== MOD; }); }
+    function mbHost() {
+        var t = document.querySelector('#dashboard-store-info-panel .nd-brand-text');
+        if (t) return { el: t, after: false };
+        var r = document.querySelector('.e-body .biz-row');
+        if (r) return { el: r, after: true };
+        return null;
+    }
+    function mbClose() {
+        var p = document.getElementById('apx-mb-pop'); if (p) p.remove();
+        var b = document.querySelector('#apx-mb .apx-mb-btn'); if (b) b.setAttribute('aria-expanded', 'false');
+        document.removeEventListener('click', mbOut, true);
+    }
+    function mbOut(e) { if (e.target && e.target.closest && (e.target.closest('#apx-mb-pop') || e.target.closest('#apx-mb'))) return; mbClose(); }
+    function mbOpen(btn) {
+        if (document.getElementById('apx-mb-pop')) { mbClose(); return; }
+        var list = moreList(); if (!list.length) return;
+        css();
+        var p = document.createElement('div'); p.id = 'apx-mb-pop'; p.className = 'apx-mb-pop'; p.setAttribute('role', 'menu');
+        p.innerHTML = list.map(function (x) {
+            var m = modById(x.type);
+            return '<button type="button" class="apx-pp-b" role="menuitem" data-mb="' + esc(x.type) + '"><i class="fas ' + iconOf(x.type) + '"></i><span>' + esc(m.title) +
+                (x.name ? ' <span style="opacity:.7">· ' + esc(x.name) + '</span>' : '') + '</span><small>' + (x.role ? esc(B.roleFa(x.role)) : '') + '</small></button>';
+        }).join('');
+        document.body.appendChild(p);
+        try {
+            var r = btn.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight, pw = p.offsetWidth, ph = p.offsetHeight;
+            var right = Math.max(8, Math.min(W - r.right, W - pw - 8));
+            var top = r.bottom + 6; if (top + ph > H - 8 && r.top - ph - 6 > 8) top = r.top - ph - 6;
+            p.style.right = right + 'px'; p.style.top = Math.max(8, top) + 'px';
+        } catch (e) {}
+        p.addEventListener('click', function (e) {
+            var b = e.target.closest && e.target.closest('[data-mb]'); if (!b) return;
+            mbClose(); switchTo(b.getAttribute('data-mb'));
+        });
+        btn.setAttribute('aria-expanded', 'true');
+        setTimeout(function () { document.addEventListener('click', mbOut, true); }, 0);
+    }
+    function mbPaint() {
+        var cur = document.getElementById('apx-mb'), list = moreList(), h = list.length ? mbHost() : null;
+        if (!h) { if (cur) cur.remove(); if (!list.length) mbClose(); return; }
+        if (cur && (h.after ? cur.previousElementSibling === h.el : cur.parentNode === h.el)) return;
+        if (cur) cur.remove();
+        css();
+        var w = document.createElement('div'); w.id = 'apx-mb'; w.className = 'apx-mb' + (h.after ? ' apx-mb-after' : '');
+        w.innerHTML = '<button type="button" class="apx-mb-btn" aria-haspopup="menu" aria-expanded="false">کسب‌وکارهای بیشتر من <i class="fas fa-chevron-down"></i></button>';
+        w.firstChild.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); mbOpen(this); });
+        if (h.after) h.el.parentNode.insertBefore(w, h.el.nextSibling); else h.el.appendChild(w);
+        try { var mp = document.getElementById('apx-modpick'); if (mp) mp.remove(); } catch (e) {}
+    }
+    setInterval(function () { try { mbPaint(); } catch (e) {} }, 1000);
+    window.addEventListener('resize', mbClose);
     // (APEX 2.1.16) کدِ چندماژوله: ماژول‌های دیگری که کاربر هنگامِ ساختِ حساب تیک زده بود، پس از ورود
     //  (با اینترنت) برای همین حساب ساخته و با همان کد فعال می‌شوند. هر ماژول فضای کاریِ جدای خودش را دارد.
     var _pendBusy = false;
@@ -506,8 +596,8 @@
                 _pendBusy = false;
                 if (left.length) { pend.list = left; B.rset(P + 'pending_mods', JSON.stringify(pend)); } else B.rdel(P + 'pending_mods');
                 if (done.length) {
-                    refreshBiz(function () { var w = document.getElementById('apx-pp-bizwrap'); if (w) w.hidden = !(appsList().length > 1); try { if (window.__apxDash) window.__apxDash.modPick(); } catch (e) {} });
-                    B.toast('فعال شد: ' + done.map(function (t) { return esc(B.modTitle(t)); }).join('، ') + ' — از «برنامه‌های من» در پروفایل بروید.');
+                    refreshBiz(function () { var w = document.getElementById('apx-pp-bizwrap'); if (w) w.hidden = !(signedIn() || appsList().length > 1); paintSuite(); mbPaint(); try { if (window.__apxDash) window.__apxDash.modPick(); } catch (e) {} });
+                    B.toast('فعال شد: ' + done.map(function (t) { return esc(B.modTitle(t)); }).join('، ') + ' — از «کسب‌وکارهای بیشتر من» زیرِ نامِ کسب‌وکار در صفحهٔ اصلی بروید.');
                 }
                 if (failed.length) B.toast('فعال‌سازیِ ' + failed.map(function (f) { return esc(B.modTitle(f.type)) + ' (' + esc(f.why) + ')'; }).join('، ') + ' انجام نشد. با تیم APEX تماس بگیرید.', null, 15000);
                 return;
@@ -537,7 +627,7 @@
             return B.rpc('claim_license', { p_code: it.code, p_workspace: j.workspace_id });
         }).then(function (c) {
             if (!c || !c.ok) throw new Error((c && c.error) || 'claim');
-            refreshBiz(function () { var w = document.getElementById('apx-pp-bizwrap'); if (w) w.hidden = !(appsList().length > 1); try { if (window.__apxDash) window.__apxDash.modPick(); } catch (e) {} });
+            refreshBiz(function () { var w = document.getElementById('apx-pp-bizwrap'); if (w) w.hidden = !(signedIn() || appsList().length > 1); paintSuite(); mbPaint(); try { if (window.__apxDash) window.__apxDash.modPick(); } catch (e) {} });
             done && done(true);
         }).catch(function (e) { done && done(false, (e && e.message) || ''); });
     }
@@ -560,7 +650,7 @@
                 addAvailable(it, function (ok, why) {
                     if (!ok) { d.$('#apx-av-ok').disabled = false; d.$('#apx-av-err').textContent = 'افزودن انجام نشد (' + esc(why) + '). دوباره امتحان کنید.'; return; }
                     d.close();
-                    var d2 = B.dialog('<h3>«' + name + '» افزوده شد</h3><p>از «برنامه‌های من» در پروفایل هر وقت خواستید به آن بروید.</p>' +
+                    var d2 = B.dialog('<h3>«' + name + '» افزوده شد</h3><p>از «کسب‌وکارهای بیشتر من» زیرِ نامِ کسب‌وکار در صفحهٔ اصلی هر وقت خواستید به آن بروید.</p>' +
                         '<div class="apx-row"><button class="apx-btn pri" id="apx-av-go">رفتن به ' + name + '</button><button class="apx-btn" id="apx-av-stay">ماندن</button></div>');
                     d2.$('#apx-av-stay').onclick = d2.close;
                     d2.$('#apx-av-go').onclick = function () { d2.close(); switchTo(it.business_type); };
@@ -582,6 +672,7 @@
         switchTo: function (type) { return switchTo(type); },
         addApp: function (type) { return addApp(type); },
         refresh: function (cb) { refreshBiz(cb); },
+        moreBiz: true, more: function () { return moreList(); }, paintMore: function () { mbPaint(); },
         processPending: processPending
     };
     function hook() {

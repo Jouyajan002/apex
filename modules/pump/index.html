@@ -81,6 +81,25 @@
             if (booting) { var w = which(this, type); if (w) held[w] = held[w].filter(function (h) { return h.fn !== fn; }); }
             return rem.apply(this, arguments);
         };
+        // (APEX 2.1.32) برنامهٔ اندروید (Capacitor) روی خودِ document (و گاهی window) یک addEventListenerِ جدا می‌گذارد
+        //  که از این نگه‌داشتن رد می‌شد؛ پس هیچ‌کدام از راه‌اندازی‌های DOMContentLoadedِ برنامه اجرا نمی‌شد (نامِ کسب‌وکار در
+        //  داشبورد، صفحهٔ ورود پس از خروج، دکمه‌های ثبت…). آن هم مثلِ بقیه نگه داشته می‌شود.
+        var own = [];
+        [document, window].forEach(function (o) {
+            try {
+                if (!Object.prototype.hasOwnProperty.call(o, 'addEventListener')) return;
+                var oa = o.addEventListener, or = Object.prototype.hasOwnProperty.call(o, 'removeEventListener') ? o.removeEventListener : null;
+                own.push({ o: o, a: oa, r: or });
+                o.addEventListener = function (type, fn) {
+                    if (booting && fn) { var w = which(o, type); if (w) { held[w].push({ t: o, fn: fn }); return; } }
+                    return oa.apply(this, arguments);
+                };
+                if (or) o.removeEventListener = function (type, fn) {
+                    if (booting) { var w = which(o, type); if (w) held[w] = held[w].filter(function (h) { return h.fn !== fn; }); }
+                    return or.apply(this, arguments);
+                };
+            } catch (e) {}
+        });
         try { Object.defineProperty(document, 'readyState', { configurable: true, get: function () { return 'loading'; } }); } catch (e) {}
         function call(h, type) {
             try {
@@ -95,6 +114,7 @@
                 if (!booting) return;
                 booting = false;
                 ET.addEventListener = add; ET.removeEventListener = rem;
+                own.forEach(function (x) { try { x.o.addEventListener = x.a; if (x.r) x.o.removeEventListener = x.r; } catch (e) {} });
                 try { delete document.readyState; } catch (e) {}
                 var d = held.dcl, l = held.load; held.dcl = []; held.load = [];
                 // (APEX 2.1.31) اگر رویدادِ DOMContentLoaded پیش از این به هر دلیلی رخ داده ولی دیده نشده بود،
@@ -102,7 +122,7 @@
                 var _rs = 'loading'; try { _rs = document.readyState; } catch (e) {}
                 if (!dclFired && _rs !== 'loading') dclFired = true;
                 if (!loadFired && _rs === 'complete') loadFired = true;
-                try { window.__apexBoot.stats = { dcl: d.length, load: l.length, fired: dclFired, rs: _rs }; } catch (e) {}
+                try { window.__apexBoot.stats = { dcl: d.length, load: l.length, fired: dclFired, rs: _rs, own: own.length }; } catch (e) {}
                 if (dclFired) d.forEach(function (h) { call(h, 'DOMContentLoaded'); });
                 else d.forEach(function (h) { add.call(h.t, 'DOMContentLoaded', h.fn); });
                 if (loadFired) setTimeout(function () { l.forEach(function (h) { call(h, 'load'); }); }, 0);
@@ -896,8 +916,8 @@
                                         </div>
                                     </div>
 
-                                    <!-- فروشات امروز بر اساس کتگوری (پنهان — منطقِ موجود روی همین idها می‌نویسد) -->
-                                    <div class="nd-card nd-cats" style="display:none;" aria-hidden="true">
+                                    <!-- فروشات امروز بر اساس کتگوری — (2.1.32) نمایان؛ مبلغ به ارزِ اصلی -->
+                                    <div class="nd-card nd-cats">
                                         <div class="nd-card-head"><span class="nd-card-title">فروشات امروز بر اساس کتگوری</span></div>
                                         <div class="nd-card-body">
                                             <div class="nd-cats-inner">

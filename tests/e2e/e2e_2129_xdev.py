@@ -15,7 +15,11 @@ SCEN = sys.argv[2] if len(sys.argv) > 2 else 'fresh'
 MOD = sys.argv[3] if len(sys.argv) > 3 else 'pump'
 U = 'https://osddigmzfrxiryzerlro.supabase.co'
 OTH = 'store' if MOD != 'store' else 'pump'   # برنامهٔ دومِ همین حساب در آزمونِ multi
-FAKE = "window.Capacitor = { isNativePlatform: function(){return true}, getPlatform: function(){return 'android'}, platform:'android', Plugins: {} };"
+FAKE = ("window.Capacitor = { isNativePlatform: function(){return true}, getPlatform: function(){return 'android'}, platform:'android', Plugins: {"
+        " App: { addListener: function(ev, cb){ (window.__capCbs = window.__capCbs || {}); (window.__capCbs[ev] = window.__capCbs[ev] || []).push(cb); return { remove: function(){} }; }, exitApp: function(){ window.__capExited = 1; } } } };"
+        "window.__capBack = function(){ ((window.__capCbs || {}).backButton || []).forEach(function(f){ try { f({ canGoBack: false }); } catch (e) {} }); };"
+        # برنامهٔ واقعیِ اندروید (Capacitor) روی خودِ document یک addEventListenerِ جدا می‌گذارد (برای deviceready)
+        "(function(){ var nat = document.addEventListener; document.addEventListener = function(t, h, o){ if (t === 'deviceready') { setTimeout(h, 0); return; } return nat.call(document, t, h, o); }; })();")
 ACC = {   # ایمیل → (رمز، شناسهٔ کاربر، فهرستِ کسب‌وکارها)
     'owner@x.com': ('pw123456', 'u-a', [('ws-a-' + MOD, MOD, 'کسب‌وکارِ آزمون')] + ([('ws-a-' + OTH, OTH, 'برنامهٔ دوم')] if SCEN == 'multi' else [('ws-a-' + OTH, OTH, 'برنامهٔ دوم'), ('ws-a-education', 'education', 'برنامهٔ سوم')] if SCEN == 'apps3' else [])),
     'other@x.com': ('pw123456', 'u-b', [('ws-b-store', 'store', 'دکانِ دیگر')] + ([('ws-b-' + MOD, MOD, 'حسابِ دیگر')] if SCEN in ('stale', 'killov') and MOD != 'store' else [])),
@@ -328,11 +332,21 @@ async def main():
                     await ph.evaluate("() => { var p = document.getElementById('nd-profile-pop'); if (p && window.ndCloseProfile) ndCloseProfile(); var b = document.getElementById('nd-profile-btn'); if (b) b.click(); }")
                     await ph.wait_for_timeout(1500)
                     st = await state(ph)
-                    if len(st.get('biz') or []) >= 3: break
+                    if len(st.get('biz') or []) >= 1: break
                 await ph.evaluate("() => { if (window.ndCloseProfile) ndCloseProfile(); }")
                 return st.get('biz') or []
+            async def more_list():
+                # (2.1.32) «کسب‌وکارهای بیشتر من» زیرِ نامِ کسب‌وکار در صفحهٔ اصلی
+                for _ in range(20):
+                    r = await ph.evaluate("() => { var b = document.querySelector('#apx-mb .apx-mb-btn'); if (!b || !b.offsetParent) return null; var p = document.getElementById('apx-mb-pop'); if (!p) b.click(); p = document.getElementById('apx-mb-pop'); var l = p ? [...p.querySelectorAll('[data-mb]')].map(x => x.getAttribute('data-mb')) : []; var cs = getComputedStyle(b); return { l: l, bg: cs.backgroundColor, under: !!b.closest('.nd-brand-text, .apx-mb-after') }; }")
+                    if r and r['l']: return r
+                    await ph.wait_for_timeout(500)
+                return r
             async def sw3(to):
-                await ph.evaluate(f"() => APEX_PROFILE.switchTo('{to}')")
+                mm = await more_list()
+                clicked = await ph.evaluate(f"() => {{ var b = document.querySelector('#apx-mb-pop [data-mb=\"{to}\"]'); if (!b) return false; b.click(); return true; }}")
+                if not clicked: await ph.evaluate(f"() => APEX_PROFILE.switchTo('{to}')")
+                MB.append((to, clicked, mm))
                 for _ in range(20):
                     await ph.wait_for_timeout(400)
                     try:
@@ -342,12 +356,16 @@ async def main():
                 if to in ('education', 'hospital'):
                     return await wait_in(ph, lambda s: s.get('mod') == to and s.get('edu') == 'owner@x.com' and not s.get('shell'), 90)
                 return await wait_in(ph, lambda s: s.get('db') and s.get('mod') == to and s.get('email') == 'owner@x.com' and not s.get('ov') and not s.get('shell'), 90)
+            MB = []
             for to in (OTH, 'education', MOD, 'education', OTH, MOD):
                 st, t = await sw3(to)
                 lst = await prof_list()
-                own = {x.split(':')[0]: x.split(':', 1)[1] for x in lst}
-                okl = all(k in own and 'افزودن' not in own[k] for k in (MOD, OTH, 'education'))
-                check(T + f'→ {to}: opened, and the profile lists all three apps of the account (switchable)', t is not None and okl, [lst, {k: st.get(k) for k in ('mod', 'shell', 'email', 'edu', 'title', 'note', 'pops')} if st else None])
+                mm = await more_list()
+                await ph.evaluate("() => { var p = document.getElementById('apx-mb-pop'); if (p) document.body.click(); }")
+                others = {MOD, OTH, 'education'} - {to}
+                okl = [x.split(':')[0] for x in lst] == [to] and mm and set(mm['l']) == others and mm['under'] and mm['bg'] in ('rgba(0, 0, 0, 0)', 'transparent')
+                check(T + f'→ {to}: opened; «کسب‌وکارهای بیشتر من» (no background, under the name) lists the other two apps; profile shows only the current app', t is not None and okl, [lst, mm, {k: st.get(k) for k in ('mod', 'shell', 'email', 'edu', 'title', 'note', 'pops')} if st else None])
+            check(T + 'every switch went through the dashboard dropdown item', all(c for _, c, _ in MB), MB)
             st = await state(ph)
             check(T + f'{MOD}: own data intact after the round trip', 'شخصِ گوشی' in (st.get('persons') or []) and st.get('ws') == WS, st.get('persons'))
         # ── (multi) جابه‌جایی میانِ برنامه‌های همین حساب: آنلاین، سپس آفلاین؛ بازکردنِ دوباره → آخرین برنامه ──

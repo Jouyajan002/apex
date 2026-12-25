@@ -207,9 +207,13 @@ async def sync_flow(b):
     check('sync: other device change appears live', await page.evaluate("() => !!EDU.DB.get('students','s-x')"))
     # «کسب‌وکارهای من» → برنامهٔ دیگر
     await page.evaluate("() => EDUI.go('dash')"); await page.wait_for_timeout(300)
+    # (2.1.32) «کسب‌وکارهای بیشتر من» زیرِ نامِ مکتب در صفحهٔ اصلی؛ پروفایل فقط اپلیکیشنِ فعلی
+    await page.wait_for_timeout(1300)
+    await page.evaluate("() => { var b = document.querySelector('#apx-mb .apx-mb-btn'); if (b) b.click(); }"); await page.wait_for_timeout(400)
+    mm = await page.evaluate("() => (document.getElementById('apx-mb-pop') || {}).innerText || ''")
+    check('«کسب‌وکارهای بیشتر من» (under the school name) lists the other app (store) for switching', 'اپیکس استور منیجر' in mm and 'دکان' in mm, mm[:200])
+    await page.evaluate("() => { var p = document.getElementById('apx-mb-pop'); if (p) document.body.click(); }")
     await page.click('#nd-profile-btn'); await page.wait_for_timeout(700)
-    mm = await page.evaluate("() => document.getElementById('nd-profile-pop').innerText")
-    check('profile «برنامه‌های من» lists other app (store) for switching', 'برنامه‌های من' in mm and 'اپیکس استور منیجر' in mm and 'دکان' in mm, mm[:200])
     await page.click('#nd-profile-btn')
     # کدِ ختم‌شده → فقط دیدن
     srv.lic = {'ok': True, 'active': True, 'expired': True, 'expires_at': '2026-01-01'}
@@ -351,10 +355,15 @@ async def switching(b):
     ctx, page, errs = await newctx(b, srv, 1366, SEED + "if (!sessionStorage.getItem('__t')) { sessionStorage.setItem('__t','1'); localStorage.setItem('__apex:active_module','store'); localStorage.setItem('__apex:acct_ws', JSON.stringify({at:Date.now(), email:'a@b.co', list:[{workspace_id:'ws-store', name:'دکان', business_type:'store', role:'owner'},{workspace_id:'ws-edu', name:'لیسه', business_type:'education', role:'owner'}]})); }")
     await page.goto(BASE + '?apex_module=store'); await page.wait_for_function("typeof window.showSection === 'function' && !!window.APEX_PROFILE", timeout=40000); await page.wait_for_timeout(1200)
     await page.evaluate("() => { const B = window.APEX_BRIDGE; B.session = () => ({access_token:'at', workspaceId:'ws-store', email:'a@b.co'}); }")
-    await page.evaluate("() => { document.querySelector('#dash-topbar, .dash-topbar') && showSection('dashboard'); ndToggleProfile({stopPropagation(){}}); }"); await page.wait_for_timeout(600)
+    # (2.1.32) پروفایل فقط اپلیکیشنِ فعلی؛ رفتن به برنامه‌های دیگرِ حساب از «کسب‌وکارهای بیشتر من» زیرِ نامِ کسب‌وکار
+    await page.evaluate("() => { showSection('dashboard'); }"); await page.wait_for_timeout(1600)
+    await page.evaluate("() => { ndToggleProfile({stopPropagation(){}}); }"); await page.wait_for_timeout(600)
     pop = await page.evaluate("() => (document.getElementById('nd-profile-pop') || {}).innerText || ''")
-    check('store (signed-in): profile lists «برنامه‌های من» with education', 'برنامه‌های من' in pop and 'اپیکس ایجوکیشن' in pop, pop[-200:])
-    await page.evaluate("() => [...document.querySelectorAll('#apx-pp-biz [data-biz]')].find(b => b.getAttribute('data-biz') === 'education').click()")
+    check('store (signed-in): profile shows only the current app', 'اپلیکیشنِ فعلی' in pop and 'اپیکس استور منیجر' in pop and 'برنامه‌های من' not in pop, pop[-200:])
+    await page.evaluate("() => { if (window.ndCloseProfile) ndCloseProfile(); var b = document.querySelector('#apx-mb .apx-mb-btn'); if (b) b.click(); }"); await page.wait_for_timeout(400)
+    mb = await page.evaluate("() => (document.getElementById('apx-mb-pop') || {}).innerText || ''")
+    check('store (signed-in): «کسب‌وکارهای بیشتر من» lists education', 'اپیکس ایجوکیشن' in mb, mb)
+    await page.evaluate("() => document.querySelector('#apx-mb-pop [data-mb=education]').click()")
     await page.wait_for_function("() => window.EDU && window.EDUI && document.getElementById('e-view') && document.getElementById('e-view').children.length > 0", timeout=40000)
     await page.wait_for_timeout(800)
     st = await page.evaluate("() => [EDU.Auth.signedIn(), (EDU.Auth.session() || {}).workspaceId, (EDU.Auth.session() || {}).refresh_token]")
