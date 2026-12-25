@@ -917,19 +917,23 @@
                                     </div>
 
                                     <!-- فروشات امروز بر اساس کتگوری — (2.1.32) نمایان؛ مبلغ به ارزِ اصلی -->
-                                    <div class="nd-card nd-cats">
-                                        <div class="nd-card-head"><span class="nd-card-title">فروشات امروز بر اساس کتگوری</span></div>
+                                    <div class="nd-card nd-cats nd-fuel">
+                                        <div class="nd-card-head"><span class="nd-card-title">فروش مواد سوختی</span><i class="fas fa-gas-pump nd-fuel-ic" aria-hidden="true"></i></div>
                                         <div class="nd-card-body">
+                                            <div class="nd-fuel-tabs" role="tablist"><button type="button" data-fr="today" class="on">امروز</button><button type="button" data-fr="all">از آغاز تا حال</button></div>
                                             <div class="nd-cats-inner">
                                                 <div class="nd-donut-wrap">
                                                     <svg class="nd-donut" viewBox="0 0 120 120" id="nd-cats-donut" aria-hidden="true"></svg>
                                                     <div class="nd-donut-center">
+                                                        <div class="nd-donut-lbl" id="nd-fuel-lbl">فروش امروز</div>
                                                         <div class="nd-donut-val" id="nd-cats-total">0</div>
                                                         <div class="nd-donut-cur" id="nd-cats-cur">AFN</div>
                                                     </div>
                                                 </div>
                                                 <div class="nd-cats-legend" id="nd-cats-legend"></div>
                                             </div>
+                                            <table class="nd-fuel-tbl" id="nd-fuel-tbl"><thead><tr><th>محصول</th><th>مقدار فروش</th><th id="nd-fuel-amt-h">مبلغ</th></tr></thead><tbody id="nd-fuel-rows"></tbody></table>
+                                            <div class="nd-fuel-foot" id="nd-fuel-foot"></div>
                                         </div>
                                     </div>
                                 </div>
@@ -2911,7 +2915,7 @@
                                     </div>
                                     <div class="bill-field bill-field-icononly">
                                         <i class="fas fa-file-signature bill-field-icon"></i>
-                                        <input type="text" id="purchase-bill-number" value="PUR-001" placeholder="بل نمبر">
+                                        <input type="text" id="purchase-bill-number" value="" placeholder="بل نمبر (اختیاری)" autocomplete="off">
                                     </div>
                                 </div>
                                 <input type="hidden" id="purchase-type" value="نقد">

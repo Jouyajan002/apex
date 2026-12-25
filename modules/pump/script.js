@@ -3789,6 +3789,8 @@ function savePerson() {
     
     if (editId) {
         personData.id = parseInt(editId);
+        // (2.1.33) تغییرِ معاش روی ماه‌های گذشته اثر نکند
+        try { if (typeof _empSalaryHistOnSave === 'function') _empSalaryHistOnSave(personData); } catch (e) {}
     }
     
     // ====== درخواست کاربر: وقتی شخص ویرایش می‌شود و از حساب قبلی پرداخت می‌کند،
@@ -9396,6 +9398,8 @@ function toggleFullPayment(checkbox) {
 }
 
 function resetSalesForm() {
+    // (2.1.33) بلِ تازه: پنل‌های «حمل و نقل / تخفیف / ضایعات» بسته باز شوند (از بلِ قبلی باز نمانند)
+    try { ['sales-discount-panel', 'sales-wastage-panel', 'sales-shipping-panel'].forEach(function (id) { var el = document.getElementById(id); if (el) el.classList.remove('open'); }); } catch (e) {}
     document.getElementById('salesForm').reset();
     const hiddenCustomer = document.getElementById('qs-customer');
     if (hiddenCustomer) hiddenCustomer.value = '';
@@ -9482,7 +9486,7 @@ function initPurchaseForm() {
     // تنظیم شماره بل خرید
     const billInput = document.getElementById('purchase-bill-number');
     if (billInput) {
-        billInput.value = db.generateBillNumber('خرید');
+        billInput.value = '';   // (2.1.33) بل نمبرِ خرید اختیاری است و پیش‌فرض خالی؛ کاربر نمبرِ بلِ فروشنده را می‌نویسد
     }
 
     // بارگذاری حساب‌ها برای خرید
@@ -9836,6 +9840,8 @@ function togglePurchaseFullPayment(checkbox) {
 }
 
 function resetPurchaseForm() {
+    // (2.1.33) بلِ تازه: پنل‌های «حمل و نقل / تخفیف / ضایعات» بسته باز شوند (از بلِ قبلی باز نمانند)
+    try { ['purchase-shipping-panel', 'purchase-discount-panel'].forEach(function (id) { var el = document.getElementById(id); if (el) el.classList.remove('open'); }); } catch (e) {}
     document.getElementById('purchaseForm').reset();
     const hiddenSupplier = document.getElementById('qp-supplier');
     if (hiddenSupplier) hiddenSupplier.value = '';
@@ -9848,8 +9854,7 @@ function resetPurchaseForm() {
     addPurchaseItem();
     const today = _nowJalaliDateTime();
     document.getElementById('purchase-date').value = today;
-    const billNumber = db.generateBillNumber('خرید');
-    document.getElementById('purchase-bill-number').value = billNumber;
+    document.getElementById('purchase-bill-number').value = '';   // (2.1.33) اختیاری؛ پیش‌فرض خالی
     // ریست چک‌باکس پرداخت کامل
     const cb = document.getElementById('purchase-full-payment-checkbox');
     if (cb) cb.checked = false;
@@ -10217,6 +10222,7 @@ function loadExpensesList() {
 
         row.dataset.date = exp.date ? String(exp.date).split(' ')[0] : '';
         row.dataset.category = exp.category || '';
+        row.dataset.cur = exp.currency || (typeof _baseCur === 'function' ? _baseCur() : '');   // (2.1.33) خلاصهٔ مصارف
 
         const expAmount = parseFloat(exp.amount || 0);
         row.dataset.amount = expAmount;
@@ -41893,14 +41899,26 @@ function ndCatPalette() {
     return ['#0d9488', '#2563eb', '#3b82f6', '#8b5cf6', '#f59e0b', '#ef4444', '#14b8a6', '#a855f7', '#64748b', '#94a3b8'];
 }
 function ndRenderCategorySales() {
+    // (2.1.33) کارتِ «فروش مواد سوختی» (مطابقِ طرحِ خواسته‌شده): امروز / از آغاز تا حال، حلقهٔ سهمِ هر تیل،
+    //  جدولِ «محصول · مقدار فروش · مبلغ» به ارزِ اصلی، و مجموعِ لیترِ تیل‌های مایع. فقط نمایش است.
     var legend = document.getElementById('nd-cats-legend');
     var donut = document.getElementById('nd-cats-donut');
     var totEl = document.getElementById('nd-cats-total');
     var curEl = document.getElementById('nd-cats-cur');
     if (!legend || !donut) return;
-
+    var card = legend.closest('.nd-cats');
+    var range = window.__ndFuelRange === 'all' ? 'all' : 'today';
+    if (card && !card.__ndFuelTabs) {
+        card.__ndFuelTabs = true;
+        card.querySelectorAll('.nd-fuel-tabs [data-fr]').forEach(function (b) {
+            b.addEventListener('click', function (e) { e.stopPropagation(); window.__ndFuelRange = b.getAttribute('data-fr'); ndRenderCategorySales(); });
+        });
+    }
+    if (card) card.querySelectorAll('.nd-fuel-tabs [data-fr]').forEach(function (b) { var on = b.getAttribute('data-fr') === range; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
     var base = ndBaseCode();
     if (curEl) curEl.textContent = ndCurLabel(base);
+    var lbl = document.getElementById('nd-fuel-lbl'); if (lbl) lbl.textContent = range === 'all' ? 'فروشِ کل' : 'فروش امروز';
+    var amtH = document.getElementById('nd-fuel-amt-h'); if (amtH) amtH.textContent = 'مبلغ (' + ndCurLabel(base) + ')';
 
     var byCat = {}, total = 0;
     try {
@@ -41908,69 +41926,76 @@ function ndRenderCategorySales() {
         try { todayStr = new PersianDate().format('YYYY/MM/DD'); } catch (e) { todayStr = ''; }
         var prods = {};
         (db.getProducts() || []).forEach(function (p) { if (p && p.id != null) prods[p.id] = p; });
-
         (db.getTransactions() || []).forEach(function (tx) {
             if (!tx || tx.type !== 'فروش') return;
             var d = String(tx.date || tx.createdAt || '').split(' ')[0];
-            if (todayStr && d !== todayStr) return;
+            if (range === 'today' && todayStr && d !== todayStr) return;
             if (!Array.isArray(tx.items)) return;
             tx.items.forEach(function (it) {
                 if (!it) return;
-                var line = (parseFloat(it.quantity) || 0) * (parseFloat(it.price) || 0) - (parseFloat(it.discount) || 0);
+                var q = parseFloat(it.quantity) || 0;
+                var line = q * (parseFloat(it.price) || 0) - (parseFloat(it.discount) || 0);
                 if (!line) return;
                 var val = ndToBase(line, tx, tx.currency);
-                var cat = 'سایر';
+                var cat = 'سایر', unit = '';
+                var p = (it.productId != null) ? prods[it.productId] : null;
                 if (it.isService) cat = 'خدمات';
-                else {
-                    var p = (it.productId != null) ? prods[it.productId] : null;
-                    if (p && p.categoryMain) cat = p.categoryMain;
-                    else if (p && p.fuelType) cat = p.fuelType;
-                    else if (it.fuelType) cat = it.fuelType;
-                }
-                byCat[cat] = (byCat[cat] || 0) + val;
+                else if (p && p.categoryMain) cat = p.categoryMain;
+                else if (p && p.fuelType) cat = p.fuelType;
+                else if (it.fuelType) cat = it.fuelType;
+                unit = it.unit || (p && p.unit) || '';
+                var c = byCat[cat] || (byCat[cat] = { val: 0, qty: {}, n: 0 });
+                c.val += val; c.n++;
+                if (!it.isService && q) c.qty[unit || 'واحد'] = (c.qty[unit || 'واحد'] || 0) + q;
                 total += val;
             });
         });
     } catch (e) { try { console.warn('nd cats:', e && e.message); } catch (_) {} }
 
     if (totEl) totEl.textContent = ndNum(Math.round(total));
-
-    var cats = Object.keys(byCat).map(function (k) { return { name: k, val: byCat[k] }; })
+    var cats = Object.keys(byCat).map(function (k) { return { name: k, val: byCat[k].val, qty: byCat[k].qty }; })
                      .filter(function (c) { return c.val > 0; })
                      .sort(function (a, b) { return b.val - a.val; });
-
+    var tb = document.getElementById('nd-fuel-rows'), tbl = document.getElementById('nd-fuel-tbl'), foot = document.getElementById('nd-fuel-foot');
+    var R = 48, C = 2 * Math.PI * R, SW = 12;
     if (!cats.length) {
-        donut.innerHTML = '<circle cx="60" cy="60" r="46" fill="none" stroke="var(--nd-donut-empty,#e2e8f0)" stroke-width="20"></circle>';
-        legend.innerHTML = '<div class="nd-cats-empty">امروز هنوز فروشی ثبت نشده است.</div>';
+        donut.innerHTML = '<circle cx="60" cy="60" r="' + R + '" fill="none" stroke="var(--nd-donut-empty,#e2e8f0)" stroke-width="' + SW + '"></circle>';
+        legend.innerHTML = '<div class="nd-cats-empty">' + (range === 'all' ? 'هنوز فروشی ثبت نشده است.' : 'امروز هنوز فروشی ثبت نشده است.') + '</div>';
+        if (tbl) tbl.style.display = 'none'; if (foot) foot.style.display = 'none';
         return;
     }
-    // بیش از ۵ کتگوری → بقیه در «سایر»
-    if (cats.length > 5) {
-        var rest = cats.slice(4).reduce(function (s, c) { return s + c.val; }, 0);
-        cats = cats.slice(0, 4);
-        cats.push({ name: 'سایر', val: rest });
+    if (cats.length > 6) {
+        var restV = 0, restQ = {};
+        cats.slice(5).forEach(function (c) { restV += c.val; Object.keys(c.qty).forEach(function (u) { restQ[u] = (restQ[u] || 0) + c.qty[u]; }); });
+        cats = cats.slice(0, 5); cats.push({ name: 'سایر', val: restV, qty: restQ });
     }
-
-    var pal = ndCatPalette();
-    var R = 46, C = 2 * Math.PI * R, off = 0, svg = '';
-    svg += '<circle cx="60" cy="60" r="' + R + '" fill="none" stroke="var(--nd-donut-empty,#eef2f7)" stroke-width="20"></circle>';
-    var rows = '';
-    cats.forEach(function (c, i) {
-        var pct = total > 0 ? (c.val / total) * 100 : 0;
-        var len = C * (pct / 100);
-        var col = pal[i % pal.length];
-        svg += '<circle cx="60" cy="60" r="' + R + '" fill="none" stroke="' + col + '" stroke-width="20"'
-             + ' stroke-dasharray="' + len.toFixed(3) + ' ' + (C - len).toFixed(3) + '"'
-             + ' stroke-dashoffset="' + (-off).toFixed(3) + '" transform="rotate(-90 60 60)"></circle>';
-        off += len;
-        rows += '<div class="nd-cat-row">'
-              +   '<span class="nd-cat-dot" style="background:' + col + '"></span>'
-              +   '<span class="nd-cat-name">' + ndEsc(c.name) + '</span>'
-              +   '<span class="nd-cat-pct">' + ndNum(Math.round(pct)) + '%</span>'
-              + '</div>';
+    var FIX = { 'پطرول': '#FF8A33', 'دیزل': '#4FD1B5', 'گاز': '#A78BFA', 'گاز مایع': '#A78BFA', 'مبلایل': '#F59E0B' };
+    var pal = ndCatPalette(), used = {}, pi = 0;
+    var colOf = function (n) { if (FIX[n] && !used[FIX[n]]) { used[FIX[n]] = 1; return FIX[n]; } var c; do { c = pal[pi++ % pal.length]; } while (used[c] && pi < 40); used[c] = 1; return c; };
+    var gap = cats.length > 1 ? 2.2 : 0, off = 0, svg = '<circle cx="60" cy="60" r="' + R + '" fill="none" stroke="var(--nd-donut-empty,#eef2f7)" stroke-width="' + SW + '"></circle>', rows = '', trs = '';
+    var fmtQ = function (q) { return Object.keys(q).map(function (u) { return '<span class="nd-fuel-q">' + ndNum(Math.round(q[u] * 100) / 100) + '</span> <small>' + ndEsc(u) + '</small>'; }).join(' · ') || '—'; };
+    cats.forEach(function (c) {
+        var pct = total > 0 ? (c.val / total) * 100 : 0, len = Math.max(0, C * (pct / 100) - gap), col = colOf(c.name);
+        svg += '<circle cx="60" cy="60" r="' + R + '" fill="none" stroke="' + col + '" stroke-width="' + SW + '"' +
+            ' stroke-dasharray="' + len.toFixed(3) + ' ' + (C - len).toFixed(3) + '" stroke-dashoffset="' + (-off).toFixed(3) + '" transform="rotate(-90 60 60)"></circle>';
+        off += C * (pct / 100);
+        rows += '<div class="nd-cat-row"><span class="nd-cat-dot" style="background:' + col + '"></span><span class="nd-cat-name">' + ndEsc(c.name) + '</span>' +
+            '<span class="nd-cat-pct" style="color:' + col + '">' + ndNum(Math.round(pct * 10) / 10) + '%</span></div>';
+        trs += '<tr><td><span class="nd-cat-dot" style="background:' + col + '"></span> ' + ndEsc(c.name) + '</td><td>' + fmtQ(c.qty) + '</td><td>' + ndNum(Math.round(c.val)) + '</td></tr>';
     });
     donut.innerHTML = svg;
     legend.innerHTML = rows;
+    if (tb) tb.innerHTML = trs;
+    if (tbl) tbl.style.display = '';
+    // مجموعِ لیترِ تیل‌های مایع (مثلاً «مجموع پطرول و دیزل»)
+    var liq = cats.filter(function (c) { return c.qty['لیتر']; });
+    if (foot) {
+        if (liq.length) {
+            var lt = liq.reduce(function (s, c) { return s + c.qty['لیتر']; }, 0);
+            foot.innerHTML = '<span>مجموع ' + ndEsc(liq.map(function (c) { return c.name; }).join(' و ')) + '</span><b>' + ndNum(Math.round(lt * 100) / 100) + ' لیتر</b>';
+            foot.style.display = '';
+        } else foot.style.display = 'none';
+    }
 }
 
 // ── آخرین معامله (۱۰ ردیف) ───────────────────────────────────────────────────
@@ -47678,11 +47703,60 @@ function _empAccId(empId, key) {
     for (var i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
     return 8000000000000 + h;   // ثابت و جدا از شناسه‌های عادی (~۱٫۸×۱۰¹²)
 }
+// (2.1.33) تاریخچهٔ معاش: تغییرِ معاش فقط از تاریخِ اجرایش اثر دارد؛ ماه‌های پیش از آن با معاشِ قبلی می‌مانند.
+//  منبع همان «تغییرِ معاش» (امور مالی ← کارمندان ← ⋮) است: apex-emp-hr.salary = [{emp, date, old, amount, cur}].
+//  ویرایشِ معاش در فرمِ کارمند هم یک ردیفِ همین تاریخچه می‌سازد (از آغازِ دورهٔ جاری).
+function _empPadJ(j) { var p = function (n) { return (n < 10 ? '0' : '') + n; }; return j[0] + '/' + p(j[1]) + '/' + p(j[2]); }
+function _empHrRows(empId) {
+    try {
+        var s = JSON.parse(localStorage.getItem('apex-emp-hr') || 'null');
+        var l = (s && Array.isArray(s.salary)) ? s.salary : [];
+        return l.filter(function (r) { return r && String(r.emp) === String(empId) && /^\d{4}\/\d{2}\/\d{2}$/.test(String(r.date || '')); })
+                .sort(function (x, y) { return x.date < y.date ? -1 : x.date > y.date ? 1 : 0; });
+    } catch (e) { return []; }
+}
+function _empRateFn(p, sal) {
+    var rows = _empHrRows(p && p.id);
+    if (!rows.length) return function () { return { s: sal, c: null }; };
+    return function (ord) {
+        var ds = _empPadJ(_empOrdJ(ord)), hit = null;
+        for (var i = 0; i < rows.length; i++) { if (rows[i].date <= ds) hit = rows[i]; else break; }
+        if (hit) return { s: parseFloat(hit.amount) || 0, c: hit.cur || null };
+        return { s: parseFloat(rows[0].old) || 0, c: rows[0].cur || null };
+    };
+}
+function _empSalaryHistOnSave(pd) {
+    if (!pd || pd.category !== 'کارمند' || pd.id == null || !window.db || !db.getPersons) return;
+    var old = (db.getPersons() || []).find(function (x) { return x && String(x.id) === String(pd.id); });
+    if (!old || old.category !== 'کارمند') return;
+    var base = _baseCur();
+    var oS = parseFloat(old.salary) || 0, oC = old.salaryCurrency || base;
+    var nS = parseFloat(pd.salary) || 0, nC = pd.salaryCurrency || base;
+    if (oS === nS && oC === nC) return;
+    if (!(oS > 0) || (pd.contractType || '') !== (old.contractType || '') || (pd.hireDate || '') !== (old.hireDate || '')) return;
+    var plan = _empAccrualPlan(old);
+    if (!plan.length) return;
+    var last = plan[plan.length - 1];
+    var fromOrd = last.nextOrd != null ? last.nextOrd : (last.lastOrd != null ? last.lastOrd + 1 : null);
+    if (fromOrd == null) return;
+    var date = _empPadJ(_empOrdJ(fromOrd)), hs;
+    try { hs = JSON.parse(localStorage.getItem('apex-emp-hr') || 'null'); } catch (e) { hs = null; }
+    if (!hs || typeof hs !== 'object') hs = {};
+    hs.salary = Array.isArray(hs.salary) ? hs.salary : [];
+    var mine = hs.salary.filter(function (r) { return r && String(r.emp) === String(pd.id); });
+    if (mine.some(function (r) { return r.date > date; })) return;
+    var same = mine.filter(function (r) { return r.date === date; })[0];
+    var stamp = (typeof _nowJalaliDateTime === 'function') ? _nowJalaliDateTime() : new Date().toISOString();
+    if (same) { same.amount = nS; same.cur = nC; same.stamp = stamp; }
+    else hs.salary.push({ emp: String(pd.id), date: date, old: oS, amount: nS, type: nS >= oS ? 'increase' : 'decrease', reason: 'ویرایشِ معاش در فرمِ کارمند', cur: nC, stamp: stamp, applied: true, src: 'form' });
+    try { localStorage.setItem('apex-emp-hr', JSON.stringify(hs)); } catch (e) {}
+}
 /** ردیف‌های مطلوبِ «معاش» برای یک کارمند (طلبِ با گذشتِ زمان) */
 function _empAccrualPlan(p) {
     var out = [];
     var type = p.contractType, sal = parseFloat(p.salary) || 0;
-    if (!(type === 'ماهوار' || type === 'روزوار') || !(sal > 0)) return out;
+    var rate = _empRateFn(p, sal), hasHist = _empHrRows(p && p.id).length > 0;
+    if (!(type === 'ماهوار' || type === 'روزوار') || !(sal > 0 || hasHist)) return out;
     var st = _empJParse(p.hireDate); if (!st) return out;
     var en = _empJParse(p.contractEnd);
     var cur = p.salaryCurrency || _baseCur();
@@ -47695,29 +47769,40 @@ function _empAccrualPlan(p) {
             var sOrd = _empJOrd(pS), eEx = _empJOrd(pE);
             if (sOrd >= enEx || sOrd > todayOrd) break;
             var key = 'm' + pS[0] + '-' + pS[1] + '-' + pS[2];
+            // معاشِ هر روزِ این دوره از تاریخچه (تغییرِ وسطِ دوره به نسبتِ روزها)؛ ارزِ متفاوت جدا
+            var mRuns = function (endEx) {
+                var runs = [];
+                for (var o2 = sOrd; o2 < endEx; o2++) {
+                    var rd = rate(o2), lr = runs[runs.length - 1];
+                    if (!lr || lr.c !== rd.c) { lr = { c: rd.c, amt: 0 }; runs.push(lr); }
+                    lr.amt += rd.s / (eEx - sOrd);
+                }
+                return runs;
+            };
             if (enEx < eEx) {          // قرارداد وسطِ همین ماه ختم شده → به نسبتِ روزها (فقط وقتی ختم گذشته باشد)
                 if (enEx > todayOrd) break;
-                out.push({ key: key, amount: r2(sal * (enEx - sOrd) / (eEx - sOrd)), date: _empJStr(_empOrdJ(enEx - 1)),
-                    label: 'معاشِ ' + _empMonth(pS[1]) + ' ' + pS[0] + ' (' + (enEx - sOrd) + ' روز از ' + (eEx - sOrd) + ')' });
+                mRuns(enEx).forEach(function (r, ri) { if (r.amt > 0) out.push({ key: key + (ri ? '#' + ri : ''), amount: r2(r.amt), date: _empJStr(_empOrdJ(enEx - 1)), cur: r.c,
+                    label: 'معاشِ ' + _empMonth(pS[1]) + ' ' + pS[0] + ' (' + (enEx - sOrd) + ' روز از ' + (eEx - sOrd) + ')' }); });
                 break;
             }
             if (eEx > todayOrd) break;  // ماه هنوز تمام نشده
-            out.push({ key: key, amount: r2(sal), date: _empJStr(_empOrdJ(eEx - 1)), label: 'معاشِ ماهِ ' + _empMonth(pS[1]) + ' ' + pS[0] });
+            mRuns(eEx).forEach(function (r, ri) { if (r.amt > 0) out.push({ key: key + (ri ? '#' + ri : ''), amount: r2(r.amt), date: _empJStr(_empOrdJ(eEx - 1)), nextOrd: eEx, cur: r.c, label: 'معاشِ ماهِ ' + _empMonth(pS[1]) + ' ' + pS[0] }); });
         }
     } else {
         var last = Math.min(todayOrd - 1, enEx - 1);   // تا دیروز یا تا ختم
         var buckets = {}, order = [];
         for (var o = stOrd; o <= last && o - stOrd < 40000; o++) {
-            var j = _empOrdJ(o), bk = j[0] + '-' + j[1];
-            if (!buckets[bk]) { buckets[bk] = { n: 0, lastOrd: o, y: j[0], m: j[1] }; order.push(bk); }
-            buckets[bk].n++; buckets[bk].lastOrd = o;
+            var j = _empOrdJ(o), rd = rate(o), bk = j[0] + '-' + j[1], bkc = bk + '|' + (rd.c || '');
+            if (!buckets[bkc]) { buckets[bkc] = { n: 0, amt: 0, lastOrd: o, y: j[0], m: j[1], bk: bk, c: rd.c, idx: order.filter(function (k) { return buckets[k].bk === bk; }).length }; order.push(bkc); }
+            buckets[bkc].n++; buckets[bkc].amt += rd.s; buckets[bkc].lastOrd = o;
         }
-        order.forEach(function (bk) {
-            var b = buckets[bk];
-            out.push({ key: 'd' + bk, amount: r2(sal * b.n), date: _empJStr(_empOrdJ(b.lastOrd)), label: 'مزدِ ' + b.n + ' روزِ ' + _empMonth(b.m) + ' ' + b.y });
+        order.forEach(function (bkc) {
+            var b = buckets[bkc];
+            if (!(b.amt > 0)) return;
+            out.push({ key: 'd' + b.bk + (b.idx ? '#' + b.idx : ''), amount: r2(b.amt), date: _empJStr(_empOrdJ(b.lastOrd)), lastOrd: b.lastOrd, cur: b.c, label: 'مزدِ ' + b.n + ' روزِ ' + _empMonth(b.m) + ' ' + b.y });
         });
     }
-    out.forEach(function (r) { r.currency = cur; });
+    out.forEach(function (r) { r.currency = r.cur || cur; delete r.cur; });
     return out;
 }
 /** همگام‌سازیِ idempotent؛ اگر چیزی عوض شد true برمی‌گرداند */

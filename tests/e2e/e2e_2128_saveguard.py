@@ -31,12 +31,14 @@ body = '''        navs = []
         ev = await pg.evaluate("() => (window.APEX_DIAG ? APEX_DIAG.all() : []).map(x => x.ev + (x.d && x.d.step ? ':' + x.d.step : ''))")
         check(T + 'C) diagnostics recorded start-up failure, caught submit and repair', 'init_fail:datepickers' in ev and 'native_submit' in ev and 'healed' in ev and 'ready' in ev and 'boot' in ev, ev[-12:])
         await pg.evaluate("() => { try { ndToggleProfile({stopPropagation(){}}); } catch (e) {} }"); await pg.wait_for_timeout(800)
-        await pg.evaluate("() => document.getElementById('apx-pp-diag').click()"); await pg.wait_for_timeout(1500)
-        dl = await pg.evaluate("() => { var d = [...document.querySelectorAll('.apx-ov')].pop(); return d ? d.innerText : ''; }")
+        # (2.1.33) دکمهٔ «ارسالِ گزارشِ تشخیصی» از پروفایل برداشته شد؛ ارسالِ خودکار می‌ماند
+        nod = await pg.evaluate("() => !document.getElementById('apx-pp-diag') && !/گزارشِ تشخیصی/.test((document.getElementById('nd-profile-pop')||{}).innerText||'')")
+        check(T + 'C) profile has no «ارسالِ گزارشِ تشخیصی» option', nod)
+        await pg.evaluate("() => APEX_DIAG.upload()"); await pg.wait_for_timeout(1500)
         DIAG = getattr(srv, 'diag', [])
         sent = max(DIAG, key=lambda x: len(x.get('p_events') or [])) if DIAG else {}
         txt = json.dumps(DIAG, ensure_ascii=False)
-        check(T + 'C) profile «ارسالِ گزارشِ تشخیصی» sends the log and shows the code', 'کدِ گزارش' in dl and sent.get('p_device', '') in dl and len(sent.get('p_events') or []) >= 4, dl[:120])
+        check(T + 'C) automatic diagnostics upload still sends the log', bool(sent.get('p_device')) and len(sent.get('p_events') or []) >= 4, str(sent)[:120])
         check(T + 'C) the log holds no business data (names typed by the user)', 'شخص الف' not in txt and 'پطرول ب' not in txt and 'شخص ج' not in txt)
 '''
 src = src[:i] + body + src[j:]

@@ -3906,6 +3906,8 @@ function savePerson() {
     
     if (editId) {
         personData.id = parseInt(editId);
+        // (2.1.33) تغییرِ معاش روی ماه‌های گذشته اثر نکند
+        try { if (typeof _empSalaryHistOnSave === 'function') _empSalaryHistOnSave(personData); } catch (e) {}
     }
     
     // ====== درخواست کاربر: وقتی شخص ویرایش می‌شود و از حساب قبلی پرداخت می‌کند،
@@ -9635,6 +9637,8 @@ function toggleFullPayment(checkbox) {
 }
 
 function resetSalesForm() {
+    // (2.1.33) بلِ تازه: پنل‌های «حمل و نقل / تخفیف / ضایعات» بسته باز شوند (از بلِ قبلی باز نمانند)
+    try { ['sales-discount-panel', 'sales-wastage-panel', 'sales-shipping-panel'].forEach(function (id) { var el = document.getElementById(id); if (el) el.classList.remove('open'); }); } catch (e) {}
     document.getElementById('salesForm').reset();
     const hiddenCustomer = document.getElementById('qs-customer');
     if (hiddenCustomer) hiddenCustomer.value = '';
@@ -9723,7 +9727,7 @@ function initPurchaseForm() {
     // تنظیم شماره بل خرید
     const billInput = document.getElementById('purchase-bill-number');
     if (billInput) {
-        billInput.value = db.generateBillNumber('خرید');
+        billInput.value = '';   // (2.1.33) بل نمبرِ خرید اختیاری است و پیش‌فرض خالی؛ کاربر نمبرِ بلِ فروشنده را می‌نویسد
     }
 
     // بارگذاری حساب‌ها برای خرید
@@ -10077,6 +10081,8 @@ function togglePurchaseFullPayment(checkbox) {
 }
 
 function resetPurchaseForm() {
+    // (2.1.33) بلِ تازه: پنل‌های «حمل و نقل / تخفیف / ضایعات» بسته باز شوند (از بلِ قبلی باز نمانند)
+    try { ['purchase-shipping-panel', 'purchase-discount-panel'].forEach(function (id) { var el = document.getElementById(id); if (el) el.classList.remove('open'); }); } catch (e) {}
     document.getElementById('purchaseForm').reset();
     const hiddenSupplier = document.getElementById('qp-supplier');
     if (hiddenSupplier) hiddenSupplier.value = '';
@@ -10089,8 +10095,7 @@ function resetPurchaseForm() {
     addPurchaseItem();
     const today = _nowJalaliDateTime();
     document.getElementById('purchase-date').value = today;
-    const billNumber = db.generateBillNumber('خرید');
-    document.getElementById('purchase-bill-number').value = billNumber;
+    document.getElementById('purchase-bill-number').value = '';   // (2.1.33) اختیاری؛ پیش‌فرض خالی
     // ریست چک‌باکس پرداخت کامل
     const cb = document.getElementById('purchase-full-payment-checkbox');
     if (cb) cb.checked = false;
@@ -10469,6 +10474,7 @@ function loadExpensesList() {
 
         row.dataset.date = exp.date ? String(exp.date).split(' ')[0] : '';
         row.dataset.category = exp.category || '';
+        row.dataset.cur = exp.currency || (typeof _baseCur === 'function' ? _baseCur() : '');   // (2.1.33) خلاصهٔ مصارف
 
         const expAmount = parseFloat(exp.amount || 0);
         row.dataset.amount = expAmount;
@@ -50540,12 +50546,62 @@ function _empAccId(empId, period) {
     var v = (h1 * 1048576 + (h2 >>> 12)) % 900000000000000;
     return 5000000000000000 + v;
 }
+// (2.1.33) تاریخچهٔ معاش: تغییرِ معاش فقط از تاریخِ اجرایش اثر دارد؛ ماه‌های پیش از آن با معاشِ قبلی می‌مانند.
+//  منبع همان «تغییرِ معاش» (امور مالی ← کارمندان ← ⋮) است: apex-emp-hr.salary = [{emp, date, old, amount, cur}].
+//  ویرایشِ معاش در فرمِ کارمند هم یک ردیفِ همین تاریخچه می‌سازد (از آغازِ دورهٔ جاری).
+function _empHrRows(empId) {
+    try {
+        var s = JSON.parse(localStorage.getItem('apex-emp-hr') || 'null');
+        var l = (s && Array.isArray(s.salary)) ? s.salary : [];
+        return l.filter(function (r) { return r && String(r.emp) === String(empId) && /^\d{4}\/\d{2}\/\d{2}$/.test(String(r.date || '')); })
+                .sort(function (x, y) { return x.date < y.date ? -1 : x.date > y.date ? 1 : 0; });
+    } catch (e) { return []; }
+}
+function _empRateFn(emp, S) {
+    var rows = _empHrRows(emp && emp.id);
+    if (!rows.length) return function () { return { s: S, c: null }; };
+    return function (dayN) {
+        var ds = _empJFmt(_empDayNumToJ(dayN)), hit = null;
+        for (var i = 0; i < rows.length; i++) { if (rows[i].date <= ds) hit = rows[i]; else break; }
+        if (hit) return { s: parseFloat(hit.amount) || 0, c: hit.cur || null };
+        return { s: parseFloat(rows[0].old) || 0, c: rows[0].cur || null };
+    };
+}
+/** پیش از ذخیرهٔ کارمندِ موجود: اگر معاش/ارزِ معاش در فرم عوض شده، از آغازِ دورهٔ جاری اثر کند (نه ماه‌های گذشته) */
+function _empSalaryHistOnSave(pd) {
+    if (!pd || pd.category !== 'کارمند' || pd.id == null || typeof db === 'undefined' || !db.getPersons) return;
+    var old = (db.getPersons() || []).find(function (p) { return p && String(p.id) === String(pd.id); });
+    if (!old || old.category !== 'کارمند') return;
+    var base = _baseCur();
+    var oS = parseFloat(old.salary) || 0, oC = old.salaryCurrency || base;
+    var nS = parseFloat(pd.salary) || 0, nC = pd.salaryCurrency || base;
+    if (oS === nS && oC === nC) return;
+    if (!(oS > 0) || (pd.contractType || '') !== (old.contractType || '') || (pd.hireDate || '') !== (old.hireDate || '')) return;
+    var plan = _empAccrualPlan(old, _empTodayJ());
+    if (!plan.length) return;   // هنوز دوره‌ای سپری نشده → همان معاشِ تازه برای همه
+    var last = plan[plan.length - 1], from = null;
+    if (old.contractType === 'ماهوار') from = last.endJ || null;            // آغازِ دورهٔ بعد از آخرین دورهٔ سپری‌شده
+    else if (last.dateJ) from = _empDayNumToJ(_empJToDayNum(last.dateJ) + 1);   // روزوار: فردای آخرین روزِ حساب‌شده
+    if (!from) return;
+    var date = _empJFmt(from), hs;
+    try { hs = JSON.parse(localStorage.getItem('apex-emp-hr') || 'null'); } catch (e) { hs = null; }
+    if (!hs || typeof hs !== 'object') hs = {};
+    hs.salary = Array.isArray(hs.salary) ? hs.salary : [];
+    var mine = hs.salary.filter(function (r) { return r && String(r.emp) === String(pd.id); });
+    if (mine.some(function (r) { return r.date > date; })) return;   // تغییرِ تاریخ‌دارِ جدیدتری هست؛ دست نمی‌خورد
+    var same = mine.filter(function (r) { return r.date === date; })[0];
+    var stamp = (typeof _nowJalaliDateTime === 'function') ? _nowJalaliDateTime() : new Date().toISOString();
+    if (same) { same.amount = nS; same.cur = nC; same.stamp = stamp; }
+    else hs.salary.push({ emp: String(pd.id), date: date, old: oS, amount: nS, type: nS >= oS ? 'increase' : 'decrease', reason: 'ویرایشِ معاش در فرمِ کارمند', cur: nC, stamp: stamp, applied: true, src: 'form' });
+    try { localStorage.setItem('apex-emp-hr', JSON.stringify(hs)); } catch (e) {}
+}
 /** دوره‌های سپری‌شدهٔ معاش یک کارمند: [{period, label, amount, dateJ}] */
 function _empAccrualPlan(emp, todayJ) {
     var type = emp && emp.contractType;
     var S = parseFloat(emp && emp.salary) || 0;
     var st = _empJParse(emp && emp.hireDate);
-    if (!(S > 0) || !st || (type !== 'ماهوار' && type !== 'روزوار')) return [];
+    var rate = _empRateFn(emp, S), hasHist = _empHrRows(emp && emp.id).length > 0;
+    if (!(S > 0 || hasHist) || !st || (type !== 'ماهوار' && type !== 'روزوار')) return [];
     var en = _empJParse(emp.contractEnd);
     var todayN = _empJToDayNum(todayJ), stN = _empJToDayNum(st), endN = en ? _empJToDayNum(en) : null;
     var R = function (v) { return Math.round(v * 100) / 100; };
@@ -50557,12 +50613,22 @@ function _empAccrualPlan(emp, todayJ) {
             if (pSN > todayN) break;
             if (endN != null && pSN > endN) break;
             var per = pS[0] + '/' + _empPad(pS[1]);
+            // معاشِ هر روزِ این دوره از تاریخچه (اگر تغییر وسطِ دوره اجرا شده، به نسبتِ روزها)؛ ارزِ متفاوت جدا
+            var mRuns = function (lastN) {
+                var runs = [];
+                for (var dN = pSN; dN <= lastN; dN++) {
+                    var rd = rate(dN), lr = runs[runs.length - 1];
+                    if (!lr || lr.c !== rd.c) { lr = { c: rd.c, amt: 0 }; runs.push(lr); }
+                    lr.amt += rd.s / (pEN - pSN);
+                }
+                return runs;
+            };
             if (endN != null && endN < pEN - 1) {
                 // قرارداد داخلِ همین ماه ختم شده: فقط وقتی آن روز سپری شده باشد، به نسبتِ روزها
-                if (endN < todayN) out.push({ period: per, label: _empPeriodLabel(pS[0], pS[1]), amount: R(S * (endN - pSN + 1) / (pEN - pSN)), dateJ: _empDayNumToJ(endN), days: endN - pSN + 1 });
+                if (endN < todayN) mRuns(endN).forEach(function (r, ri) { if (r.amt > 0) out.push({ period: per + (ri ? '#' + ri : ''), label: _empPeriodLabel(pS[0], pS[1]), amount: R(r.amt), dateJ: _empDayNumToJ(endN), days: endN - pSN + 1, currency: r.c }); });
                 break;
             }
-            if (pEN <= todayN) out.push({ period: per, label: _empPeriodLabel(pS[0], pS[1]), amount: R(S), dateJ: pE });
+            if (pEN <= todayN) mRuns(pEN - 1).forEach(function (r, ri) { if (r.amt > 0) out.push({ period: per + (ri ? '#' + ri : ''), label: _empPeriodLabel(pS[0], pS[1]), amount: R(r.amt), dateJ: pE, endJ: pE, currency: r.c }); });
             else break;
         }
     } else {
@@ -50576,8 +50642,18 @@ function _empAccrualPlan(emp, todayJ) {
             var a = Math.max(stN, mS), b = Math.min(lastN, mE);
             if (a > lastN) break;
             if (b >= a) {
-                var days = b - a + 1;
-                out.push({ period: cur[0] + '/' + _empPad(cur[1]), label: _empPeriodLabel(cur[0], cur[1]), amount: R(S * days), dateJ: _empDayNumToJ(b), days: days });
+                // هر روز با مزدِ همان روز (تاریخچهٔ معاش)؛ اگر ارز وسطِ ماه عوض شده، جدا
+                var runs = [];
+                for (var dN = a; dN <= b; dN++) {
+                    var rd = rate(dN);
+                    var lr = runs[runs.length - 1];
+                    if (!lr || lr.c !== rd.c) { lr = { c: rd.c, amt: 0, days: 0, last: dN }; runs.push(lr); }
+                    lr.amt += rd.s; lr.days++; lr.last = dN;
+                }
+                runs.forEach(function (r, ri) {
+                    if (!(r.amt > 0)) return;
+                    out.push({ period: cur[0] + '/' + _empPad(cur[1]) + (ri ? '#' + ri : ''), label: _empPeriodLabel(cur[0], cur[1]), amount: R(r.amt), dateJ: _empDayNumToJ(r.last), days: r.days, currency: r.c });
+                });
             }
             cur = (cur[1] === 12) ? [cur[0] + 1, 1] : [cur[0], cur[1] + 1];
         }
@@ -50601,7 +50677,7 @@ function _empSyncAccruals() {
                 var dstr = _empJFmt(a.dateJ) + ' 12:00:00 AM';
                 desired[id] = {
                     id: id, type: 'معاش', empAccrual: true, personId: p.id, personName: p.name || '',
-                    amount: a.amount, totalAmount: a.amount, currency: p.salaryCurrency || base,
+                    amount: a.amount, totalAmount: a.amount, currency: a.currency || p.salaryCurrency || base,
                     period: a.period, periodLabel: a.label, contractType: p.contractType, days: a.days || null,
                     date: dstr, createdAt: dstr, status: 'انجام شد', cashboxId: null,
                     description: 'معاشِ ' + a.label + ' (' + p.contractType + (a.days ? '، ' + a.days + ' روز' : '') + ')'

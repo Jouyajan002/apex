@@ -1731,6 +1731,8 @@
         '#dashboard .nd-card-head .nd-seeall + .apx-dc-x,#dashboard .nd-card-head .nd-card-act + .apx-dc-x{margin-inline-start:6px;}' +
         // (2.1.32) «مشاهده همه» کنارِ دکمهٔ بستن (×) — نه در وسطِ سرِ کارت
         '#dashboard .nd-card-head > .nd-seeall{margin-inline-start:auto;}' +
+        // (2.1.33) دکمهٔ ویرایشِ «نرخ ارز» (و هر دکمهٔ عملِ سرِ کارت) کنارِ دکمهٔ بستن (×)
+        '#dashboard .nd-card-head > .nd-card-act{margin-inline-start:auto;}' +
         '#dashboard .nd-cols.apx-dc-solo > .nd-colA,#dashboard .nd-cols.apx-dc-solo > .nd-colB{flex:1 1 auto !important;max-width:100% !important;}' +
         '#dashboard .nd-card.apx-dc-fill{flex:1 1 auto !important;}' +
         '.apx-dc-menu{position:fixed;z-index:100050;min-width:220px;max-width:92vw;background:var(--nd-card,#fff);color:var(--nd-text,#0f172a);border:1px solid var(--nd-border,#e2e8f0);border-radius:12px;box-shadow:0 10px 30px rgba(15,23,42,.18);padding:8px;direction:rtl;font-family:inherit;}' +
@@ -3057,6 +3059,7 @@
     css.id = 'apex-216-biz-css';
     css.textContent = [
         '.apb-page .bill-body{display:flex;flex-direction:column;gap:12px;}',
+        '.apb-dbar{display:flex;gap:8px;margin-bottom:10px;}.apb-dbar .apb-add{flex:1;}',
         '.apb-sec{font-weight:800;font-size:.95rem;color:var(--text-main,#0f172a);display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;}',
         '.apb-sec small{font-weight:500;color:var(--text-muted,#64748b);font-size:.75rem;}',
         '.apb-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;}',
@@ -3346,12 +3349,14 @@
         sec.id = 'apx-partners'; sec.className = 'section apb-page apb-hdr';
         sec.innerHTML = '<div class="list-header-filter"><h3 class="section-title-in-filter"><button class="btn-back-header" data-back="1" title="برگشت به امور مالی"><i class="fas fa-arrow-right"></i></button> <span class="apb-ttl">شرکا و مضاربت</span></h3>' +
             '<input type="text" id="apb-psearch" placeholder="جستجوی شرکا (نام، قرارداد، نوع...)" autocomplete="off"></div>' +
-            '<div class="apb-list"><div class="apb-owner" id="apb-owners"></div><div id="apb-plist" style="display:flex;flex-direction:column;gap:10px;"></div></div>' +
+            '<div class="apb-list"><div class="apb-dbar"><button type="button" class="apb-add" id="apb-distbtn"><i class="fas fa-chart-pie"></i> تقسیمِ مفاد بر اساسِ سهم</button></div>' +
+            '<div class="apb-owner" id="apb-owners"></div><div id="apb-plist" style="display:flex;flex-direction:column;gap:10px;"></div></div>' +
             '<button type="button" class="person-fab-add" id="apb-fab"><i class="fas fa-plus"></i> ثبت شریک جدید</button>' +
             '<datalist id="apb-asset-list"></datalist>';
         anchor.parentNode.insertBefore(sec, anchor.nextSibling);
         sec.querySelector('[data-back]').addEventListener('click', backToFinancial);
         $('apb-fab').addEventListener('click', function () { openRegister(); });
+        $('apb-distbtn').addEventListener('click', function () { openDist(); });
         $('apb-psearch').addEventListener('input', renderPartners);
         return true;
     }
@@ -3403,6 +3408,174 @@
         });
     }
     function openPartners() { if (!buildPartners()) return; go('apx-partners'); renderPartners(); }
+    // ═══ (2.1.33) تقسیمِ مفاد بر اساسِ سهم — مفادِ خالصِ دوره از گزارشِ مفادِ همین سیستم (قابلِ ویرایش) ═══
+    //  • مفاد: هر شریک به اندازهٔ «سهم از مفاد»ِ قراردادش؛ باقی‌مانده (۱۰۰ − مجموعِ سهم‌ها) سهمِ مالک.
+    //  • ضرر: فقط صاحبانِ سرمایه (مالک و شرکای دارای سرمایه) به نسبتِ سرمایه؛ شریکِ خدماتی/عاملِ مضاربت سهمی در ضرر
+    //    ندارد (فقط زحمتش از دست می‌رود). ضرر از سرمایهٔ همان شریک کم می‌شود.
+    //  • هر دوره فقط یک بار (دوره‌های هم‌پوشان پذیرفته نمی‌شود)؛ آخرین تقسیم تا وقتی مفادش پرداخت نشده قابلِ لغو است.
+    var DIST = { contract: '' };
+    function sysNet(from, to) {
+        if (typeof _rpProfitAggregate !== 'function') return null;
+        var sv = [window._rpPsPersons, window._rpPsProducts, window._rpPsServices];
+        try {
+            try { window._rpPsPersons = []; window._rpPsProducts = []; window._rpPsServices = false; } catch (e) {}
+            var a = _rpProfitAggregate(from, to) || {};
+            return { gross: num(a.grossBase), exp: num(a.expBase), net: num(a.netBase) };
+        } catch (e) { return null; }
+        finally { try { window._rpPsPersons = sv[0]; window._rpPsProducts = sv[1]; window._rpPsServices = sv[2]; } catch (e) {} }
+    }
+    function distPlan(s, contract, net) {
+        var ps = s.partners.filter(function (p) { return p.contract === contract && p.status === 'active'; });
+        var tot = r2(ps.reduce(function (a, p) { return a + num(p.share); }, 0));
+        var out = { rows: [], owner: { amount: 0, pct: r2(Math.max(0, 100 - tot)), note: '' }, tot: tot, err: '' };
+        if (tot > 100.00001) { out.err = 'مجموعِ «سهم از مفاد»ِ شرکای این قرارداد ' + fmt(tot) + '٪ است؛ باید ۱۰۰٪ یا کمتر باشد (از «ویرایش» درست کنید).'; return out; }
+        if (net > 0) {
+            var used = 0;
+            ps.forEach(function (p) { var a = r2(net * num(p.share) / 100); used = r2(used + a); out.rows.push({ pid: p.id, name: p.name, pct: num(p.share), amount: a, type: 'profit' }); });
+            out.owner.amount = r2(net - used);
+        } else if (net < 0) {
+            var L = r2(-net), O = num(s.owners[contract]), bearers = ps.filter(function (p) { return num(p.capital) > 0; });
+            var capTot = O + bearers.reduce(function (a, p) { return a + num(p.capital); }, 0), takenL = 0;
+            ps.forEach(function (p) {
+                if (!(num(p.capital) > 0) || !(capTot > 0)) { out.rows.push({ pid: p.id, name: p.name, pct: 0, amount: 0, type: 'loss', note: 'بدونِ سرمایه — سهمی در ضرر ندارد' }); return; }
+                var pc = num(p.capital) / capTot * 100, a = Math.min(r2(L * num(p.capital) / capTot), num(p.capital));
+                takenL = r2(takenL + a);
+                out.rows.push({ pid: p.id, name: p.name, pct: r2(pc), amount: -a, type: 'loss' });
+            });
+            out.owner.amount = -r2(L - takenL);
+            out.owner.pct = capTot > 0 ? r2(O / capTot * 100) : 100;
+            if (!(capTot > 0)) out.owner.note = 'هیچ سرمایه‌ای ثبت نشده؛ ضرر به حسابِ مالک';
+        }
+        return out;
+    }
+    function lastDist(s, contract) { var l = (s.distributions || []).filter(function (d) { return d.contract === contract; }); return l.length ? l[l.length - 1] : null; }
+    function jNext(d) {   // روزِ بعد از یک تاریخِ شمسی
+        var m = jNorm(d).match(/^(\d{4})\/(\d{2})\/(\d{2})$/); if (!m) return '';
+        var y = +m[1], mo = +m[2], dd = +m[3] + 1, len = mo <= 6 ? 31 : (mo <= 11 ? 30 : 30);
+        if (dd > len) { dd = 1; mo++; if (mo > 12) { mo = 1; y++; } }
+        return y + '/' + pad(mo) + '/' + pad(dd);
+    }
+    function buildDist() {
+        if ($('apx-partner-dist')) return true;
+        var body =
+            '<div class="apb-sec">قرارداد و دوره <small>مفادِ خالص از گزارشِ مفادِ همین سیستم</small></div>' +
+            field('fa-users', '<select id="apb-dcontract"></select>') +
+            '<div class="apb-grid">' + dateField('apb-dfrom', 'از تاریخ') + dateField('apb-dto', 'تا تاریخ') + '</div>' +
+            '<div class="apb-sum" id="apb-dsys"></div>' +
+            '<div class="apb-sec">مفادِ خالصِ قابلِ تقسیم <small>' + esc(base()) + ' — منفی یعنی ضرر</small></div>' +
+            field('fa-coins', '<input type="number" id="apb-dnet" step="any" placeholder="مفادِ خالص (' + esc(base()) + ')">') +
+            '<div class="apb-hint">مقدار از گزارشِ «مفاد خالص» برای همین دوره گرفته شده است؛ اگر لازم است (مثلاً مفادِ یک پروژهٔ مشخص) آن را عوض کنید.</div>' +
+            '<div class="apb-sec">سهمِ هر شریک</div><div class="apb-sum" id="apb-dtable"></div>' +
+            '<div class="apb-err" id="apb-derr" role="alert"></div>' +
+            '<div class="bill-footer"><span class="bill-footer-actions"><button type="button" class="bill-btn-cancel" id="apb-dcancel">لغو</button>' +
+            '<button type="submit" class="bill-btn-save"><i class="fas fa-chart-pie"></i> ثبتِ تقسیم</button></span></div>' +
+            '<div class="apb-sec">تقسیم‌های قبلیِ این قرارداد</div><div id="apb-dlog"></div>';
+        var sec = mountSection('apx-partner-dist', 'تقسیمِ مفادِ شرکا', function () { openPartners(); }, body, 'apx-partner-dist-form');
+        if (!sec) return false;
+        sec.querySelector('form').addEventListener('submit', function (e) { e.preventDefault(); saveDist(); });
+        $('apb-dcancel').addEventListener('click', function () { openPartners(); });
+        $('apb-dcontract').addEventListener('change', function () { DIST.contract = this.value; distDefaults(); });
+        ['apb-dfrom', 'apb-dto'].forEach(function (id) { ['change', 'input', 'blur'].forEach(function (ev) { $(id).addEventListener(ev, function () { distSys(true); }); }); });
+        $('apb-dnet').addEventListener('input', distRender);
+        return true;
+    }
+    function distDefaults() {
+        var s = pState(), c = DIST.contract, ld = lastDist(s, c);
+        var first = s.partners.filter(function (p) { return p.contract === c; }).map(function (p) { return jNorm(p.from); }).filter(function (x) { return x; }).sort()[0] || '';
+        $('apb-dfrom').value = ld ? jNext(ld.to) : (first || jToday());
+        $('apb-dto').value = jToday();
+        distSys(true);
+        distLog();
+    }
+    function distSys(setNet) {
+        var f = jNorm($('apb-dfrom').value), t = jNorm($('apb-dto').value), box = $('apb-dsys');
+        if (!jValid(f) || !jValid(t) || t < f) { box.innerHTML = line('دوره', 'تاریخِ معتبر انتخاب کنید'); if (setNet) $('apb-dnet').value = ''; distRender(); return; }
+        var r = sysNet(f, t);
+        if (!r) { box.innerHTML = line('گزارشِ مفاد', 'در دسترس نیست — مبلغ را دستی وارد کنید'); distRender(); return; }
+        box.innerHTML = line('مفادِ فروش', fmt(r.gross) + ' ' + base()) + line('مصارف (شاملِ معاشِ پرداخت‌شده)', fmt(r.exp) + ' ' + base()) +
+            line('مفادِ خالصِ دوره', fmt(r.net) + ' ' + base(), r.net >= 0 ? 'apb-pos' : 'apb-neg');
+        if (setNet) $('apb-dnet').value = String(r2(r.net));
+        distRender();
+    }
+    function distRender() {
+        var s = pState(), c = DIST.contract, net = num($('apb-dnet').value), pl = distPlan(s, c, net), h = '';
+        err('apb-derr', pl.err);
+        if (!pl.rows.length && !net) { $('apb-dtable').innerHTML = line('—', 'شریکِ فعالی در این قرارداد نیست یا مفاد صفر است'); return; }
+        if (net >= 0) {
+            pl.rows.forEach(function (r) { h += line(r.name + ' · ' + fmt(r.pct) + '٪', '+' + fmt(r.amount) + ' ' + base(), 'apb-pos'); });
+            h += line('مالک · ' + fmt(pl.owner.pct) + '٪', '+' + fmt(pl.owner.amount) + ' ' + base(), 'apb-pos');
+        } else {
+            pl.rows.forEach(function (r) { h += line(r.name + (r.note ? ' — ' + r.note : ' · ' + fmt(r.pct) + '٪ سرمایه'), r.amount ? '−' + fmt(-r.amount) + ' ' + base() : '0', r.amount ? 'apb-neg' : ''); });
+            h += line('مالک' + (pl.owner.note ? ' — ' + pl.owner.note : ' · ' + fmt(pl.owner.pct) + '٪ سرمایه'), '−' + fmt(-pl.owner.amount) + ' ' + base(), 'apb-neg');
+        }
+        h += line('مجموع', fmt(net) + ' ' + base(), net >= 0 ? 'apb-pos' : 'apb-neg');
+        $('apb-dtable').innerHTML = h;
+    }
+    function distLog() {
+        var s = pState(), c = DIST.contract, l = (s.distributions || []).filter(function (d) { return d.contract === c; }), box = $('apb-dlog');
+        if (!l.length) { box.innerHTML = '<div class="apb-empty">هنوز تقسیمی ثبت نشده است.</div>'; return; }
+        box.innerHTML = l.slice().reverse().map(function (d, i) {
+            return '<div class="apb-sum" style="margin-bottom:8px;">' + line(d.from + ' تا ' + d.to, fmt(d.net) + ' ' + base(), d.net >= 0 ? 'apb-pos' : 'apb-neg') +
+                d.rows.map(function (r) { return line(r.name, (r.amount >= 0 ? '+' : '−') + fmt(Math.abs(r.amount))); }).join('') + line('مالک', (d.owner.amount >= 0 ? '+' : '−') + fmt(Math.abs(d.owner.amount))) +
+                (i === 0 ? '<button type="button" class="apb-add" data-undo="' + d.id + '" style="width:100%;margin-top:6px;"><i class="fas fa-rotate-left"></i> لغوِ این تقسیم</button>' : '') + '</div>';
+        }).join('');
+        box.querySelectorAll('[data-undo]').forEach(function (b) { b.addEventListener('click', function () { undoDist(b.getAttribute('data-undo')); }); });
+    }
+    function saveDist() {
+        err('apb-derr', '');
+        try {
+            var s = pState(), c = DIST.contract, from = jNorm($('apb-dfrom').value), to = jNorm($('apb-dto').value), net = r2(num($('apb-dnet').value));
+            if (!jValid(from) || !jValid(to) || to < from) throw new Error('دورهٔ تقسیم را درست انتخاب کنید (از تاریخ ≤ تا تاریخ).');
+            if (!net) throw new Error('مفادِ خالصِ دوره صفر است؛ چیزی برای تقسیم نیست.');
+            var ov = (s.distributions || []).filter(function (d) { return d.contract === c && d.from <= to && from <= d.to; })[0];
+            if (ov) throw new Error('برای دورهٔ ' + ov.from + ' تا ' + ov.to + ' قبلاً مفاد تقسیم شده است؛ دوره‌ها نباید هم‌پوشانی داشته باشند.');
+            var pl = distPlan(s, c, net); if (pl.err) throw new Error(pl.err);
+            var id = 'd' + uid(), desc = (net >= 0 ? 'تقسیمِ مفاد' : 'تقسیمِ ضرر') + ' — ' + nameOf(contractList(s), c) + ' · دورهٔ ' + from + ' تا ' + to;
+            pl.rows.forEach(function (r) {
+                var p = s.partners.filter(function (x) { return x.id === r.pid; })[0]; if (!p || !r.amount) return;
+                if (r.amount > 0) { p.profit = r2(num(p.profit) + r.amount); hist(s, p, 'allocate', r.amount, desc + ' · سهم ' + fmt(r.pct) + '٪', to, { dist: id, pct: r.pct, net: net }); }
+                else { p.capital = r2(num(p.capital) + r.amount); hist(s, p, 'loss', -r.amount, desc + ' · ' + fmt(r.pct) + '٪ سرمایه', to, { dist: id, pct: r.pct, net: net }); }
+            });
+            s.ownerProfit = s.ownerProfit || {};
+            var oa = pl.owner.amount, ownerCapCut = 0;
+            if (oa < 0 && num(s.owners[c]) > 0) { ownerCapCut = Math.min(num(s.owners[c]), -oa); s.owners[c] = r2(num(s.owners[c]) - ownerCapCut); }
+            if (oa > 0) s.ownerProfit[c] = r2(num(s.ownerProfit[c]) + oa);
+            if (oa) hist(s, { name: 'مالک', id: 'owner', contract: c }, oa > 0 ? 'allocate' : 'loss', Math.abs(oa), desc + ' · سهمِ مالک', to, { dist: id });
+            s.distributions = s.distributions || [];
+            s.distributions.push({ id: id, contract: c, from: from, to: to, net: net, date: jToday(), stamp: stamp(),
+                rows: pl.rows.map(function (r) { return { pid: r.pid, name: r.name, pct: r.pct, amount: r.amount }; }), owner: { amount: oa, pct: pl.owner.pct, capCut: r2(ownerCapCut) } });
+            wr(PKEY, s);
+            try { if (typeof addChangelog === 'function') addChangelog('ثبت', 'تقسیم مفاد شرکا', { contract: c, net: net }, desc); } catch (e) {}
+            toast(net >= 0 ? 'مفاد بر اساسِ سهم تقسیم شد.' : 'ضرر بر اساسِ سرمایه تقسیم شد.');
+            openPartners();
+        } catch (e) { err('apb-derr', e.message || String(e)); }
+    }
+    function undoDist(id) {
+        var s = pState(), d = (s.distributions || []).filter(function (x) { return x.id === id; })[0]; if (!d) return;
+        var last = lastDist(s, d.contract); if (!last || last.id !== id) { msg('خطا', 'فقط آخرین تقسیمِ همین قرارداد قابلِ لغو است.'); return; }
+        var bad = d.rows.filter(function (r) { var p = s.partners.filter(function (x) { return x.id === r.pid; })[0]; return r.amount > 0 && (!p || num(p.profit) < r.amount - 0.005); })[0];
+        if (bad) { msg('خطا', 'بخشی از مفادِ «' + bad.name + '» پرداخت یا به سرمایه تبدیل شده است؛ لغوِ این تقسیم ممکن نیست.'); return; }
+        if (!confirm('تقسیمِ دورهٔ ' + d.from + ' تا ' + d.to + ' لغو شود؟')) return;
+        d.rows.forEach(function (r) {
+            var p = s.partners.filter(function (x) { return x.id === r.pid; })[0]; if (!p || !r.amount) return;
+            if (r.amount > 0) p.profit = r2(num(p.profit) - r.amount); else p.capital = r2(num(p.capital) - r.amount);
+            hist(s, p, 'edit', Math.abs(r.amount), 'لغوِ تقسیمِ دورهٔ ' + d.from + ' تا ' + d.to, jToday(), { undo: id });
+        });
+        s.ownerProfit = s.ownerProfit || {};
+        if (d.owner.amount > 0) s.ownerProfit[d.contract] = r2(num(s.ownerProfit[d.contract]) - d.owner.amount);
+        if (d.owner.capCut) s.owners[d.contract] = r2(num(s.owners[d.contract]) + d.owner.capCut);
+        s.distributions = s.distributions.filter(function (x) { return x.id !== id; });
+        wr(PKEY, s); toast('تقسیم لغو شد.'); distRender(); distLog();
+    }
+    function openDist(contract) {
+        if (!buildPartners() || !buildDist()) return;
+        var s = pState(), list = contractList(s);
+        var withP = list.filter(function (c) { return s.partners.some(function (p) { return p.contract === c[0] && p.status === 'active'; }); });
+        DIST.contract = contract || (withP[0] || list[0] || [''])[0];
+        $('apb-dcontract').innerHTML = opts(list, DIST.contract);
+        go('apx-partner-dist');
+        distDefaults();
+    }
 
     // ---- پنجرهٔ شریک: «ثبت شریک جدید» و «تراکنش شریک» (در دسکتاپ پنجرهٔ جداگانه مثلِ ثبتِ کارمند) ----
     var REG = { rows: [] }, WIN = { pane: 'reg' };
@@ -8190,4 +8363,102 @@ setTimeout(function () {
     if (!wrapList()) { var nw = 0, tw = setInterval(function () { if (wrapList() || ++nw > 80) clearInterval(tw); }, 300); }
 
     try { var st = document.createElement('style'); st.id = 'apx-2123-ui'; st.textContent = css; (document.head || document.documentElement).appendChild(st); } catch (e) {}
+})();
+
+// ════════════════════════════════════════════════════════════════════════════════
+//  (2.1.33) مصارفات: خلاصهٔ آماری بالای فیلتر — مثلِ «جمع ورود/خروج» در معاملاتِ خزانه.
+//  از همان ردیف‌هایی ساخته می‌شود که فعلاً نمایش داده می‌شوند (فیلترِ کتگوری/تاریخ و جستجو)؛
+//  به تفکیکِ ارز (تعداد، مجموع، بیشترین) و به تفکیکِ کتگوری. فقط نمایش است.
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    if (typeof document === 'undefined' || window.__apexExpStats) return;
+    window.__apexExpStats = true;
+    function $(id) { return document.getElementById(id); }
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function fmtN(n) { n = Math.round((+n || 0) * 100) / 100; try { if (typeof formatNumber === 'function') return formatNumber(n); } catch (e) {} return String(n); }
+    function curName(c) { try { return (typeof getCurrencyLabel === 'function') ? getCurrencyLabel(c) : c; } catch (e) { return c; } }
+    var css = document.createElement('style');
+    css.textContent =
+        '#apx-expstats{display:flex;flex-direction:column;gap:8px;margin:6px 0 10px;}' +
+        '#apx-expstats .apx-esh{font-size:12px;font-weight:800;color:var(--text-muted,#64748b);display:flex;justify-content:space-between;gap:8px;}' +
+        '#apx-expstats .apx-ecs{border:1px solid var(--border-color,#cbd5e1);border-radius:14px;overflow:hidden;}' +
+        '#apx-expstats .apx-ecs .apx-el{display:grid;grid-template-columns:22% 18% 32% 28%;align-items:center;text-align:center;padding:8px 2px;font-size:14px;color:var(--text-main,#0f172a);}' +
+        '#apx-expstats .apx-ecs .apx-el + .apx-el{border-top:1px solid var(--border-color,#e2e8f0);}' +
+        '#apx-expstats .apx-ecs .apx-el.apx-eh{color:var(--text-muted,#64748b);background:var(--apx-tint,rgba(148,163,184,.12));font-size:12px;padding:6px 2px;}' +
+        '#apx-expstats .apx-ecs .apx-el b{direction:ltr;}#apx-expstats .apx-ecs .apx-el b.apx-eo{color:#ef4444;}' +
+        '#apx-expstats .apx-ecats{display:flex;flex-wrap:wrap;gap:6px;}' +
+        '#apx-expstats .apx-ecat{border:1px solid var(--border-color,#cbd5e1);border-radius:999px;padding:4px 10px;font-size:12px;display:inline-flex;gap:6px;align-items:center;background:var(--card-bg,transparent);color:var(--text-main,#0f172a);cursor:pointer;}' +
+        '#apx-expstats .apx-ecat b{direction:ltr;color:#ef4444;}#apx-expstats .apx-ecat.on{border-color:#f97316;box-shadow:0 0 0 1px #f97316 inset;}' +
+        'body.dark-mode #apx-expstats .apx-ecs .apx-el{color:#F2F1EC;}body.dark-mode #apx-expstats .apx-ecat{color:#F2F1EC;}';
+    (document.head || document.documentElement).appendChild(css);
+    function host() {
+        var sec = $('expenses'); if (!sec) return null;
+        var box = $('apx-expstats');
+        if (!box) {
+            box = document.createElement('div'); box.id = 'apx-expstats';
+            var anchor = $('sort-menu-expenses-page') || sec.querySelector('.table-container');
+            if (!anchor || !anchor.parentNode) return null;
+            anchor.parentNode.insertBefore(box, anchor);
+            box.addEventListener('click', function (e) {
+                var c = e.target.closest && e.target.closest('[data-ecat]'); if (!c) return;
+                var sel = $('filter-expense-category'); if (!sel) return;
+                var v = c.getAttribute('data-ecat');
+                var has = Array.prototype.some.call(sel.options, function (o) { return o.value === v; });
+                if (!has) { var o = document.createElement('option'); o.value = v; o.textContent = v; sel.appendChild(o); }
+                sel.value = (sel.value === v) ? 'all' : v;
+                try { if (typeof filterExpenses === 'function') filterExpenses(); } catch (x) {}
+                paint();
+            });
+        }
+        return box;
+    }
+    var _sig = '';
+    function paint() {
+        var box = host(); if (!box) return;
+        var rows = document.querySelectorAll('#expenses-table tbody tr.product-card-row');
+        var byCur = {}, byCat = {}, order = [], n = 0, base = '';
+        try { base = (typeof _baseCur === 'function') ? _baseCur() : 'AFN'; } catch (e) { base = 'AFN'; }
+        Array.prototype.forEach.call(rows, function (r) {
+            if (r.style.display === 'none') return;
+            var a = parseFloat(r.dataset.amount) || 0, c = r.dataset.cur || base, k = r.dataset.category || 'بدونِ کتگوری';
+            n++;
+            if (!byCur[c]) { byCur[c] = { n: 0, s: 0, mx: 0 }; order.push(c); }
+            byCur[c].n++; byCur[c].s += a; if (a > byCur[c].mx) byCur[c].mx = a;
+            byCat[k] = byCat[k] || {}; byCat[k][c] = (byCat[k][c] || 0) + a;
+        });
+        order.sort(function (x, y) { return x === base ? -1 : y === base ? 1 : (x < y ? -1 : 1); });
+        var sel = ($('filter-expense-category') || {}).value || 'all';
+        var f = ($('filter-expense-from') || {}).value || '', t = ($('filter-expense-to') || {}).value || '';
+        var sig = n + '|' + JSON.stringify(byCur) + '|' + JSON.stringify(byCat) + '|' + sel + f + t;
+        if (sig === _sig && box.innerHTML) return; _sig = sig;
+        var scope = [sel !== 'all' ? 'کتگوری: ' + sel : '', f ? 'از ' + f : '', t ? 'تا ' + t : ''].filter(Boolean).join(' · ') || 'همه';
+        var h = '<div class="apx-esh"><span><i class="fas fa-chart-simple"></i> خلاصهٔ مصارف</span><span>' + esc(scope) + ' · ' + fmtN(n) + ' مورد</span></div>';
+        h += '<div class="apx-ecs"><div class="apx-el apx-eh"><span>ارز</span><span>تعداد</span><span>مجموع مصارف</span><span>بیشترین</span></div>' +
+            (order.length ? order.map(function (c) { var v = byCur[c]; return '<div class="apx-el"><b style="direction:rtl">' + esc(curName(c)) + '</b><b>' + fmtN(v.n) + '</b><b class="apx-eo">' + fmtN(v.s) + '</b><b>' + fmtN(v.mx) + '</b></div>'; }).join('')
+                : '<div class="apx-el"><span style="grid-column:1/-1;color:var(--text-muted,#64748b);font-size:12px;">مصرفی با این فیلتر نیست</span></div>') + '</div>';
+        var cats = Object.keys(byCat).sort(function (x, y) {
+            var sx = 0, sy = 0; Object.keys(byCat[x]).forEach(function (c) { sx += byCat[x][c]; }); Object.keys(byCat[y]).forEach(function (c) { sy += byCat[y][c]; }); return sy - sx;
+        });
+        if (cats.length) h += '<div class="apx-ecats">' + cats.map(function (k) {
+            return '<button type="button" class="apx-ecat' + (sel === k ? ' on' : '') + '" data-ecat="' + esc(k) + '">' + esc(k) + ' ' +
+                Object.keys(byCat[k]).map(function (c) { return '<b>' + fmtN(byCat[k][c]) + '</b> ' + esc(curName(c)); }).join(' · ') + '</button>';
+        }).join('') + '</div>';
+        box.innerHTML = h;
+    }
+    var tm = 0;
+    function later() { if (tm) return; tm = setTimeout(function () { tm = 0; try { paint(); } catch (e) {} }, 60); }
+    function hook() {
+        var tb = document.querySelector('#expenses-table tbody');
+        if (!tb || tb.__apxStat) return !!tb;
+        tb.__apxStat = true;
+        try { new MutationObserver(later).observe(tb, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] }); } catch (e) {}
+        ['filter-expense-category', 'filter-expense-from', 'filter-expense-to', 'global-search-expenses-page'].forEach(function (id) {
+            var el = $(id); if (el) { el.addEventListener('change', later); el.addEventListener('input', later); el.addEventListener('keyup', later); }
+        });
+        later();
+        return true;
+    }
+    function boot() { if (!hook()) { var i = 0, t2 = setInterval(function () { if (hook() || ++i > 80) clearInterval(t2); }, 500); } }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+    window.addEventListener('jouya-data-change', later);
 })();

@@ -11392,3 +11392,25 @@ body.dark-mode .fx-card2 .fx-c-head { border-bottom-color: #334155; }
 .apx-emp-dates > .bill-field { margin: 0; }
 #person-print-btn { display: none; background: #111827; color: #fff; border: none; border-radius: 10px; padding: 10px 18px; font-weight: 700; font-family: inherit; cursor: pointer; align-items: center; gap: 8px; }
 #person-form.apx-emp-on #person-print-btn { display: inline-flex; }
+
+/* (2.1.33) کارتِ «فروش مواد سوختی» — مطابقِ طرحِ خواسته‌شده */
+#dashboard .nd-fuel .nd-card-head .nd-fuel-ic{margin-inline-start:auto;color:#f97316;font-size:1.15rem;}
+#dashboard .nd-fuel .nd-card-head .nd-fuel-ic + .apx-dc-x{margin-inline-start:8px;}
+#dashboard .nd-fuel .nd-fuel-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:12px;background:var(--nd-chip-bg,rgba(148,163,184,.14));margin-bottom:10px;}
+#dashboard .nd-fuel .nd-fuel-tabs button{border:0;border-radius:9px;padding:7px 6px;font:inherit;font-size:.86rem;font-weight:700;background:transparent;color:var(--nd-muted,#64748b);cursor:pointer;}
+#dashboard .nd-fuel .nd-fuel-tabs button.on{background:#f97316;color:#fff;}
+#dashboard .nd-fuel .nd-donut-center .nd-donut-lbl{font-size:.68rem;color:var(--nd-muted,#64748b);line-height:1.2;}
+#dashboard .nd-fuel .nd-cat-row{border-bottom:1px solid var(--border-color,rgba(148,163,184,.25));padding:6px 0;}
+#dashboard .nd-fuel .nd-cat-row:last-child{border-bottom:0;}
+#dashboard .nd-fuel .nd-cat-pct{font-weight:800;direction:ltr;}
+#dashboard .nd-fuel .nd-fuel-tbl{width:100%;border-collapse:collapse;margin-top:10px;font-size:.82rem;}
+#dashboard .nd-fuel .nd-fuel-tbl th{font-weight:700;color:var(--nd-muted,#64748b);background:var(--nd-chip-bg,rgba(148,163,184,.12));padding:7px 6px;text-align:right;}
+#dashboard .nd-fuel .nd-fuel-tbl th:last-child,#dashboard .nd-fuel .nd-fuel-tbl td:last-child{text-align:left;direction:ltr;}
+#dashboard .nd-fuel .nd-fuel-tbl td{padding:8px 6px;border-bottom:1px solid var(--border-color,rgba(148,163,184,.25));}
+#dashboard .nd-fuel .nd-fuel-tbl td .nd-cat-dot{display:inline-block;vertical-align:middle;}
+#dashboard .nd-fuel .nd-fuel-tbl td small{color:var(--nd-muted,#64748b);}
+#dashboard .nd-fuel .nd-fuel-foot{display:flex;justify-content:space-between;align-items:center;padding:9px 4px 2px;font-weight:700;font-size:.86rem;}
+#dashboard .nd-fuel .nd-fuel-foot b{color:#f97316;direction:ltr;}
+#dashboard .nd-fuel .nd-fuel-tbl{table-layout:fixed;width:100% !important;max-width:100%;min-width:0 !important;}
+#dashboard .nd-fuel .nd-fuel-tbl th,#dashboard .nd-fuel .nd-fuel-tbl td{width:auto !important;min-width:0 !important;max-width:none !important;white-space:normal !important;overflow-wrap:anywhere;}
+#dashboard .nd-fuel .nd-card-body{min-width:0;overflow:hidden;}

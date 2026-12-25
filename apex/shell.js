@@ -24,6 +24,11 @@
           subtitle: 'شفاخانه و کلینیک: مریضان، نوبت و معاینه، لابراتوار، دواخانه، بستر و بل',
           bizLabel: 'نامِ شفاخانه یا کلینیک', icon: 'hospital', storagePrefix: 'apexhos:', idbName: 'apexhos_store' }
     ];
+    // (2.1.33) فهرستِ برنامه‌هایی که خودِ لانچرِ نصب‌شده می‌شناسد — پیش از افزودنِ برنامه‌های تازه به همان فهرست
+    //  (پیش‌تر پس از افزودن، «لانچر آن را می‌شناسد» همیشه درست برمی‌گشت و بازکردنِ دوبارهٔ برنامه روی اپیکس ایجوکیشن
+    //  در نسخهٔ نصبی به صفحهٔ اپیکس می‌رسید).
+    var APX_LAUNCHER_IDS = Array.isArray(window.__APX_LAUNCHER_IDS) ? window.__APX_LAUNCHER_IDS : ((window.APEX_CONFIG && window.APEX_CONFIG.modules) || []).map(function (m) { return m && m.id; });
+    try { if (!Array.isArray(window.__APX_LAUNCHER_IDS)) window.__APX_LAUNCHER_IDS = APX_LAUNCHER_IDS; } catch (e) {}
     (function () {
         var list = (window.APEX_CONFIG && window.APEX_CONFIG.modules) || null;
         if (!list) return;
@@ -35,7 +40,7 @@
         try { if (v === undefined) return A0.rawGet ? A0.rawGet(k) : localStorage.getItem(k); if (v === null) { if (A0.rawDel) A0.rawDel(k); else localStorage.removeItem(k); return; } if (A0.rawSet) A0.rawSet(k, v); else localStorage.setItem(k, v); } catch (e) { return null; }
     }
     function apxModDef(id) { var l = (window.APEX_CONFIG && window.APEX_CONFIG.modules) || []; for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
-    function apxLauncherKnows(id) { var A0 = window.__APEX || {}; try { return !!(A0.moduleById && A0.moduleById(id)); } catch (e) { return false; } }
+    function apxLauncherKnows(id) { var A0 = window.__APEX || {}; try { return APX_LAUNCHER_IDS.indexOf(id) !== -1 && !!(A0.moduleById && A0.moduleById(id)); } catch (e) { return false; } }
     function apxHasSession(id) {
         var m = apxModDef(id); if (!m) return false;
         try { if (apxRaw((m.storagePrefix || '') + 'apx_guest') === '1') return true; var o = JSON.parse(apxRaw((m.storagePrefix || '') + 'jouya_sync_session') || 'null'); return !!(o && (o.refresh_token || o.access_token)); } catch (e) { return false; }

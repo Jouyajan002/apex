@@ -197,6 +197,11 @@ async def main():
         await PH.add_init_script("""(function(){ try { if (localStorage.getItem('__t_kill_ov') !== '1') return; var done = false;
           var kill = function(){ if (done) return; var o = document.getElementById('auth-screen-overlay'); if (o) { done = true; o.remove(); try { document.body.style.overflow = ''; } catch (e) {} } };
           setInterval(kill, 30); try { new MutationObserver(kill).observe(document, { childList: true, subtree: true }); } catch (e) {} } catch (e) {} })();""")
+        if os.environ.get('KTRACE'):
+            await PH.add_init_script("""(function(){ var SP = Storage.prototype, r = SP.removeItem, st = SP.setItem;
+              SP.removeItem = function(k){ if (/active_module|__apex:auth/.test(k)) console.log('KTR del ' + k + ' ' + (new Error().stack || '').split('\\n').slice(2, 6).join(' | ')); return r.apply(this, arguments); };
+              SP.setItem = function(k, v){ if (/active_module|__apex:auth/.test(k)) console.log('KTR set ' + k + '=' + v); return st.apply(this, arguments); };
+              try { var ks = []; for (var i = 0; i < localStorage.length; i++) { var kk = localStorage.key(i); if (/sync_session|want_module|active_module/.test(kk)) ks.push(kk + '=' + String(localStorage.getItem(kk)).slice(0, 30)); } console.log('KTR keys ' + location.pathname + ' ' + ks.join(' ; ')); } catch (e) {} })();""")
         if os.environ.get('TRACE'):
             await PH.add_init_script("""(function(){ var v; Object.defineProperty(window, '__APEX', { configurable: true, get: function(){ return v; }, set: function(x){ v = x;
               ['openAuth', 'switchBusiness', 'handoffReload', 'showShell'].forEach(function(n){ var f = x && x[n]; if (typeof f === 'function') x[n] = function(){ console.log('XAUTH ' + n + ' ' + JSON.stringify([].slice.call(arguments)).slice(0, 200) + ' ' + (new Error().stack || '').split('\\n').slice(2, 7).join(' | ')); return f.apply(this, arguments); }; }); } }); })();""")
@@ -207,7 +212,7 @@ async def main():
         await ph.goto(BASE)
         if os.environ.get('OTA'):   # برنامهٔ نصبیِ قدیمی (APK) + بروزرسانیِ مستقیمِ امروز
             await ph.wait_for_timeout(2500)
-            res = await ph.evaluate("() => window.__APEX.OTA.check(['pump', 'store', 'core'], {force: true})")
+            res = await ph.evaluate("() => window.__APEX.OTA.check(['pump', 'store', 'education', 'hospital', 'core'], {force: true})")
             await ph.reload(); await ph.wait_for_timeout(2500)
             cur = await ph.evaluate("() => JSON.stringify(window.__APEX.current || null)")
             print('OTA', json.dumps(res)[:300], cur[:200])
@@ -368,6 +373,31 @@ async def main():
             check(T + 'every switch went through the dashboard dropdown item', all(c for _, c, _ in MB), MB)
             st = await state(ph)
             check(T + f'{MOD}: own data intact after the round trip', 'شخصِ گوشی' in (st.get('persons') or []) and st.get('ws') == WS, st.get('persons'))
+            # (2.1.33) رفتن به اپِ دیگرِ حساب از همین منو، بستنِ برنامه و بازکردنِ دوباره → همان اپ، واردشده (بی‌صفحهٔ ورود)
+            for to in ('education', OTH):
+                st, t = await sw3(to)
+                for k in range(2):
+                    ph2 = await page(PH, 'phone-r%d' % k); await ph.close(); ph = ph2
+                    await ph.goto(BASE)
+                    if to in ('education', 'hospital'):
+                        st, t = await wait_in(ph, lambda s: s.get('mod') == to and s.get('edu') == 'owner@x.com' and not s.get('shell'), 60)
+                    else:
+                        st, t = await wait_in(ph, lambda s: s.get('db') and s.get('mod') == to and s.get('email') == 'owner@x.com' and not s.get('ov') and not s.get('shell'), 60)
+                    await ph.wait_for_timeout(2500); st2 = await state(ph)
+                    ok = t is not None and st2.get('mod') == to and not st2.get('shell') and not st2.get('ov') and (st2.get('edu') if to in ('education', 'hospital') else st2.get('email')) == 'owner@x.com'
+                    check(T + f'switched to {to} from the dashboard menu, closed the app, reopen #{k + 1}: {to} opens signed in', ok, {kk: st2.get(kk) for kk in ('mod', 'shell', 'ov', 'email', 'edu', 'title')})
+                srv.offline = True
+                ph2 = await page(PH, 'phone-ro'); await ph.close(); ph = ph2
+                try: await ph.goto(BASE)
+                except Exception: pass
+                if to in ('education', 'hospital'):
+                    st, t = await wait_in(ph, lambda s: s.get('mod') == to and s.get('edu') == 'owner@x.com' and not s.get('shell'), 60)
+                else:
+                    st, t = await wait_in(ph, lambda s: s.get('db') and s.get('mod') == to and s.get('email') == 'owner@x.com' and not s.get('ov') and not s.get('shell'), 60)
+                check(T + f'… and offline too: {to} opens signed in', t is not None, {kk: (st or {}).get(kk) for kk in ('mod', 'shell', 'ov', 'email', 'edu')})
+                srv.offline = False
+            st, t = await sw3(MOD)
+            check(T + f'back to {MOD} from the menu after the reopen checks', t is not None and 'شخصِ گوشی' in (st.get('persons') or []), (st or {}).get('persons'))
         # ── (multi) جابه‌جایی میانِ برنامه‌های همین حساب: آنلاین، سپس آفلاین؛ بازکردنِ دوباره → آخرین برنامه ──
         if SCEN == 'multi':
             async def switch(to):

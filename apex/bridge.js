@@ -135,7 +135,7 @@
         try { if (v === undefined) return A0.rawGet ? A0.rawGet(k) : localStorage.getItem(k); if (v === null) { if (A0.rawDel) A0.rawDel(k); else localStorage.removeItem(k); return; } if (A0.rawSet) A0.rawSet(k, v); else localStorage.setItem(k, v); } catch (e) { return null; }
     }
     function apxModDef(id) { var l = (window.APEX_CONFIG && window.APEX_CONFIG.modules) || []; for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
-    function apxLauncherKnows(id) { var A0 = window.__APEX || {}; try { return !!(A0.moduleById && A0.moduleById(id)); } catch (e) { return false; } }
+    function apxLauncherKnows(id) { var A0 = window.__APEX || {}; try { var L0 = window.__APX_LAUNCHER_IDS; if (Array.isArray(L0) && L0.indexOf(id) === -1) return false; return !!(A0.moduleById && A0.moduleById(id)); } catch (e) { return false; } }
     function apxHasSession(id) {
         var m = apxModDef(id); if (!m) return false;
         try { if (apxRaw((m.storagePrefix || '') + 'apx_guest') === '1') return true; var o = JSON.parse(apxRaw((m.storagePrefix || '') + 'jouya_sync_session') || 'null'); return !!(o && (o.refresh_token || o.access_token)); } catch (e) { return false; }
@@ -1380,10 +1380,13 @@
     function brandFix() {
         try {
             var el = document.getElementById('dashboard-store-info-panel');
-            if (!el || !window.db || typeof window.db.getSettings !== 'function' || typeof window._renderDashboardStoreInfo !== 'function') return;
+            if (!el || !window.db || typeof window.db.getSettings !== 'function') return;
             var n = String((window.db.getSettings() || {}).storeName || '').trim();
-            var nm = el.querySelector('.dsi-name'), cur = nm ? String(nm.textContent || '').trim() : '';
-            if (n && cur !== n) window._renderDashboardStoreInfo();
+            var shown = function () { var x = el.querySelector('.dsi-name'); return x ? String(x.textContent || '').trim() : ''; };
+            if (!n || shown() === n) return;
+            try { if (typeof window._renderDashboardStoreInfo === 'function') window._renderDashboardStoreInfo(); } catch (e) {}
+            // (2.1.33) اگر نمایشِ قبلی نام را ننوشت (مثلاً راه‌اندازیِ ناقص در نسخهٔ پیشینِ اندروید)، مستقیم از همان رندرِ داشبورد
+            if (shown() !== n) { try { if (typeof window.ndRenderBrand === 'function') window.ndRenderBrand(); } catch (e) {} }
         } catch (e) {}
     }
     try {
@@ -1403,7 +1406,7 @@
             } catch (e) {}
             brandFix();
         }, 1500);
-        var k = 0, iv = setInterval(function () { brandFix(); if (++k >= 10) clearInterval(iv); }, 3000);
+        var k = 0, iv = setInterval(function () { brandFix(); if (++k >= 10) { clearInterval(iv); setInterval(brandFix, 10000); } }, 3000);
     }
     var _hoIdle = 0, _hoGone = 0;
     function watchAuth() {
@@ -1556,7 +1559,7 @@
             try { if (A.OTA) A.OTA.confirm(); } catch (e) {}
             setTimeout(function () {
                 var sent = +(rget(P + 'diag_sent') || 0);
-                var imp = APEX_DIAG.all().some(function (x) { return x.t > sent && /^(abrupt_end|init_fail|native_submit|heal_fail|logout|after_logout|logout_loop|ho_run|ho_switch|ho_drop|ho_fail|ho_force)$/.test(x.ev); });
+                var imp = APEX_DIAG.all().some(function (x) { return x.t > sent && /^(abrupt_end|init_fail|native_submit|heal_fail|logout|after_logout|logout_loop|ho_run|ho_switch|ho_drop|ho_fail|ho_force|ota_check)$/.test(x.ev); });
                 if (imp) APEX_DIAG.upload();
             }, 10000);
         } catch (e) {}
@@ -1565,18 +1568,49 @@
             try { if (A.OTA) A.OTA.confirm(); } catch (e) {}
             try {
                 var _used = rjson(P + 'mods_used', []); if (!Array.isArray(_used)) _used = [];
-                var _ids = [MOD].concat(_used.filter(function (x) { return x !== MOD; })).concat(['core']);
+                var _others = _used.filter(function (x) { return x !== MOD && x !== 'core'; });
                 var _nb = !!(A.current && !A.current.bundle), _lf = +(rget(P + 'ota_force_at') || 0), _force = NATIVE && _nb && Date.now() - _lf > 10 * 60000;
+                // (2.1.33) دریافتِ بسته‌ای که نیمه‌کاره ماند (بسته‌شدنِ برنامه/رفتن به اپِ دیگر در حینِ دانلود) یا ناموفق بود،
+                //  ۳۰ دقیقه منتظر نمی‌ماند: در بازشدنِ بعدی و هر ۲ دقیقه دوباره امتحان می‌شود. اول بستهٔ همین اپ و هسته
+                //  (کوچک‌تر و لازم‌تر)، بعد اپ‌های دیگرِ همین دستگاه.
+                var _inflight = +(rget(P + 'ota_inflight') || 0), _retry = rjson(P + 'ota_retry', null);
+                if (NATIVE && (_inflight || (_retry && _retry.n))) _force = true;
                 if (_force) rset(P + 'ota_force_at', String(Date.now()));
-                if (A.OTA && NATIVE) A.OTA.check(_ids, _force ? { force: true } : undefined).then(function (res) {
-                    if (Array.isArray(res) && res.some(function (x) { return x.charAt(0) !== '✗'; })) {
-                        try { safeSave('preupdate'); } catch (e) {}   // (APEX 2.1.3) پیش از اجرای نسخهٔ تازه
-                        toast('نسخهٔ تازه دریافت شد و آماده است.', { label: 'باز کردنِ دوباره', fn: function () {
-                            try { if (window.JouyaSync && window.JouyaSync.pushNow) window.JouyaSync.pushNow(); } catch (e) {}
-                            setTimeout(function () { location.reload(); }, 600);
-                        } }, 60000);
-                    }
-                });
+                var _tries = 0;
+                var _run = function (forced) {
+                    if (!(A.OTA && NATIVE)) return;
+                    rset(P + 'ota_inflight', String(Date.now()));
+                    var _opt = forced ? { force: true } : undefined, _all = [];
+                    A.OTA.check([MOD, 'core'], _opt).then(function (r1) {
+                        if (r1 && r1.skipped) return r1;
+                        if (Array.isArray(r1)) _all = _all.concat(r1);
+                        if (r1 && r1.error) _all.push('✗ manifest: ' + r1.error);
+                        if (!_others.length) return _all;
+                        return A.OTA.check(_others, { force: true }).then(function (r2) {
+                            if (Array.isArray(r2)) _all = _all.concat(r2);
+                            if (r2 && r2.error) _all.push('✗ manifest: ' + r2.error);
+                            return _all;
+                        });
+                    }).then(function (res) {
+                        rdel(P + 'ota_inflight');
+                        if (!Array.isArray(res)) return;
+                        var bad = res.filter(function (x) { return x.charAt(0) === '✗'; });
+                        try { if (res.length) APEX_DIAG.log('ota_check', { r: res.slice(0, 8), f: !!forced }); } catch (e) {}
+                        if (bad.length) {
+                            var rt = rjson(P + 'ota_retry', null) || { n: 0 }; rt.n = (rt.n || 0) + 1; rt.at = Date.now();
+                            rset(P + 'ota_retry', JSON.stringify(rt));
+                            if (++_tries < 6) setTimeout(function () { _run(true); }, 120000);
+                        } else { rdel(P + 'ota_retry'); }
+                        if (res.length > bad.length) {
+                            try { safeSave('preupdate'); } catch (e) {}   // (APEX 2.1.3) پیش از اجرای نسخهٔ تازه
+                            toast('نسخهٔ تازه دریافت شد و آماده است.', { label: 'باز کردنِ دوباره', fn: function () {
+                                try { if (window.JouyaSync && window.JouyaSync.pushNow) window.JouyaSync.pushNow(); } catch (e) {}
+                                setTimeout(function () { location.reload(); }, 600);
+                            } }, 60000);
+                        }
+                    }).catch(function () { rdel(P + 'ota_inflight'); });
+                };
+                _run(_force);
             } catch (e) {}
         }, 6000);
     }

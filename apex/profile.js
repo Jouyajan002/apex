@@ -31,6 +31,7 @@
         '.apx-pp-l{border:0;background:rgba(148,163,184,.18);color:inherit;border-radius:9px;padding:6px 10px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}' +
         '.apx-pp-l.pri{background:#2563eb;color:#fff}' +
         // (2.1.32) «کسب‌وکارهای بیشتر من» زیرِ نامِ کسب‌وکار در صفحهٔ اصلی — بی‌پس‌زمینه
+        '#apx-modpick{display:none !important}' +
         '.apx-mb{display:block;margin-top:2px;line-height:1.2;direction:rtl}' +
         '.apx-mb-btn{border:0 !important;background:transparent !important;box-shadow:none !important;color:inherit;opacity:.78;font:inherit;font-size:12px;font-weight:700;padding:2px 0;margin:0;cursor:pointer;display:inline-flex;align-items:center;gap:5px;min-height:0;width:auto}' +
         '.apx-mb-btn:hover{opacity:1}' +
@@ -492,7 +493,7 @@
             '<div id="apx-pp-bizwrap"' + (signedIn() || appsList().length > 1 ? '' : ' hidden') + '><div class="apx-pp-cap">' + (signedIn() ? 'اپلیکیشنِ فعلی' : 'برنامه‌های من') + '</div><div class="apx-pp-biz" id="apx-pp-biz">' + bizHtml() + '</div></div>' +
             // (2.1.32) «مجموعهٔ اپیکس»: اپلیکیشن‌هایی که هنوز برای این حساب فعال نشده‌اند → فعال‌سازی با کد
             '<div id="apx-pp-suitewrap"' + (suiteHtml() ? '' : ' hidden') + '><div class="apx-pp-cap">مجموعهٔ اپیکس</div><div class="apx-pp-biz" id="apx-pp-suite">' + suiteHtml() + '</div></div>' +
-            (window.APEX_DIAG ? '<div class="apx-pp-act"><button type="button" class="apx-pp-l" data-a="diag" id="apx-pp-diag"><i class="fas fa-stethoscope"></i> ارسالِ گزارشِ تشخیصی</button></div>' : '') +
+            // (2.1.33) دکمهٔ «ارسالِ گزارشِ تشخیصی» به خواستِ کاربر برداشته شد (ارسالِ خودکارِ رویدادهای مهم مثلِ قبل)
             (canAddApp() || guestAdd() ? '<div class="apx-pp-act"' + (signedIn() && suiteHtml() ? ' style="display:none"' : '') + '><button type="button" class="apx-pp-l pri" data-a="addapp" id="apx-pp-addapp"><i class="fas fa-plus"></i> افزودنِ اپلیکیشن</button></div>' : '') +
             '</div>';
     }
@@ -543,10 +544,10 @@
     function mbOut(e) { if (e.target && e.target.closest && (e.target.closest('#apx-mb-pop') || e.target.closest('#apx-mb'))) return; mbClose(); }
     function mbOpen(btn) {
         if (document.getElementById('apx-mb-pop')) { mbClose(); return; }
-        var list = moreList(); if (!list.length) return;
+        var list = moreList(), suite = list.length ? [] : suiteList(); if (!list.length && !suite.length) return;
         css();
         var p = document.createElement('div'); p.id = 'apx-mb-pop'; p.className = 'apx-mb-pop'; p.setAttribute('role', 'menu');
-        p.innerHTML = list.map(function (x) {
+        p.innerHTML = (suite.length ? '<div class="apx-pp-cap">مجموعهٔ اپیکس</div>' + suiteHtml() : '') + list.map(function (x) {
             var m = modById(x.type);
             return '<button type="button" class="apx-pp-b" role="menuitem" data-mb="' + esc(x.type) + '"><i class="fas ' + iconOf(x.type) + '"></i><span>' + esc(m.title) +
                 (x.name ? ' <span style="opacity:.7">· ' + esc(x.name) + '</span>' : '') + '</span><small>' + (x.role ? esc(B.roleFa(x.role)) : '') + '</small></button>';
@@ -559,6 +560,7 @@
             p.style.right = right + 'px'; p.style.top = Math.max(8, top) + 'px';
         } catch (e) {}
         p.addEventListener('click', function (e) {
+            var a = e.target.closest && e.target.closest('[data-aa]'); if (a) { mbClose(); addApp(a.getAttribute('data-aa')); return; }
             var b = e.target.closest && e.target.closest('[data-mb]'); if (!b) return;
             mbClose(); switchTo(b.getAttribute('data-mb'));
         });
@@ -566,8 +568,10 @@
         setTimeout(function () { document.addEventListener('click', mbOut, true); }, 0);
     }
     function mbPaint() {
-        var cur = document.getElementById('apx-mb'), list = moreList(), h = list.length ? mbHost() : null;
-        if (!h) { if (cur) cur.remove(); if (!list.length) mbClose(); return; }
+        try { var mp0 = document.getElementById('apx-modpick'); if (mp0) mp0.remove(); } catch (e) {}   // انتخاب‌گرِ قدیمی (نسخه‌های پیشینِ ماژول)
+        // (2.1.33) برای حسابِ واردشده همیشه دیده می‌شود؛ اگر هنوز اپِ دیگری فعال نشده، «مجموعهٔ اپیکس» را نشان می‌دهد
+        var cur = document.getElementById('apx-mb'), list = moreList(), h = (list.length || suiteList().length) ? mbHost() : null;
+        if (!h) { if (cur) cur.remove(); mbClose(); return; }
         if (cur && (h.after ? cur.previousElementSibling === h.el : cur.parentNode === h.el)) return;
         if (cur) cur.remove();
         css();
@@ -578,6 +582,49 @@
         try { var mp = document.getElementById('apx-modpick'); if (mp) mp.remove(); } catch (e) {}
     }
     setInterval(function () { try { mbPaint(); } catch (e) {} }, 1000);
+
+    // ─────────── (2.1.33) انتخابِ ماه/سالِ تقویم روی گوشی: فهرستِ فشرده در وسطِ صفحه ───────────
+    //  فهرستِ پیش‌فرضِ اندروید برای <select> تمامِ صفحه را می‌گیرد؛ برای ماه و سالِ تقویم‌ها یک جدولِ
+    //  کوچک در مرکزِ صفحه باز می‌شود. مقدار با همان select و رویدادِ change تنظیم می‌شود (منطقِ تقویم دست نمی‌خورد).
+    var SP_RE = /^_d(?:o)?cal_(?:sh|mi)_(?:year|month)$/;
+    function spCoarse() { try { return window.matchMedia('(pointer:coarse)').matches || window.innerWidth < 760; } catch (e) { return window.innerWidth < 760; } }
+    function spClose() { var o = document.getElementById('apx-selpop'); if (o) o.remove(); }
+    function spOpen(sel) {
+        spClose();
+        var opts = Array.prototype.slice.call(sel.options || []); if (!opts.length) return;
+        var isYear = /year/.test(sel.id), cols = isYear ? 4 : 3;
+        var ov = document.createElement('div'); ov.id = 'apx-selpop';
+        ov.style.cssText = 'position:fixed;inset:0;z-index:100070;background:rgba(15,23,42,.28);display:flex;align-items:center;justify-content:center;padding:16px;';
+        var dark = document.body.classList.contains('dark-mode');
+        var bx = document.createElement('div');
+        bx.style.cssText = 'width:min(320px,92vw);max-height:60vh;overflow:auto;border-radius:14px;padding:10px;direction:rtl;box-shadow:0 12px 32px rgba(0,0,0,.28);' +
+            'display:grid;grid-template-columns:repeat(' + cols + ',1fr);gap:6px;background:' + (dark ? '#1F201D' : '#fff') + ';color:' + (dark ? '#F2F1EC' : '#0f172a') + ';';
+        opts.forEach(function (o) {
+            var b = document.createElement('button'); b.type = 'button'; b.textContent = o.textContent; b.setAttribute('data-v', o.value);
+            var on = o.value === sel.value;
+            b.style.cssText = 'border:1px solid ' + (on ? '#f97316' : (dark ? '#34352F' : '#e2e8f0')) + ';border-radius:10px;padding:9px 4px;font:inherit;font-size:14px;font-weight:' + (on ? '800' : '600') + ';' +
+                'background:' + (on ? '#f97316' : 'transparent') + ';color:' + (on ? '#fff' : 'inherit') + ';cursor:pointer;min-height:40px;';
+            bx.appendChild(b);
+        });
+        ov.appendChild(bx);
+        ov.addEventListener('click', function (e) {
+            var b = e.target.closest && e.target.closest('[data-v]');
+            if (b) { sel.value = b.getAttribute('data-v'); try { sel.dispatchEvent(new Event('input', { bubbles: true })); sel.dispatchEvent(new Event('change', { bubbles: true })); } catch (x) {} }
+            if (b || e.target === ov) { e.stopPropagation(); spClose(); }
+        });
+        document.body.appendChild(ov);
+        try { var cur = bx.querySelector('[data-v="' + String(sel.value).replace(/"/g, '') + '"]'); if (cur) cur.scrollIntoView({ block: 'center' }); } catch (e) {}
+    }
+    function spHit(e) {
+        var t = e.target; if (!t || t.tagName !== 'SELECT' || !SP_RE.test(t.id || '') || !spCoarse()) return;
+        e.preventDefault(); e.stopPropagation();
+        if (e.type === 'mousedown' && t.__apxSpT && Date.now() - t.__apxSpT < 700) return;
+        if (e.type === 'touchstart') t.__apxSpT = Date.now();
+        spOpen(t);
+    }
+    document.addEventListener('touchstart', spHit, { capture: true, passive: false });
+    document.addEventListener('mousedown', spHit, true);
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') spClose(); }, true);
     window.addEventListener('resize', mbClose);
     // (APEX 2.1.16) کدِ چندماژوله: ماژول‌های دیگری که کاربر هنگامِ ساختِ حساب تیک زده بود، پس از ورود
     //  (با اینترنت) برای همین حساب ساخته و با همان کد فعال می‌شوند. هر ماژول فضای کاریِ جدای خودش را دارد.
