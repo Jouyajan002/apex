@@ -60,7 +60,8 @@
     function toast(m, type) { try { showToast(m, type || 'success'); } catch (e) { try { showMessage('پیام', m); } catch (e2) {} } }
     function ask(t, m, cb) { try { showConfirm(t, m, cb); } catch (e) { if (confirm(m)) cb(); } }
     function newId() { try { return db._nextId(); } catch (e) { return Date.now() + Math.floor(Math.random() * 1000); } }
-    function applyDigits() { try { if (typeof applyNumberSystemToDocument === 'function') applyNumberSystemToDocument(); } catch (e) {} }
+    // (2.1.34) چند فراخوانیِ پشتِ‌سرِهم در یک فریم به یک پیمایش جمع می‌شود (پیش از نقاشیِ همان فریم)
+    function applyDigits() { try { if (typeof _ansSchedule === 'function') _ansSchedule(); else if (typeof applyNumberSystemToDocument === 'function') applyNumberSystemToDocument(); } catch (e) {} }
     function products() { try { return db.getProducts() || []; } catch (e) { return []; } }
     function allProducts() { try { return (db.getAllProducts ? db.getAllProducts() : db.getProducts()) || []; } catch (e) { return []; } }
     function getProduct(id) {
@@ -2177,11 +2178,14 @@
     function decorateTxList(tbodyId, iconCls) {
         var tb = $(tbodyId); if (!tb) return;
         var all = transactions();
+        // (2.1.34) جست‌وجوی سند با نقشهٔ شناسه (یک بار) به‌جای جست‌وجوی کامل برای هر ردیف — همان نتیجه، بسیار سریع‌تر
+        var byId = Object.create(null);
+        for (var ai = 0; ai < all.length; ai++) { var at = all[ai]; if (at && at.id != null) { var ak = String(at.id); if (!(ak in byId)) byId[ak] = at; } }
         tb.querySelectorAll('tr').forEach(function (tr) {
             var k = tr.querySelector('.sales-card-kebab'); if (!k) return;
             var m = String(k.getAttribute('onmouseenter') || k.getAttribute('onclick') || '').match(/ActionBar\(event,\s*(\d+)/);
             if (!m) return;
-            var tx = all.find(function (t) { return String(t.id) === m[1]; }); if (!tx) return;
+            var tx = byId[m[1]]; if (!tx) return;
             var ic = tr.querySelector('.sales-card-icon i'); if (ic && iconCls) ic.className = 'fas ' + iconCls;
             var meta = tr.querySelector('.sales-card-meta');
             var sum = window._psTxFuelSummary(tx);

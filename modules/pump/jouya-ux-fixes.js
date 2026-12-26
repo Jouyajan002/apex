@@ -2409,8 +2409,11 @@
         for (var k = rules.length - 1; k >= 0; k--) { try { walkGen(rules[k], sh, k); } catch (e) {} }
     }
     function fixAll() {
-        for (var i = 0; i < document.styleSheets.length; i++) { try { var rr = document.styleSheets[i].cssRules; for (var c = 0; c < rr.length; c++) collectVars(rr[c]); } catch (e) {} }
-        for (var j = 0; j < document.styleSheets.length; j++) fixSheet(document.styleSheets[j]);
+        // (2.1.34) فقط برگه‌های تازه پیمایش می‌شوند (متغیرهای برگه‌های قبلی از پیش جمع شده‌اند) — سریع‌تر روی دستگاه‌های ضعیف
+        var ss = document.styleSheets, fresh = [];
+        for (var i = 0; i < ss.length; i++) { if (!(done && done.has(ss[i]))) fresh.push(ss[i]); }
+        for (var f = 0; f < fresh.length; f++) { try { var rr = fresh[f].cssRules; for (var c = 0; c < rr.length; c++) collectVars(rr[c]); } catch (e) {} }
+        for (var j = 0; j < fresh.length; j++) fixSheet(fresh[j]);
     }
 
     // ---- لایهٔ تکمیلیِ X ----
@@ -2527,7 +2530,8 @@
     // استایل‌هایی که بعداً اضافه می‌شوند هم نگاشت شوند
     if (typeof MutationObserver !== 'undefined') {
         var t = 0;
-        new MutationObserver(function () { if (t) return; t = setTimeout(function () { t = 0; fixAll(); }, 50); })
+        // (2.1.34) نگاشت پیش از نخستین نقاشیِ صفحه انجام شود (نه ۵۰ میلی‌ثانیه بعد) تا رنگ‌های قدیمی لحظه‌ای دیده نشوند
+        new MutationObserver(function () { if (t) return; t = 1; try { fixAll(); } catch (e) {} t = 0; })
             .observe(document.head || document.documentElement, { childList: true, subtree: true });
     }
     window.addEventListener('load', function () { setTimeout(fixAll, 0); });
@@ -6294,7 +6298,7 @@ setTimeout(function () {
         if (!a || !b || !d) return;
         watched = true;
         new MutationObserver(function () { if (!muteCash && cur && cur.k === 'cashbox') later(cashApply); }).observe(a, { childList: true, subtree: true });
-        new MutationObserver(function () { if (cur && cur.k === 'employee-management') later(function () { if (Q[cur.k]) search(cur); else empCount(); }); }).observe(b, { childList: true });
+        new MutationObserver(function () { if (cur && cur.k === 'employee-management') later(function () { var c0 = cur; if (!c0 || c0.k !== 'employee-management') return; if (Q[c0.k]) search(c0); else empCount(); }); }).observe(b, { childList: true });
         new MutationObserver(function () { if (!muteExp && cur && cur.k === 'expenses') later(expApply); }).observe(d, { childList: true });
         if (c) new MutationObserver(function () { if (cur && cur.k === 'partners') later(partApply); }).observe(c, { childList: true });
     }
@@ -8079,4 +8083,190 @@ setTimeout(function () {
     try { var s = document.createElement('style'); s.id = 'apx-ps-list'; s.textContent = css; document.head.appendChild(s); } catch (e) {}
     function boot() { var ok = build('tanks') & build('meters'); if (!ok) { var i = 0, tt = setInterval(function () { if ((build('tanks') & build('meters')) || ++i > 80) clearInterval(tt); }, 500); } }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+})();
+
+// ════════════════════════════════════════════════════════════════════════════════
+//  (2.1.34) فورمِ ثبتِ جنس/ذخیره: انتخابِ ارز داخلِ خودِ فیلدهای قیمت (خرید، فروش، فروشِ دوم)
+//  — مثلِ فورمِ تبادلِ ارز. فقط رابطِ کاربری است: برای هر نوعِ قیمت یک فیلد با فهرستِ ارزهای سیستم
+//  نمایش داده می‌شود و عدد در همان فیلدِ قدیمیِ همان ارز (ارزِ پایه یا ردیفِ ارزِ دیگر) نوشته می‌شود؛
+//  ذخیره، خواندن و همهٔ محاسبه‌ها همان قبلی است. قیمت‌های چند ارز هم‌زمان محفوظ می‌مانند.
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    'use strict';
+    if (typeof document === 'undefined' || window.__apxPriceCur) return; window.__apxPriceCur = true;
+    var GROUPS = [
+        { k: 'buy', base: 'product-purchase-price-afn', x: 'product-purchase-price-x-', cell: 'product-main-cell', icon: 'fa-money-bill', ph: 'قیمت خرید' },
+        { k: 'buy2', base: 'product-secondary-purchase-price-afn', x: 'product-secondary-purchase-price-x-', cell: 'product-sec-cell', icon: 'fa-money-bill', ph: 'قیمت خرید (واحد فرعی)' },
+        { k: 'sell', base: 'product-sale-price-afn', x: 'product-sale-price-x-', cell: 'product-main-cell', icon: 'fa-money-bill', ph: 'قیمت فروش' },
+        { k: 'sell2u', base: 'product-secondary-sale-price-afn', x: 'product-secondary-sale-price-x-', cell: 'product-sec-cell', icon: 'fa-money-bill', ph: 'قیمت فروش (واحد فرعی)' },
+        { k: 'p2', base: 'product-sale-price2-base', x: 'product-sale-price2-x-', cell: 'apx-p2-cell', icon: 'fa-tags', ph: 'قیمت فروش دوم' }
+    ];
+    var CUR = {}, wasActive = false;
+    function $(id) { return document.getElementById(id); }
+    function base() { try { return (typeof _baseCur === 'function') ? _baseCur() : 'AFN'; } catch (e) { return 'AFN'; } }
+    function curs() {
+        var b = base(), out = [{ code: b }];
+        try { if (typeof CurrencySystem !== 'undefined' && CurrencySystem.getCurrencies) CurrencySystem.getCurrencies().forEach(function (c) { if (c && c.code && c.code !== b) out.push({ code: c.code }); }); } catch (e) {}
+        return out;
+    }
+    function nameOf(code) {
+        try { var c = (typeof CurrencySystem !== 'undefined' && CurrencySystem.getCurrency) ? CurrencySystem.getCurrency(code) : null; if (c && (c.nameLocal || c.name)) return c.nameLocal || c.name; } catch (e) {}
+        return code;
+    }
+    function real(g, code, create) {
+        if (code === base()) return $(g.base);
+        var el = $(g.x + code);
+        if (!el && create && typeof _renderExtraCurrencyPriceRows === 'function' && typeof _mcActiveCurrencyCodes !== 'undefined') {
+            // ردیفِ همان ارز را بساز (مقدارهای ردیف‌های موجود حفظ می‌شود)
+            var keep = {};
+            document.querySelectorAll('#productForm .mc-price-row input').forEach(function (i) { if (i.id) keep[i.id] = i.value; });
+            if (_mcActiveCurrencyCodes.indexOf(code) === -1) _mcActiveCurrencyCodes.push(code);
+            _renderExtraCurrencyPriceRows();
+            Object.keys(keep).forEach(function (id) { var i = $(id); if (i) i.value = keep[id]; });
+            el = $(g.x + code);
+        }
+        return el;
+    }
+    function fire(el) { try { el.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {} }
+    function proxyOf(g) { return document.querySelector('#productForm [data-apx-pcx="' + g.k + '"]'); }
+    function build() {
+        var form = $('productForm'); if (!form) return false;
+        var made = false;
+        GROUPS.forEach(function (g) {
+            var b = $(g.base); if (!b) return;
+            var cell = b.closest('.bill-field'); if (!cell) return;
+            if (proxyOf(g)) return;
+            var p = document.createElement('div');
+            p.className = 'bill-field bill-field-icononly apx-pcx ' + g.cell;
+            p.setAttribute('data-apx-pcx', g.k);
+            p.innerHTML = '<i class="fas ' + g.icon + ' bill-field-icon"></i>' +
+                '<input type="number" step="any" inputmode="decimal" class="apx-pcx-in" autocomplete="off">' +
+                '<span class="apx-pcx-sep"></span><label class="apx-pcx-cw"><select class="apx-pcx-cur" aria-label="ارز"></select><i class="fas fa-chevron-down"></i></label>';
+            cell.parentNode.insertBefore(p, cell);
+            cell.classList.add('apx-pcx-hid');
+            var inp = p.querySelector('input'), sel = p.querySelector('select');
+            inp.addEventListener('input', function () {
+                var r = real(g, CUR[g.k] || base(), true); if (!r) return;
+                r.value = inp.value; fire(r);
+                setTimeout(sync, 0);
+            });
+            sel.addEventListener('change', function () {
+                CUR[g.k] = sel.value;
+                var r = real(g, sel.value, true);
+                inp.value = r ? r.value : '';
+                label(g, p);
+            });
+            made = true;
+        });
+        return made;
+    }
+    function label(g, p) {
+        var c = CUR[g.k] || base();
+        var inp = p.querySelector('input'); if (inp) inp.placeholder = g.ph + ' (' + nameOf(c) + ')';
+    }
+    function fillOpts(p, g) {
+        var sel = p.querySelector('select'), list = curs(), sig = list.map(function (c) { return c.code; }).join(',');
+        if (sel.getAttribute('data-sig') !== sig) {
+            sel.innerHTML = list.map(function (c) { return '<option value="' + c.code + '">' + c.code + '</option>'; }).join('');
+            sel.setAttribute('data-sig', sig);
+        }
+        if (sel.value !== (CUR[g.k] || base())) sel.value = CUR[g.k] || base();
+    }
+    function pickDefault(g) {
+        var b = $(g.base);
+        if (b && b.value !== '' && parseFloat(b.value)) return base();
+        var list = curs();
+        for (var i = 1; i < list.length; i++) { var r = $(g.x + list[i].code); if (r && r.value !== '' && parseFloat(r.value)) return list[i].code; }
+        return base();
+    }
+    function sync(reset) {
+        GROUPS.forEach(function (g) {
+            var p = proxyOf(g); if (!p) return;
+            if (reset || !CUR[g.k] || curs().every(function (c) { return c.code !== CUR[g.k]; })) CUR[g.k] = pickDefault(g);
+            fillOpts(p, g); label(g, p);
+            var inp = p.querySelector('input');
+            if (document.activeElement === inp) return;
+            var r = real(g, CUR[g.k], false), v = r ? r.value : '';
+            if (inp.value !== v) inp.value = v;
+        });
+    }
+    function tick() {
+        var sec = $('product-form'), active = !!(sec && sec.classList.contains('active'));
+        if (!active) { wasActive = false; return; }
+        build();
+        sync(!wasActive);
+        wasActive = true;
+    }
+    var css = document.createElement('style');
+    css.textContent =
+        '#productForm .apx-pcx-hid,#productForm .mc-price-row,#productForm .mc-add-cur-wrap{display:none !important;}' +
+        '#productForm .apx-pcx{position:relative;}' +
+        '#productForm .apx-pcx .apx-pcx-in{flex:1;min-width:0;}' +
+        '#productForm .apx-pcx .apx-pcx-sep{width:1px;align-self:stretch;margin:8px 6px;background:currentColor;opacity:.22;}' +
+        '#productForm .apx-pcx{align-items:center;}#productForm .apx-pcx .apx-pcx-cw{position:relative;display:inline-flex;align-items:center;align-self:center;height:100%;gap:6px;padding:0 4px 0 2px;cursor:pointer;flex:0 0 auto;}' +
+        '#productForm .apx-pcx .apx-pcx-cur{appearance:none;-webkit-appearance:none;border:0 !important;background:transparent !important;box-shadow:none !important;font:inherit;font-weight:800;font-size:.95rem;padding:0 2px !important;margin:0;color:inherit;cursor:pointer;width:auto;min-width:3.2em;direction:ltr;text-align:center;outline:none;}' +
+        '#productForm .apx-pcx .apx-pcx-cw i{font-size:.72rem;opacity:.6;pointer-events:none;}';
+    (document.head || document.documentElement).appendChild(css);
+    setInterval(function () { try { tick(); } catch (e) {} }, 400);
+    document.addEventListener('input', function (e) {
+        if (e.target && e.target.closest && e.target.closest('#productForm') && !(e.target.classList && e.target.classList.contains('apx-pcx-in'))) setTimeout(function () { try { sync(false); } catch (x) {} }, 0);
+    }, true);
+})();
+
+// ════════════════════════════════════════════════════════════════════════════════
+//  (2.1.34) عدد با بیش از دو رقمِ اعشار در همهٔ فیلدهای عددی پذیرفته شود (مثلاً قیمتِ ۱٫۱۹۶ یا ثقلِ ۰٫۷۲۵).
+//  مرورگر فیلدهایی را که step="0.01" دارند با «Please enter a valid value» رد می‌کرد؛ پیش از ثبت، step به any
+//  تبدیل می‌شود. فقط اعتبارسنجیِ مرورگر است؛ خواندن و ذخیرهٔ عدد همان قبلی است.
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    if (typeof document === 'undefined' || window.__apxStepAny) return; window.__apxStepAny = true;
+    function fix(root) {
+        try { (root || document).querySelectorAll('input[type="number"]:not([step="any"])').forEach(function (i) { var s = i.getAttribute('step'); if (!s || /^0?\.\d+$|^0?\.0*1$/.test(s) || parseFloat(s) < 1) i.setAttribute('step', 'any'); }); } catch (e) {}
+    }
+    function onEv(e) { var t = e.target; var f = t && t.closest ? (t.closest('form') || t.closest('section')) : null; fix(f || document); }
+    document.addEventListener('focusin', onEv, true);
+    document.addEventListener('pointerdown', onEv, true);
+    document.addEventListener('keydown', function (e) { if (e.key === 'Enter') onEv(e); }, true);
+    document.addEventListener('invalid', function (e) { var t = e.target; if (t && t.type === 'number' && t.validity && t.validity.stepMismatch) { t.setAttribute('step', 'any'); } }, true);
+    setTimeout(function () { fix(document); }, 1500);
+})();
+
+// ════════════════════════════════════════════════════════════════════════════════
+//  (2.1.34) صفحهٔ «تعریف نقش و دسترسی» در حالتِ تاریک با پالتِ خودِ برنامه (نه سرمه‌ای):
+//  سرِ بخش‌ها مثلِ سرِ جدول‌ها، فیلدها بدونِ زمینهٔ اضافه، دکمهٔ تأیید نارنجیِ برنامه. فقط ظاهر.
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    if (typeof document === 'undefined' || window.__apxRoleDark) return; window.__apxRoleDark = true;
+    var st = document.createElement('style');
+    st.textContent =
+        'body.dark-mode .apr-head{background:#292927!important;color:#F2F1EC!important;}' +
+        'body.dark-mode .apr-head .apr-count{background:rgba(255,255,255,.08);color:#A3A29A;}' +
+        'body.dark-mode .apr-sec,body.dark-mode .apr-cred,body.dark-mode .apr-sum,body.dark-mode .apr-link,body.dark-mode .apr-empty,body.dark-mode .apr-foot{background:#1F201D!important;border-color:#34352F!important;}' +
+        'body.dark-mode .apr-search,body.dark-mode .apr-search input,body.dark-mode .apr-f,body.dark-mode .apr-f input{background:transparent!important;}' +
+        'body.dark-mode .apr-search,body.dark-mode .apr-f{border-color:#34352F!important;}' +
+        'body.dark-mode .apr-perm{border-color:#34352F;}body.dark-mode .apr-perm:nth-child(even){background:transparent;}' +
+        'body.dark-mode .apr-tools{background:transparent;border-color:#34352F;}body.dark-mode .apr-tools button{background:transparent;border-color:#34352F;color:#F2F1EC;}' +
+        'body.dark-mode .apr-seg{background:#292927;}body.dark-mode .apr-seg button{color:#A3A29A;}' +
+        'body.dark-mode .apr-seg button.active{background:#FF852F;color:#11120F;}' +
+        'body.dark-mode .apr-seg button.active[data-value="0"]{background:#42433D;color:#F2F1EC;box-shadow:none;}' +
+        'body.dark-mode .apr-foot .apr-ok{background:#FF852F;color:#11120F;}body.dark-mode .apr-foot .apr-no{background:#292927;color:#F2F1EC;}' +
+        'body.dark-mode .apr-f>i,body.dark-mode .apr-eye,body.dark-mode .apr-cap,body.dark-mode .apr-stat b,body.dark-mode .apr-link .apr-ic,body.dark-mode .apr-intro .apr-ic{color:#FF852F!important;}' +
+        'body.dark-mode .apr-link .apr-ic,body.dark-mode .apr-intro .apr-ic{background:#292927;}' +
+        '.apr-perm:nth-child(even){background:transparent;}';
+    (document.head || document.documentElement).appendChild(st);
+})();
+
+// ════════════════════════════════════════════════════════════════════════════════
+//  (2.1.34) سرعت روی دستگاه‌های ضعیف: ردیف‌های فهرست‌های بلند که بیرون از صفحه‌اند رسم نمی‌شوند
+//  (content-visibility) تا وقتی به آن‌ها اسکرول شود. همهٔ ردیف‌ها در صفحه می‌مانند؛ پس جست‌وجو،
+//  فیلتر، جمع‌ها و چاپ دقیقاً مثلِ قبل کار می‌کنند. فقط رسمِ صفحه سبک‌تر می‌شود.
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    if (typeof document === 'undefined' || window.__apxCV) return; window.__apxCV = true;
+    try { if (!(window.CSS && CSS.supports && CSS.supports('content-visibility', 'auto'))) return; } catch (e) { return; }
+    var st = document.createElement('style');
+    st.textContent = '@media screen{' +
+        '.apx-lsec tbody>tr.sales-card-row,.apx-dledger tbody>tr{content-visibility:auto;contain-intrinsic-size:auto 76px;}' +
+        '}';
+    (document.head || document.documentElement).appendChild(st);
 })();

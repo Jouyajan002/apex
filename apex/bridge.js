@@ -1603,10 +1603,8 @@
                         } else { rdel(P + 'ota_retry'); }
                         if (res.length > bad.length) {
                             try { safeSave('preupdate'); } catch (e) {}   // (APEX 2.1.3) پیش از اجرای نسخهٔ تازه
-                            toast('نسخهٔ تازه دریافت شد و آماده است.', { label: 'باز کردنِ دوباره', fn: function () {
-                                try { if (window.JouyaSync && window.JouyaSync.pushNow) window.JouyaSync.pushNow(); } catch (e) {}
-                                setTimeout(function () { location.reload(); }, 600);
-                            } }, 60000);
+                            // (2.1.34) بروزرسانیِ بی‌صدا (مثلِ واتساپ): پیامِ «باز کردنِ دوباره» نشان داده نمی‌شود؛
+                            //  نسخهٔ دریافت‌شده در بازشدنِ بعدیِ برنامه اجرا می‌شود و تغییراتِ آن در «اعلان‌ها» می‌آید.
                         }
                     }).catch(function () { rdel(P + 'ota_inflight'); });
                 };

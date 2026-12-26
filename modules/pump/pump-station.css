@@ -398,3 +398,11 @@ body.dark-mode .ps-calc-row { background: #1F201D; border-color: #34352F; }
 body.dark-mode .ps-calc-row span { color: #A3A29A; }
 /* (2.1.33) بخشِ ذخایر (تبِ میتر و تبِ ذخایر): دکمهٔ «انتخابِ ذخیره» لازم نیست و برداشته شد */
 #products-list #warehouse-select-btn, #warehouse-select-btn { display: none !important; }
+/* (2.1.34) ثبتِ تیل و ذخیره: «واحدِ فرعی» برداشته شد (اطلاعاتِ ذخایرِ قبلی دست نمی‌خورد) */
+#product-form .product-secondary-check, #product-form .product-sec-cell { display: none !important; }
+#product-form #product-pair-grid.secondary-on { grid-template-columns: 1fr !important; }
+/* (2.1.34) ارزِ داخلِ فیلدِ مبلغ: بدونِ رنگِ زمینهٔ اضافه، مثلِ فیلدهای فورمِ شخص (پالتِ خودِ برنامه) */
+.apx-curfield > select.apx-cur-in,
+body.dark-mode .apx-curfield > select.apx-cur-in { background: transparent !important; border: 0 !important; color: inherit !important; padding: 0 4px !important; }
+.apx-curfield > select.apx-cur-in option { color: #1e293b; }
+body.dark-mode .apx-curfield > select.apx-cur-in option { background: #1F201D; color: #F2F1EC; }

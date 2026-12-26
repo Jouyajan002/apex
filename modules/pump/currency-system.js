@@ -914,117 +914,234 @@
         }).join('');
     }
 
+    // (2.1.34) فورمِ «مدیریت اسعار» با طرحِ جدید — صفحهٔ کامل با دکمهٔ برگشت (دسکتاپ مثلِ فورمِ
+    // پرداختی/دریافتی، موبایل مثلِ ثبتِ شخص). همهٔ شناسه‌ها و توابعِ ثبت/ویرایش/حذف همان قبلی‌اند؛
+    // فقط چیدمان و ظاهر عوض شده است.
+    function _injectPageStyles() {
+        if (document.getElementById('csx-page-styles')) return;
+        var st = document.createElement('style');
+        st.id = 'csx-page-styles';
+        st.textContent = ''
+        + '#csx-modal.csx-page{position:fixed;left:0;right:0;top:0;bottom:var(--csx-bot,0px);z-index:9000;background:var(--bg-body,#f1f5f9);color:var(--text-main,#1e293b);display:flex;flex-direction:column;direction:rtl;font-family:inherit;}'
+        + '.csx-page .csx-pg-head{background:var(--bill-navy,#1e3a5f);color:#fff;display:flex;align-items:center;gap:12px;padding:12px 18px;box-shadow:0 2px 8px rgba(0,0,0,.12);flex:0 0 auto;}'
+        + '.csx-page .csx-pg-back{background:rgba(255,255,255,.12);border:none;color:#fff;width:34px;height:34px;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:1rem;}'
+        + '.csx-page .csx-pg-title{margin:0;font-size:1.12rem;font-weight:800;color:#fff;}'
+        + '.csx-page .csx-pg-body{flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:16px 18px 28px;}'
+        + '.csx-page .csx-pg-grid{max-width:1180px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:16px;align-items:start;}'
+        + '.csx-page .csx-col{display:flex;flex-direction:column;gap:16px;min-width:0;}'
+        + '.csx-page .csx-card{background:var(--bg-surface,#fff);border:1px solid var(--border-color,#e2e8f0);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:12px;min-width:0;}'
+        + '.csx-page .csx-card-h{display:flex;align-items:center;justify-content:space-between;gap:10px;}'
+        + '.csx-page .csx-card-t{font-weight:800;font-size:1rem;color:var(--text-main,#1e293b);display:flex;align-items:center;gap:8px;}'
+        + '.csx-page .csx-card-t i{color:var(--text-muted,#64748b);font-size:.9rem;}'
+        + '.csx-page .csx-muted{color:var(--text-muted,#64748b);font-size:.8rem;line-height:1.7;}'
+        + '.csx-page select,.csx-page input[type=text],.csx-page input[type=number]{width:100%;box-sizing:border-box;height:44px;min-height:44px !important;border:1px solid var(--border-color,#e2e8f0);border-radius:10px;background:var(--bg-surface,#fff);color:var(--text-main,#1e293b);padding:0 12px;font:inherit;font-size:.95rem;outline:none;}'
+        + '.csx-page select:focus,.csx-page input:focus{border-color:var(--bill-navy,#1e3a5f);}'
+        + 'body.dark-mode .csx-page select:focus,body.dark-mode .csx-page input:focus{border-color:#64748b;}'
+        + '.csx-page .csx-fl{display:flex;flex-direction:column;gap:6px;min-width:0;}'
+        + '.csx-page .csx-fl > label{font-size:.8rem;font-weight:700;color:var(--text-muted,#64748b);}'
+        + '.csx-page .csx-base-row{display:flex;gap:10px;align-items:stretch;}'
+        + '.csx-page .csx-base-row select{flex:1;}'
+        + '.csx-page .csx-submit{width:auto;min-height:44px;padding:0 18px;white-space:nowrap;}'
+        + '.csx-page .csx-submit.csx-full{width:100%;}'
+        + 'body.dark-mode .csx-page .csx-submit{background:#334155;}'
+        + '.csx-page .csx-addbtn{background:transparent;border:1px solid var(--border-color,#e2e8f0);color:var(--text-main,#1e293b);border-radius:9px;padding:6px 12px;font:inherit;font-weight:700;font-size:.85rem;cursor:pointer;display:inline-flex;align-items:center;gap:6px;}'
+        + '.csx-page .csx-curs{display:flex;flex-direction:column;}'
+        + '.csx-page .csx-cur{display:flex;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid var(--border-color,#eef2f7);}'
+        + '.csx-page .csx-cur:last-child{border-bottom:none;}'
+        + '.csx-page .csx-cur-sym{width:38px;height:38px;border-radius:10px;border:1px solid var(--border-color,#e2e8f0);display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:.9rem;flex:0 0 auto;color:var(--text-main,#1e293b);}'
+        + '.csx-page .csx-cur-m{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;}'
+        + '.csx-page .csx-cur-n{font-weight:800;font-size:.92rem;}'
+        + '.csx-page .csx-cur-c{font-size:.75rem;color:var(--text-muted,#64748b);direction:ltr;text-align:right;}'
+        + '.csx-page .csx-badge{display:inline-block;vertical-align:middle;font-size:.7rem;font-weight:800;border-radius:6px;padding:2px 7px;border:1px solid var(--border-color,#e2e8f0);color:var(--text-muted,#64748b);margin-inline-start:6px;}'
+        + '.csx-page .csx-ib{background:transparent;border:none;color:var(--text-muted,#64748b);width:32px;height:32px;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:.85rem;flex:0 0 auto;}'
+        + '.csx-page .csx-ib:hover{background:var(--bg-body,#f1f5f9);}'
+        + '.csx-page .csx-ib.csx-del{color:#dc2626;}'
+        + '.csx-page .csx-curform{border-top:1px dashed var(--border-color,#e2e8f0);padding-top:12px;display:flex;flex-direction:column;gap:10px;}'
+        + '.csx-page .csx-g2{display:grid;grid-template-columns:1fr 1fr;gap:10px;}'
+        + '.csx-page .csx-btns{display:flex;gap:8px;}'
+        + '.csx-page .csx-btns > *{flex:1;}'
+        + '.csx-page .csx-cancel-edit{min-height:44px;border-radius:10px;border:1px solid var(--border-color,#e2e8f0);background:transparent;color:var(--text-main,#1e293b);font:inherit;font-weight:700;cursor:pointer;}'
+        + '.csx-page .csx-tbl{width:100%;border-collapse:collapse;table-layout:fixed;min-width:0 !important;}'
+        + '.csx-page .csx-tbl thead,.csx-page .csx-tbl thead tr,.csx-page .csx-tbl tbody tr{background:transparent !important;box-shadow:none !important;}'
+        + '.csx-page .csx-tbl th{font-size:.76rem;font-weight:800;color:var(--text-muted,#64748b) !important;position:static !important;text-align:center;padding:8px 4px;border-bottom:1px solid var(--border-color,#e2e8f0);background:transparent !important;}'
+        + '.csx-page .csx-tbl th:first-child,.csx-page .csx-tbl td:first-child{text-align:right;}'
+        + '.csx-page .csx-tbl td{font-size:.86rem;font-weight:700;text-align:center;padding:10px 4px;border-bottom:1px solid var(--border-color,#eef2f7);direction:ltr;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:transparent !important;color:var(--text-main,#1e293b);}'
+        + '.csx-page .csx-tbl tr:last-child td{border-bottom:none;}'
+        + '.csx-page .csx-tbl tr.csx-on td{background:rgba(100,116,139,.10) !important;}'
+        + '.csx-page .csx-tbl td.csx-pair{direction:rtl;}'
+        + '.csx-page .csx-tbl .csx-pp{display:block;font-weight:800;direction:ltr;text-align:right;}'
+        + '.csx-page .csx-tbl .csx-ps{display:block;font-size:.7rem;font-weight:600;color:var(--text-muted,#64748b);}'
+        + '.csx-page .csx-tbl .csx-acts{width:76px;}'
+        + '.csx-page .csx-tbl td.csx-acts{direction:rtl;overflow:visible;padding:4px 0;text-overflow:clip;}'
+        + '.csx-page .csx-buy{color:#dc2626 !important;}.csx-page .csx-sell{color:#10b981 !important;}'
+        + '.csx-page .csx-empty{text-align:center;color:var(--text-muted,#94a3b8);font-size:.85rem;padding:14px 6px;}'
+        + '.csx-page .csx-pairrow{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:end;}'
+        + '.csx-page .csx-swap{width:44px;height:44px;border-radius:50%;border:1px solid var(--border-color,#e2e8f0);background:var(--bg-surface,#fff);color:var(--text-main,#1e293b);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;}'
+        + '.csx-page .csx-prev{font-weight:800;font-size:.95rem;text-align:center;padding:10px;border-radius:10px;background:var(--bg-body,#f1f5f9);}'
+        + '.csx-page .csx-coll{border:1px solid var(--border-color,#e2e8f0);border-radius:10px;}'
+        + '.csx-page .csx-coll > summary{list-style:none;cursor:pointer;padding:11px 12px;font-weight:800;font-size:.9rem;display:flex;align-items:center;justify-content:space-between;}'
+        + '.csx-page .csx-coll > summary::-webkit-details-marker{display:none;}'
+        + '.csx-page .csx-coll > summary i{transition:transform .15s;color:var(--text-muted,#64748b);font-size:.8rem;}'
+        + '.csx-page .csx-coll[open] > summary i{transform:rotate(180deg);}'
+        + '.csx-page .csx-coll .csx-g2{padding:0 12px 12px;}'
+        + '@media (max-width:860px){.csx-page .csx-pg-grid{grid-template-columns:minmax(0,1fr);}.csx-page .csx-pg-body{padding:12px 12px 24px;}.csx-page .csx-base-row{flex-direction:column;}.csx-page .csx-submit{width:100%;}}'
+        + '@media (max-width:420px){.csx-page .csx-g2{grid-template-columns:1fr;}.csx-page .csx-tbl .csx-acts{width:70px;}.csx-page .csx-tbl td{font-size:.8rem;}}';
+        (document.head || document.documentElement).appendChild(st);
+    }
+
+    function _curLabel(code) { var c = CS.getCurrency(code); return c ? (c.nameLocal || c.code) : code; }
+
+    // پیش‌نمایشِ «۱ دالر = ۶۷٫۵ افغانی» و عنوانِ «نرخ جدید / ویرایش نرخ»
+    function _csxRatePreview() {
+        var box = document.getElementById('csx-rate-prev'); if (!box) return;
+        var f = _valById('csx-rate-from'), t = _valById('csx-rate-to'), r = _valById('csx-rate-rate');
+        box.textContent = '1 ' + _curLabel(f) + ' = ' + (r !== '' ? _fmt(r) : '—') + ' ' + _curLabel(t);
+        var ttl = document.getElementById('csx-rate-ttl');
+        if (ttl) ttl.textContent = _editRateId ? 'ویرایش نرخ' : 'نرخ جدید';
+        var rows = document.querySelectorAll('#csx-rate-list tr[data-id]');
+        for (var i = 0; i < rows.length; i++) rows[i].classList.toggle('csx-on', rows[i].getAttribute('data-id') === _editRateId);
+        if (typeof applyNumberSystemToDocument === 'function') { try { applyNumberSystemToDocument(); } catch (e) {} }
+    }
+    window._csxRatePreview = _csxRatePreview;
+
+    // جابجاییِ «از ارز / به ارز» (فقط انتخاب‌ها)
+    function _csxSwapPair() {
+        var a = document.getElementById('csx-rate-from'), b = document.getElementById('csx-rate-to');
+        if (!a || !b) return;
+        var x = a.value; a.value = b.value; b.value = x;
+        _csxRatePreview();
+    }
+    window._csxSwapPair = _csxSwapPair;
+
+    function _csxToggleCurForm(show) {
+        var f = document.getElementById('csx-curform'); if (!f) return;
+        if (show == null) show = (f.style.display === 'none');
+        f.style.display = show ? '' : 'none';
+        if (show) { var n = document.getElementById('csx-cur-namelocal'); if (n && n.focus) try { n.focus(); } catch (e) {} }
+    }
+    window._csxToggleCurForm = _csxToggleCurForm;
+    window._csxEditCur = function (code) { _csxStartEditCurrency(code); _csxToggleCurForm(true); var t = document.getElementById('csx-curform-ttl'); if (t) t.textContent = 'ویرایش ارز'; };
+    window._csxNewCur = function () { _csxResetCurrencyForm(); var t = document.getElementById('csx-curform-ttl'); if (t) t.textContent = 'ارز جدید'; _csxToggleCurForm(); };
+    window._csxEditRate = function (id) {
+        _csxStartEditRate(id);
+        var c = document.getElementById('csx-coll'); if (c && (_valById('csx-rate-buy') !== '' || _valById('csx-rate-sell') !== '')) c.open = true;
+        _csxRatePreview();
+        var p = document.getElementById('csx-rate-card'); if (p && p.scrollIntoView && window.innerWidth < 861) try { p.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {}
+    };
+
+    function _bottomNavH() {
+        try {
+            var vw = window.innerWidth, vh = window.innerHeight, best = 0;
+            var els = document.querySelectorAll('body > *, body > * > nav, .menu, nav');
+            for (var i = 0; i < els.length; i++) {
+                var el = els[i]; if (!el || el.id === 'csx-modal') continue;
+                var cs = getComputedStyle(el); if (cs.position !== 'fixed' || cs.display === 'none' || cs.visibility === 'hidden') continue;
+                var r = el.getBoundingClientRect();
+                if (r.width >= vw * 0.8 && r.height > 0 && r.height < 130 && Math.abs(r.bottom - vh) < 2) best = Math.max(best, r.height);
+            }
+            return best;
+        } catch (e) { return 0; }
+    }
+
     function openCurrencyModal() {
         injectStyles();
+        _injectPageStyles();
         _closeCurrencyModal();
+        _editCurrencyCode = null; _editRateId = null;
 
         var base = _baseCode();
         var list = CS.getCurrencies();
-        var defFrom = base;
-        var defTo = (list.find(function (c) { return c.code !== base; }) || list[0] || { code: base }).code;
+        var defFrom = (list.find(function (c) { return c.code !== base; }) || list[0] || { code: base }).code;
+        var defTo = base;
+        if (defFrom === defTo) defTo = (list.find(function (c) { return c.code !== defFrom; }) || { code: base }).code;
         var opts = _currencyOptions(defFrom, defTo);
 
         var overlay = document.createElement('div');
-        overlay.className = 'wh-transfer-overlay';
+        overlay.className = 'csx-page';
         overlay.id = 'csx-modal';
         overlay.innerHTML =
-            '<div class="wh-transfer-box">' +
-                '<div class="wh-transfer-head">' +
-                    '<span class="wh-transfer-title"><i class="fas fa-money-bill-wave"></i> مدیریت ارزها و نرخ‌ها</span>' +
-                    '<button type="button" class="wh-transfer-x" onclick="_closeCurrencyModal()" title="بستن"><i class="fas fa-times"></i></button>' +
-                '</div>' +
-                '<div class="wh-transfer-bodyc">' +
-                    // ---------- انتخابِ ارز پایه ----------
-                    '<div class="csx-panel csx-base-panel">' +
-                        '<div class="csx-panel-title"><i class="fas fa-star"></i> ارز پایه (مبنای همهٔ محاسبات و گزارش‌ها)</div>' +
-                        '<div class="csx-panel-body">' +
-                            '<div class="csx-base-row">' +
-                                '<select id="csx-base-select">' + _baseOptions(base) + '</select>' +
-                                '<button type="button" class="csx-submit" id="csx-base-submit" onclick="_csxSetBase()"><i class="fas fa-check"></i> تعیین ارز پایه</button>' +
-                            '</div>' +
-                            '<div class="csx-base-hint">ارز فعلیِ پایه: <b id="csx-base-current">' + base + '</b> — با تغییرِ آن، همهٔ معادل‌سازی‌ها و ستونِ «ارز پایه» بر اساسِ ارزِ جدید محاسبه می‌شوند. نرخ‌های ثبت‌شده بازتعریف نمی‌شوند.</div>' +
+            '<div class="csx-pg-head">' +
+                '<button type="button" class="csx-pg-back" data-close onclick="_closeCurrencyModal()" title="برگشت"><i class="fas fa-arrow-right"></i></button>' +
+                '<h3 class="csx-pg-title">مدیریت اسعار</h3>' +
+            '</div>' +
+            '<div class="csx-pg-body"><div class="csx-pg-grid">' +
+                '<div class="csx-col">' +
+                    // ---------- ارز پایه ----------
+                    '<div class="csx-card">' +
+                        '<div class="csx-card-h"><span class="csx-card-t"><i class="fas fa-star"></i> ارز پایه</span></div>' +
+                        '<div class="csx-base-row">' +
+                            '<select id="csx-base-select">' + _baseOptions(base) + '</select>' +
+                            '<button type="button" class="csx-submit" id="csx-base-submit" onclick="_csxSetBase()"><i class="fas fa-check"></i> تعیین ارز پایه</button>' +
                         '</div>' +
+                        '<div class="csx-muted">ارز فعلیِ پایه: <b id="csx-base-current">' + base + '</b> — همهٔ محاسبات و گزارش‌ها بر اساسِ ارزِ پایه نمایش داده می‌شوند. نرخ‌های ثبت‌شده بازتعریف نمی‌شوند.</div>' +
                     '</div>' +
-                    '<div class="csx-two-col">' +
-
-                        // ---------- بخش ۱: ارز جدید ----------
-                        '<div class="csx-panel">' +
-                            '<div class="csx-panel-title"><i class="fas fa-coins"></i> ارز جدید</div>' +
-                            '<div class="csx-panel-body">' +
-                                '<div class="csx-grid2">' +
-                                    '<div class="wh-tr-field">' +
-                                        '<label><i class="fas fa-font"></i> نام محلی *</label>' +
-                                        '<input type="text" id="csx-cur-namelocal" placeholder="نام محلی">' +
-                                    '</div>' +
-                                    '<div class="wh-tr-field">' +
-                                        '<label><i class="fas fa-language"></i> نام انگلیسی</label>' +
-                                        '<input type="text" id="csx-cur-nameen" placeholder="English name">' +
-                                    '</div>' +
-                                    '<div class="wh-tr-field">' +
-                                        '<label><i class="fas fa-hashtag"></i> کد *</label>' +
-                                        '<input type="text" id="csx-cur-code" placeholder="مثلاً IRT" maxlength="6">' +
-                                    '</div>' +
-                                    '<div class="wh-tr-field">' +
-                                        '<label><i class="fas fa-dollar-sign"></i> نماد</label>' +
-                                        '<input type="text" id="csx-cur-symbol" placeholder="نماد" maxlength="4">' +
-                                    '</div>' +
-                                '</div>' +
-                                '<div class="csx-btn-row">' +
-                                    '<button type="button" class="csx-submit" id="csx-cur-submit" onclick="_csxSubmitCurrency()"><i class="fas fa-check"></i> ثبت ارز</button>' +
-                                    '<button type="button" class="csx-cancel-edit" id="csx-cur-cancel" style="display:none;" onclick="_csxResetCurrencyForm()"><i class="fas fa-times"></i> لغو ویرایش</button>' +
-                                '</div>' +
-                                '<div id="csx-cur-list" class="csx-list"></div>' +
+                    // ---------- ارزهای ثبت‌شده ----------
+                    '<div class="csx-card">' +
+                        '<div class="csx-card-h"><span class="csx-card-t"><i class="fas fa-coins"></i> ارزهای ثبت‌شده</span>' +
+                            '<button type="button" class="csx-addbtn" onclick="_csxNewCur()"><i class="fas fa-plus"></i> ارز جدید</button></div>' +
+                        '<div id="csx-curform" class="csx-curform" style="display:none;">' +
+                            '<div class="csx-card-t" id="csx-curform-ttl" style="font-size:.9rem;">ارز جدید</div>' +
+                            '<div class="csx-g2">' +
+                                '<div class="csx-fl"><label>نام محلی *</label><input type="text" id="csx-cur-namelocal" placeholder="نام محلی"></div>' +
+                                '<div class="csx-fl"><label>نام انگلیسی</label><input type="text" id="csx-cur-nameen" placeholder="English name"></div>' +
+                                '<div class="csx-fl"><label>کد *</label><input type="text" id="csx-cur-code" placeholder="مثلاً IRT" maxlength="6"></div>' +
+                                '<div class="csx-fl"><label>نماد</label><input type="text" id="csx-cur-symbol" placeholder="نماد" maxlength="4"></div>' +
+                            '</div>' +
+                            '<div class="csx-btns">' +
+                                '<button type="button" class="csx-submit" id="csx-cur-submit" onclick="_csxSubmitCurrency()"><i class="fas fa-check"></i> ثبت ارز</button>' +
+                                '<button type="button" class="csx-cancel-edit" id="csx-cur-cancel" style="display:none;" onclick="_csxResetCurrencyForm();_csxToggleCurForm(false)"><i class="fas fa-times"></i> لغو ویرایش</button>' +
                             '</div>' +
                         '</div>' +
-
-                        // ---------- بخش ۲: نرخ ارز جدید ----------
-                        '<div class="csx-panel">' +
-                            '<div class="csx-panel-title"><i class="fas fa-exchange-alt"></i> نرخ ارز جدید</div>' +
-                            '<div class="csx-panel-body">' +
-                                '<div class="csx-grid2">' +
-                                    '<div class="wh-tr-field">' +
-                                        '<label><i class="fas fa-arrow-right"></i> از ارز *</label>' +
-                                        '<select id="csx-rate-from">' + opts.from + '</select>' +
-                                    '</div>' +
-                                    '<div class="wh-tr-field">' +
-                                        '<label><i class="fas fa-arrow-left"></i> به ارز *</label>' +
-                                        '<select id="csx-rate-to">' + opts.to + '</select>' +
-                                    '</div>' +
-                                    '<div class="wh-tr-field">' +
-                                        '<label><i class="fas fa-balance-scale"></i> نرخ *</label>' +
-                                        '<input type="number" id="csx-rate-rate" step="0.0001" placeholder="نرخ">' +
-                                    '</div>' +
-                                    '<div class="wh-tr-field">' +
-                                        '<label><i class="fas fa-arrow-down" style="color:#dc2626;"></i> نرخ خرید</label>' +
-                                        '<input type="number" id="csx-rate-buy" step="0.0001" placeholder="نرخ خرید">' +
-                                    '</div>' +
-                                    '<div class="wh-tr-field">' +
-                                        '<label><i class="fas fa-arrow-up" style="color:#10b981;"></i> نرخ فروش</label>' +
-                                        '<input type="number" id="csx-rate-sell" step="0.0001" placeholder="نرخ فروش">' +
-                                    '</div>' +
-                                '</div>' +
-                                '<div class="csx-btn-row">' +
-                                    '<button type="button" class="csx-submit" id="csx-rate-submit" onclick="_csxSubmitRate()"><i class="fas fa-check"></i> ثبت نرخ</button>' +
-                                    '<button type="button" class="csx-cancel-edit" id="csx-rate-cancel" style="display:none;" onclick="_csxResetRateForm()"><i class="fas fa-times"></i> لغو ویرایش</button>' +
-                                '</div>' +
-                                '<div id="csx-rate-list" class="csx-list"></div>' +
-                            '</div>' +
-                        '</div>' +
-
+                        '<div id="csx-cur-list" class="csx-curs"></div>' +
                     '</div>' +
                 '</div>' +
-                '<div class="wh-transfer-foot">' +
-                    '<button type="button" class="wh-tr-cancel" onclick="_closeCurrencyModal()"><i class="fas fa-times"></i> بستن</button>' +
+                '<div class="csx-col">' +
+                    // ---------- نرخ‌های ثبت‌شده ----------
+                    '<div class="csx-card">' +
+                        '<div class="csx-card-h"><span class="csx-card-t"><i class="fas fa-list"></i> نرخ‌های ثبت‌شده</span></div>' +
+                        '<div id="csx-rate-list"></div>' +
+                    '</div>' +
+                    // ---------- ثبت / ویرایشِ نرخ ----------
+                    '<div class="csx-card" id="csx-rate-card">' +
+                        '<div class="csx-card-h"><span class="csx-card-t"><i class="fas fa-exchange-alt"></i> <span id="csx-rate-ttl">نرخ جدید</span></span></div>' +
+                        '<div class="csx-pairrow">' +
+                            '<div class="csx-fl"><label>از ارز</label><select id="csx-rate-from" onchange="_csxRatePreview()">' + opts.from + '</select></div>' +
+                            '<button type="button" class="csx-swap" onclick="_csxSwapPair()" title="جابجایی"><i class="fas fa-exchange-alt"></i></button>' +
+                            '<div class="csx-fl"><label>به ارز</label><select id="csx-rate-to" onchange="_csxRatePreview()">' + opts.to + '</select></div>' +
+                        '</div>' +
+                        '<div class="csx-fl"><label>نرخ تبدیل</label><input type="number" id="csx-rate-rate" step="any" inputmode="decimal" placeholder="نرخ" oninput="_csxRatePreview()"></div>' +
+                        '<div class="csx-prev" id="csx-rate-prev"></div>' +
+                        '<details class="csx-coll" id="csx-coll"><summary>خرید و فروش <i class="fas fa-chevron-down"></i></summary>' +
+                            '<div class="csx-g2">' +
+                                '<div class="csx-fl"><label>نرخ خرید</label><input type="number" id="csx-rate-buy" step="any" inputmode="decimal" placeholder="نرخ خرید"></div>' +
+                                '<div class="csx-fl"><label>نرخ فروش</label><input type="number" id="csx-rate-sell" step="any" inputmode="decimal" placeholder="نرخ فروش"></div>' +
+                            '</div>' +
+                        '</details>' +
+                        '<div class="csx-btns">' +
+                            '<button type="button" class="csx-submit csx-full" id="csx-rate-submit" onclick="_csxSubmitRate()"><i class="fas fa-check"></i> ثبت نرخ</button>' +
+                            '<button type="button" class="csx-cancel-edit" id="csx-rate-cancel" style="display:none;" onclick="_csxResetRateForm()"><i class="fas fa-times"></i> لغو ویرایش</button>' +
+                        '</div>' +
+                    '</div>' +
                 '</div>' +
-            '</div>';
-        overlay.addEventListener('click', function (e) { if (e.target === overlay) _closeCurrencyModal(); });
+            '</div></div>';
+        overlay.style.setProperty('--csx-bot', _bottomNavH() + 'px');
         document.body.appendChild(overlay);
+        // پس از ثبت/لغو، عنوان و پیش‌نمایش تازه شود (دکمهٔ ثبت را خودِ منطقِ قبلی عوض می‌کند)
+        try {
+            var sb = document.getElementById('csx-rate-submit');
+            new MutationObserver(function () { setTimeout(_csxRatePreview, 0); }).observe(sb, { childList: true, subtree: true });
+            var cc = document.getElementById('csx-cur-cancel');
+            new MutationObserver(function () {
+                if (cc.style.display === 'none' && !_editCurrencyCode) { var t = document.getElementById('csx-curform-ttl'); if (t) t.textContent = 'ارز جدید'; }
+            }).observe(cc, { attributes: true, attributeFilter: ['style'] });
+        } catch (e) {}
         renderModalLists();
+        _csxRatePreview();
         if (typeof applyNumberSystemToDocument === 'function') { try { applyNumberSystemToDocument(); } catch (e) {} }
     }
     window.openCurrencyModal = openCurrencyModal;
 
-    // رندر لیست ارزها و نرخ‌های موجود داخل مودال
+    // رندر لیست ارزها و جدولِ نرخ‌های موجود داخل صفحه
     function renderModalLists() {
         var curBox = document.getElementById('csx-cur-list');
         if (curBox) {
@@ -1032,17 +1149,15 @@
             var base = _baseCode();
             curBox.innerHTML = currencies.map(function (c) {
                 var isBase = (c.code === base);
-                return '<div class="csx-chip">' +
-                        '<div class="csx-chip-main">' + _esc(c.nameLocal) +
-                            (isBase ? ' <span style="color:#10b981;font-size:.7rem;">(پایه)</span>' : '') +
-                            '<span class="csx-chip-sub">' + _esc(c.code) + (c.symbol ? ' · ' + _esc(c.symbol) : '') + '</span>' +
-                        '</div>' +
-                        '<div class="csx-chip-actions">' +
-                            '<button type="button" class="csx-chip-edit" title="ویرایش" onclick="_csxStartEditCurrency(\'' + _esc(c.code) + '\')"><i class="fas fa-pen"></i></button>' +
-                            (isBase
-                                ? '<button type="button" class="csx-chip-del" title="برای حذف، ابتدا ارز پایه را تغییر دهید" onclick="_csxDelBaseHint()"><i class="fas fa-trash"></i></button>'
-                                : '<button type="button" class="csx-chip-del" title="حذف" onclick="_csxDelCurrency(\'' + _esc(c.code) + '\')"><i class="fas fa-trash"></i></button>') +
-                        '</div>' +
+                return '<div class="csx-cur">' +
+                        '<span class="csx-cur-sym">' + _esc(c.symbol || c.code.slice(0, 1)) + '</span>' +
+                        '<div class="csx-cur-m"><span class="csx-cur-n">' + _esc(c.nameLocal) +
+                            (isBase ? '<span class="csx-badge">پایه</span>' : '') + '</span>' +
+                            '<span class="csx-cur-c">' + _esc(c.code) + (c.nameEn ? ' · ' + _esc(c.nameEn) : '') + '</span></div>' +
+                        '<button type="button" class="csx-ib" title="ویرایش" onclick="_csxEditCur(\'' + _esc(c.code) + '\')"><i class="fas fa-pen"></i></button>' +
+                        (isBase
+                            ? '<button type="button" class="csx-ib csx-del" title="برای حذف، ابتدا ارز پایه را تغییر دهید" onclick="_csxDelBaseHint()"><i class="fas fa-trash"></i></button>'
+                            : '<button type="button" class="csx-ib csx-del" title="حذف" onclick="_csxDelCurrency(\'' + _esc(c.code) + '\')"><i class="fas fa-trash"></i></button>') +
                     '</div>';
             }).join('');
         }
@@ -1050,23 +1165,24 @@
         if (rateBox) {
             var rates = CS.getRates();
             if (!rates.length) {
-                rateBox.innerHTML = '<div class="csx-list-empty">هنوز نرخی ثبت نشده است.</div>';
+                rateBox.innerHTML = '<div class="csx-empty">هنوز نرخی ثبت نشده است.</div>';
             } else {
-                rateBox.innerHTML = rates.map(function (r) {
-                    var cf = CS.getCurrency(r.from) || { code: r.from, nameLocal: r.from };
-                    var ct = CS.getCurrency(r.to)   || { code: r.to,   nameLocal: r.to };
-                    return '<div class="csx-chip">' +
-                            '<div class="csx-chip-main">' + _esc(cf.nameLocal) + ' → ' + _esc(ct.nameLocal) +
-                                '<span class="csx-chip-sub">نرخ ' + _fmt(r.rate) + ' · خرید ' + _fmt(r.buy) + ' · فروش ' + _fmt(r.sell) + '</span>' +
-                            '</div>' +
-                            '<div class="csx-chip-actions">' +
-                                '<button type="button" class="csx-chip-edit" title="ویرایش" onclick="_csxStartEditRate(\'' + _esc(r.id) + '\')"><i class="fas fa-pen"></i></button>' +
-                                '<button type="button" class="csx-chip-del" title="حذف" onclick="_csxDelRate(\'' + _esc(r.id) + '\')"><i class="fas fa-trash"></i></button>' +
-                            '</div>' +
-                        '</div>';
-                }).join('');
+                rateBox.innerHTML = '<table class="csx-tbl"><thead><tr><th>جفت ارز</th><th>تبدیل</th><th>خرید</th><th>فروش</th><th class="csx-acts"></th></tr></thead><tbody>' +
+                    rates.map(function (r) {
+                        var cf = CS.getCurrency(r.from) || { code: r.from, nameLocal: r.from };
+                        var ct = CS.getCurrency(r.to)   || { code: r.to,   nameLocal: r.to };
+                        return '<tr data-id="' + _esc(r.id) + '">' +
+                                '<td class="csx-pair"><span class="csx-pp">' + _esc(cf.code) + ' / ' + _esc(ct.code) + '</span><span class="csx-ps">' + _esc(cf.nameLocal) + ' ← ' + _esc(ct.nameLocal) + '</span></td>' +
+                                '<td>' + _fmt(r.rate) + '</td>' +
+                                '<td class="csx-buy">' + _fmt(r.buy) + '</td>' +
+                                '<td class="csx-sell">' + _fmt(r.sell) + '</td>' +
+                                '<td class="csx-acts"><button type="button" class="csx-ib" title="ویرایش" onclick="_csxEditRate(\'' + _esc(r.id) + '\')"><i class="fas fa-pen"></i></button>' +
+                                '<button type="button" class="csx-ib csx-del" title="حذف" onclick="_csxDelRate(\'' + _esc(r.id) + '\')"><i class="fas fa-trash"></i></button></td>' +
+                            '</tr>';
+                    }).join('') + '</tbody></table>';
             }
         }
+        try { _csxRatePreview(); } catch (e) {}
         if (typeof applyNumberSystemToDocument === 'function') { try { applyNumberSystemToDocument(); } catch (e) {} }
     }
     window.renderModalLists = renderModalLists;

@@ -13341,6 +13341,8 @@ function __jouyaAndSharePdf(blob, fileName, title) {
         })
         .catch(function (e1) {
             __jouyaAndLog('راه ۱ (افزونهٔ نیتیو)', 'ناموفق: ' + ((e1 && (e1.message || e1.errorMessage)) || e1));
+            // (2.1.34) کاربر پنلِ اشتراک را بست یا «برگشت» زد → همان لغو؛ راهِ دیگری امتحان نشود و پیامی نیاید
+            if (/cancel|abort|dismiss/i.test(String((e1 && (e1.message || e1.errorMessage || e1.name)) || e1))) return Promise.reject(e1);
             // راه ۲: اشتراکِ فایل با خودِ مرورگر (اگر WebView پشتیبانی کند)
             return new Promise(function (resolve, reject) {
                 try {
@@ -13350,6 +13352,7 @@ function __jouyaAndSharePdf(blob, fileName, title) {
                             .then(function () { __jouyaAndLog('راه ۲ (navigator.share فایل)', 'موفق ✓'); resolve(true); })
                             .catch(function (e2) {
                                 __jouyaAndLog('راه ۲ (navigator.share فایل)', 'ناموفق: ' + ((e2 && e2.message) || e2));
+                                if (e2 && (e2.name === 'AbortError' || /cancel|abort|dismiss/i.test(String(e2.message || '')))) { reject(e2); return; }
                                 reject(new Error('هیچ راهی برای ارسالِ فایل کار نکرد'));
                             });
                         return;
@@ -13365,6 +13368,13 @@ function __jouyaAndSharePdf(blob, fileName, title) {
 
 // ── پنجرهٔ تشخیصِ شفافِ سیاه (فقط هنگامِ شکست؛ برای اسکرین‌شات) ────────────────
 function __jouyaAndShowDiag(headline) {
+    // (2.1.34) جزئیاتِ فنی دیگر به کاربر نشان داده نمی‌شود؛ فقط در گزارشِ تشخیصیِ داخلی ثبت می‌شود
+    try { if (window.APEX_DIAG && typeof APEX_DIAG.log === 'function') APEX_DIAG.log('share_fail', { h: String(headline || ''), s: (__jouyaAndSteps || []).slice(-6).map(function (l) { return String(l).slice(0, 120); }) }); } catch (e) {}
+    try {
+        var msg = 'ارسال انجام نشد؛ لطفاً دوباره تلاش کنید.';
+        if (typeof showToast === 'function') showToast(msg, 'error'); else if (typeof showMessage === 'function') showMessage('اشتراک‌گذاری', msg);
+    } catch (e) {}
+    return;
     try {
         var old = document.getElementById('jouya-and-diag');
         if (old) old.remove();
@@ -13628,14 +13638,16 @@ function __jouyaDiagReport(reason) {
     fname += '.txt';
 
     var done = function (where) {
+        // (2.1.34) پیامِ ساده و غیرفنی؛ جزئیات فقط در گزارشِ تشخیصیِ داخلی
+        try { if (window.APEX_DIAG && typeof APEX_DIAG.log === 'function') APEX_DIAG.log('share_fail', { h: String(reason || '').slice(0, 160) }); } catch (e) {}
         if (typeof showMessage === 'function') {
-            showMessage('ارسال به واتساپ — ناموفق',
-                'ارسالِ خودکار انجام نشد.\nعلت: ' + String(reason || '?') +
-                '\n\nگزارشِ کاملِ تشخیصی ذخیره شد:\n' + where +
-                '\n\nلطفاً همین فایل را بفرستید. فایلِ PDF را هم می‌توانید از «دانلود / چاپ PDF» بگیرید و دستی در واتساپ پیوست کنید.');
+            showMessage('ارسال انجام نشد',
+                'ارسالِ فایل انجام نشد؛ لطفاً دوباره تلاش کنید.\nفایلِ PDF را می‌توانید از «دانلود / چاپ PDF» بگیرید و دستی بفرستید.');
         }
     };
 
+    // (2.1.34) فایلِ گزارشِ فنی دیگر برای کاربر ساخته/دانلود نمی‌شود؛ فقط پیامِ ساده
+    if (true) { done(''); return txt; }
     // ۱) نسخهٔ نصبی: نوشتنِ واقعیِ فایل در پوشهٔ دانلود از راهِ پلِ Tauri
     try {
         if (window.electronAPI && typeof window.electronAPI.saveTextToDownloads === 'function') {
@@ -13651,7 +13663,7 @@ function __jouyaDiagReport(reason) {
     //    گزارش روی صفحه و قابلِ کپی نشان داده می‌شود — این روش همیشه کار می‌کند.
     try {
         if (__jouyaAndIsNative()) {
-            __jouyaShowDiagOnScreen(txt, fname, reason);
+            done('');   // (2.1.34) به‌جای صفحهٔ فنیِ تشخیص
             return txt;
         }
     } catch (e) {}
