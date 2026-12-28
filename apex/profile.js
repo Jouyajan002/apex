@@ -540,6 +540,16 @@
         var p = document.getElementById('apx-mb-pop'); if (p) p.remove();
         var b = document.querySelector('#apx-mb .apx-mb-btn'); if (b) b.setAttribute('aria-expanded', 'false');
         document.removeEventListener('click', mbOut, true);
+        if (_mbScroll) { window.removeEventListener('scroll', _mbScroll, true); window.removeEventListener('resize', _mbScroll); _mbScroll = null; }
+    }
+    // (2.1.35) فهرستِ «کسب‌وکارهای بیشتر من» همراهِ صفحه حرکت کند (نه اینکه ثابت بماند و داشبورد زیرش برود)
+    var _mbScroll = null;
+    function mbPlace(btn, p) {
+        var r = btn.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight, pw = p.offsetWidth, ph = p.offsetHeight;
+        var right = Math.max(8, Math.min(W - r.right, W - pw - 8));
+        var top = r.bottom + 6; if (top + ph > H - 8 && r.top - ph - 6 > 8) top = r.top - ph - 6;
+        p.style.right = right + 'px'; p.style.top = top + 'px';
+        return r;
     }
     function mbOut(e) { if (e.target && e.target.closest && (e.target.closest('#apx-mb-pop') || e.target.closest('#apx-mb'))) return; mbClose(); }
     function mbOpen(btn) {
@@ -554,10 +564,15 @@
         }).join('');
         document.body.appendChild(p);
         try {
-            var r = btn.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight, pw = p.offsetWidth, ph = p.offsetHeight;
-            var right = Math.max(8, Math.min(W - r.right, W - pw - 8));
-            var top = r.bottom + 6; if (top + ph > H - 8 && r.top - ph - 6 > 8) top = r.top - ph - 6;
-            p.style.right = right + 'px'; p.style.top = Math.max(8, top) + 'px';
+            var r0 = mbPlace(btn, p); if (parseFloat(p.style.top) < 8 && r0.top >= 0) p.style.top = '8px';
+            _mbScroll = function () {
+                try {
+                    if (!document.getElementById('apx-mb-pop')) return;
+                    var r = mbPlace(btn, p);
+                    if (r.bottom < 0 || r.top > window.innerHeight || !btn.isConnected) mbClose();
+                } catch (e) {}
+            };
+            window.addEventListener('scroll', _mbScroll, true); window.addEventListener('resize', _mbScroll);
         } catch (e) {}
         p.addEventListener('click', function (e) {
             var a = e.target.closest && e.target.closest('[data-aa]'); if (a) { mbClose(); addApp(a.getAttribute('data-aa')); return; }

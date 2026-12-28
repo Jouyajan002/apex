@@ -29,10 +29,15 @@ async def fin(b, mod, W, dark):
     if W > 768: check(T + '(2.1.19) desktop/web: tabs below the header, above the filters', (not pl[0]) and pl[1] and abs(pl[2]) <= 2 and pl[3], pl)
     else: check(T + 'mobile: tabs stay in the header', pl[0], pl)
     # جستجو و فیلترِ خزانه‌ها
-    await page.fill('#apx-fh-q', 'میوند'); await page.wait_for_timeout(300)
+    # (2.1.35) موبایل: جستجوی خزانه‌ها در نوارِ «جستجو + دکمهٔ نارنجیِ +» زیرِ کارتِ موجودی
+    QS = '#apx-fh-q' if W > 768 else '#apx-tsrch input'
+    await page.fill(QS, 'میوند'); await page.wait_for_timeout(300)
     n = await page.evaluate("() => [].filter.call(document.querySelectorAll('#fin-cashbox .cash-box-card'), c => c.offsetParent).length")
-    check(T + 'cashbox search in header filters cards', n == 1, n)
-    await page.fill('#apx-fh-q', ''); await page.wait_for_timeout(200)
+    check(T + 'cashbox search filters cards', n == 1, n)
+    if W <= 768:
+        ui = await page.evaluate("() => [!!document.querySelector('#apx-tsum .apx-ts-amt'), !!document.querySelector('#apx-tsrch .apx-ts-add'), getComputedStyle(document.querySelector('#fin-cashbox .fin-balance-bar')).display, !!document.querySelector('#fin-cashbox .apx-tc-ic')]")
+        check(T + '(2.1.35) mobile treasury: summary card, search + add, cards with icon', ui[0] and ui[1] and ui[2] == 'none' and ui[3], ui)
+    await page.fill(QS, ''); await page.wait_for_timeout(200)
     await page.select_option('#apx-fbar-cash [data-s="cur"]', 'USD'); await page.wait_for_timeout(200)
     n = await page.evaluate("() => [[].filter.call(document.querySelectorAll('#fin-cashbox .cash-box-card'), c => c.offsetParent).length, document.querySelector('#apx-fbar-cash .apx-lcount').textContent]")
     check(T + 'cashbox currency filter below header', n[0] == 1 and '1' in n[1], n)
