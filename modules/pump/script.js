@@ -10195,8 +10195,14 @@ function loadExpensesList() {
             var _cats = [];
             try { _cats = JSON.parse(localStorage.getItem('customExpenseCategories') || '[]'); } catch (e) { _cats = []; }
             if (!Array.isArray(_cats)) _cats = [];
+            // (2.1.36) کتگوری‌هایی که در مصارفِ ثبت‌شده هست هم در فیلتر بیاید
+            var _seenC = {}; _cats.forEach(function (c) { if (c) _seenC[c] = 1; });
+            var _extraC = [];
+            expenses.forEach(function (e) { var c = e && e.category; if (c && !_seenC[c]) { _seenC[c] = 1; _extraC.push(c); } });
+            _extraC.sort(function (a, b) { return String(a).localeCompare(String(b), 'fa'); });
+            _cats = _cats.concat(_extraC);
             var _prev = _fc.value;
-            _fc.innerHTML = '<option value="all">همه</option>';
+            _fc.innerHTML = '<option value="all">همه کتگوری‌ها</option>';
             _cats.forEach(function (c) {
                 if (!c) return;
                 var o = document.createElement('option'); o.value = c; o.textContent = c; _fc.appendChild(o);
@@ -10964,10 +10970,23 @@ function showCashboxTxActionBar(event, source, srcId, cashboxId) {
         { duration: 200, easing: 'cubic-bezier(0.175, 0.885, 0.32, 1.275)' });
 }
 
-function loadCashboxTransactionsList(cashboxId) {
+// ════════════════════════════════════════════════════════════════════════════════
+//  (2.1.36) دفترِ یک خزانه — یک منبعِ واحد برای «معاملات خزانه» و «گزارش معاملات خزانه».
+//  پیش از این گزارش، فهرست و مانده‌ها را جداگانه می‌ساخت (موجودیِ اولیه از صفر، «برگشت» و
+//  ردیف‌های بی‌اثر به‌عنوان خروجی) و مانده‌ها با صفحهٔ معاملات فرق می‌کرد. اکنون هر دو از همین
+//  تابع می‌خوانند: همان ردیف‌ها، همان ترتیب، همان ماندهٔ هر ردیف (لنگر بر موجودیِ واقعیِ خزانه).
+//  نوع‌های «برداشت از خزانه/حساب» و «هزینه حمل و نقل» مثلِ موتورِ موجودی خروجی حساب می‌شوند.
+// ════════════════════════════════════════════════════════════════════════════════
+function _cbLedgerIsIncome(t) {
+    return (t === 'فروش' || t === 'دریافت' || t === 'اضافه به صندوق' || t === 'ورود مبلغ خارجی' || t === 'انتقال ورودی');
+}
+function _cbLedgerIsExpense(t) {
+    return (t === 'خرید' || t === 'پرداخت' || t === 'مصرف' || t === 'برداشت از حساب' || t === 'برداشت مبلغ از حساب' ||
+            t === 'برداشت از خزانه' || t === 'برداشت مبلغ از خزانه' || t === 'انتقال خروجی' || t === 'هزینه حمل و نقل');
+}
+function _cbLedgerItems(cashboxId) {
     const cashbox = db.getCashboxes().find(c => c.id == cashboxId);
-    if (!cashbox) return;
-    
+    if (!cashbox) return null;
     const transactions = db.getTransactions().filter(t => t.cashboxId == cashboxId);
     const expenses = db.getExpenses().filter(e => e.cashboxId == cashboxId);
     
@@ -11091,26 +11110,11 @@ function loadCashboxTransactionsList(cashboxId) {
             : sortNewestFirst
     );
 
-    const tbody = document.getElementById('cashbox-transactions-tbody');
-    if (!tbody) return;
-    tbody.innerHTML = '';
-    
-    if (allItems.length === 0) {
-        // در چیدمانِ کارتی، tbody بلوکی است؛ پس ردیفِ پیام هم بلوکی نوشته می‌شود
-        // تا وسط‌چین و کامل دیده شود.
-        tbody.innerHTML = '<tr class="cbtx-empty-row" style="display:block;"><td style="display:block;text-align:center;padding:24px;color:var(--text-muted,#64748b);">هیچ معامله‌ای در این خزانه ثبت نشده است</td></tr>';
-        return;
-    }
-    
     // ====== محاسبه مانده تجمعی (موجودی حساب پس از هر معامله) ======
     // ابتدا آیتم‌ها را به‌ترتیب زمانی (قدیمی‌ترین اول) مرتب می‌کنیم تا اثر هر تراکنش بر موجودی محاسبه شود
     // سپس موجودی نهایی را با cashbox.balance هماهنگ نگه می‌داریم (محاسبه موجودی اولیه به‌صورت معکوس)
-    var _isIncomeType = function(t) {
-        return (t === 'فروش' || t === 'دریافت' || t === 'اضافه به صندوق' || t === 'ورود مبلغ خارجی' || t === 'انتقال ورودی');
-    };
-    var _isExpenseType = function(t) {
-        return (t === 'خرید' || t === 'پرداخت' || t === 'مصرف' || t === 'برداشت از حساب' || t === 'برداشت مبلغ از حساب' || t === 'انتقال خروجی');
-    };
+    var _isIncomeType = _cbLedgerIsIncome;
+    var _isExpenseType = _cbLedgerIsExpense;
     
     // ترتیبِ زمانیِ واقعی (قدیمی → جدید) برای محاسبهٔ مانده.
     //  چرا __hbRepAsc و نه مقایسهٔ متنی: ساعتِ ۱۲-ساعته با AM/PM به‌صورتِ رشته
@@ -11152,6 +11156,30 @@ function loadCashboxTransactionsList(cashboxId) {
         it._runningBalance = _runningByCur[c];
     });
     
+    return { cashbox: cashbox, items: allItems, balMap: _bmapCb };
+}
+
+function loadCashboxTransactionsList(cashboxId) {
+    const cashbox = db.getCashboxes().find(c => c.id == cashboxId);
+    if (!cashbox) return;
+    
+    // (2.1.36) ردیف‌ها و مانده‌ها از دفترِ مشترک (همان منبعِ گزارش)
+    var __cbL = _cbLedgerItems(cashboxId);
+    const allItems = __cbL ? __cbL.items : [];
+    const tbody = document.getElementById('cashbox-transactions-tbody');
+    if (!tbody) return;
+    tbody.innerHTML = '';
+    
+    if (allItems.length === 0) {
+        // در چیدمانِ کارتی، tbody بلوکی است؛ پس ردیفِ پیام هم بلوکی نوشته می‌شود
+        // تا وسط‌چین و کامل دیده شود.
+        tbody.innerHTML = '<tr class="cbtx-empty-row" style="display:block;"><td style="display:block;text-align:center;padding:24px;color:var(--text-muted,#64748b);">هیچ معامله‌ای در این خزانه ثبت نشده است</td></tr>';
+        return;
+    }
+    
+    var _isIncomeType = _cbLedgerIsIncome;
+    var _isExpenseType = _cbLedgerIsExpense;
+    var _bmapCb = __cbL ? __cbL.balMap : {};
     var _totalInByCur = {}, _totalOutByCur = {};
     
     allItems.forEach((item, idx) => {
@@ -15499,103 +15527,27 @@ function generateCashboxReport(cashboxId) {
     };
     const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-    const transactions = db.getTransactions().filter(t => t.cashboxId == cashboxId);
-    const expenses = db.getExpenses().filter(e => e.cashboxId == cashboxId);
-
-    var cashboxTxLogs = [];
-    try { cashboxTxLogs = JSON.parse(localStorage.getItem('cashboxTransactions') || '[]'); } catch(e) { cashboxTxLogs = []; }
-    if (!Array.isArray(cashboxTxLogs)) cashboxTxLogs = [];
-    var relatedLogs = cashboxTxLogs.filter(function(log){ return log.cashboxId == cashboxId; });
-
-    const allItems = [
-        // همان قاعدهٔ «معاملات حساب»: بلِ بدونِ نقد در گزارشِ حساب نمی‌آید
-        ...transactions.filter(t => {
-            if (!t) return false;
-            if (t.type !== 'فروش' && t.type !== 'خرید') return true;
-            var _c = (typeof _engCashPaidFor === 'function')
-                ? _engCashPaidFor(t, t.type === 'فروش' ? 'cash' : 'paid')
-                : parseFloat((t.type === 'فروش' ? t.cashAfn : (t.paidAfn || t.cashAfn)) || 0);
-            return (parseFloat(_c) || 0) > 0;
-        }).map(t => {
-            var _txCur = t.currency || _baseCur();
-            var _txAmount = parseFloat(t.totalAmount || t.amount || 0);
-            if (t.type === 'فروش') {
-                _txAmount = (typeof _engCashPaidFor === 'function') ? _engCashPaidFor(t, 'cash') : parseFloat(t.cashAfn || 0);
-            } else if (t.type === 'خرید') {
-                _txAmount = (typeof _engCashPaidFor === 'function') ? _engCashPaidFor(t, 'paid') : parseFloat(t.paidAfn || t.cashAfn || 0);
-            }
-            return {
-                date: t.date || '',
-                createdAt: t.createdAt || '',
-                type: t.type,
-                person: t.customerName || t.supplierName || t.personName || '-',
-                amount: _txAmount,
-                currency: _txCur,
-                desc: t.billNumber || t.notes || '-',
-                billNumber: t.billNumber || '-'
-            };
-        }),
-        ...expenses.map(e => ({
-            date: e.date || '',
-            createdAt: e.createdAt || '',
-            type: 'مصرف',
-            person: '-',
-            amount: parseFloat(e.amount || 0),
-            currency: e.currency || _baseCur(),
-            desc: e.title || e.notes || '-',
-            billNumber: '-'
-        })),
-        ...relatedLogs.filter(function(log){
-            return log.type === 'deposit_in' || log.type === 'deposit_out' || log.type === 'deposit_external'
-                || log.type === 'withdraw_external' || log.type === 'shipping_charge'
-                || log.type === 'transfer_in' || log.type === 'transfer_out';
-        }).map(function(log){
-            var typeLabel = ({
-                'deposit_in': 'اضافه به صندوق',
-                'deposit_out': 'برداشت از حساب',
-                'deposit_external': 'ورود مبلغ خارجی',
-                'withdraw_external': 'برداشت مبلغ از حساب',
-                'shipping_charge': 'هزینه حمل و نقل',
-                'transfer_in': 'انتقال ورودی',
-                'transfer_out': 'انتقال خروجی'
-            })[log.type] || log.type;
-            return {
-                date: log.datetime || log.date || '',
-                createdAt: log.createdAt || log.datetime || '',
-                type: typeLabel,
-                person: log.relatedCashboxName || '-',
-                amount: parseFloat(log.amount || 0),
-                currency: log.currency || _baseCur(),
-                desc: log.description || log.notes || '-',
-                billNumber: '-'
-            };
-        })
-    ];
-
-    // چیدمانِ محاسبه: قدیمی → جدید (موجودیِ در جریان باید به ترتیبِ زمان ساخته شود).
-    // پیش از این مقایسه رشته‌ای بود؛ چون تاریخِ معاملات جلالی با AM/PM است و createdAtِ
-    // لاگ‌های صندوق ISOِ میلادی، همهٔ لاگ‌ها ته‌نشین می‌شدند و ساعت‌ها هم بد مرتب می‌شد.
-    allItems.sort(__hbRepAsc);
+    // (2.1.36) ردیف‌ها، ترتیب و ماندهٔ هر ردیف عیناً از دفترِ «معاملات خزانه» (_cbLedgerItems) —
+    //  گزارش و صفحهٔ معاملات همیشه یک عدد نشان می‌دهند. «برگشت» و ردیف‌های بی‌اثر بر موجودی
+    //  بدونِ علامت و خاکستری نمایش داده می‌شوند (مثلِ صفحهٔ معاملات).
+    var __cbL = _cbLedgerItems(cashboxId);
+    var _chronoRep = (__cbL ? __cbL.items.slice() : []).reverse();   // قدیمی → جدید
+    var allItems = _chronoRep;   // «تعداد معاملات» در سرِ گزارش
 
     let txRowsHTML = '';
     var _repRowsCb = [];
-    // مانده و مجموع‌ها به تفکیکِ هر ارز (گزارشِ چند-ارزی مانندِ گزارشِ شخص)
     var _runByCur = {};
     var _inByCur = {}, _outByCur = {};
 
-    allItems.forEach((item, idx) => {
+    _chronoRep.forEach((item, idx) => {
         var _ic = item.currency || _baseCur();
         var _icLbl = (typeof getCurrencyLabel === 'function') ? getCurrencyLabel(_ic) : _ic;
-        let isIncome = false;
-        if (item.type === 'فروش' || item.type === 'دریافت' || item.type === 'اضافه به صندوق' || item.type === 'ورود مبلغ خارجی' || item.type === 'انتقال ورودی') {
-            isIncome = true;
-            _runByCur[_ic] = (_runByCur[_ic] || 0) + item.amount;
-            _inByCur[_ic] = (_inByCur[_ic] || 0) + item.amount;
-        } else {
-            _runByCur[_ic] = (_runByCur[_ic] || 0) - item.amount;
-            _outByCur[_ic] = (_outByCur[_ic] || 0) + item.amount;
-        }
-        var _rowRun = _runByCur[_ic];
+        var isIncome = _cbLedgerIsIncome(item.type), isExpense = _cbLedgerIsExpense(item.type);
+        var _amt = parseFloat(item.amount || 0) || 0;
+        if (isIncome) _inByCur[_ic] = (_inByCur[_ic] || 0) + _amt;
+        else if (isExpense) _outByCur[_ic] = (_outByCur[_ic] || 0) + _amt;
+        var _rowRun = parseFloat(item._runningBalance) || 0;
+        _runByCur[_ic] = _rowRun;
 
         let typeBgColor = '#64748b';
         if (item.type === 'فروش') typeBgColor = '#10b981';
@@ -15607,16 +15559,18 @@ function generateCashboxReport(cashboxId) {
         else if (item.type.indexOf('اضافه') >= 0 || item.type.indexOf('ورود') >= 0) typeBgColor = '#10b981';
         else if (item.type.indexOf('برداشت') >= 0) typeBgColor = '#ef4444';
 
-        let balColor = _rowRun >= 0 ? '#10b981' : '#ef4444';
+        var balColor = _rowRun >= 0 ? '#10b981' : '#ef4444';
+        var amtColor = isIncome ? '#10b981' : (isExpense ? '#ef4444' : '#64748b');
+        var amtSign = isIncome ? '+' : (isExpense ? '-' : '');
 
         _repRowsCb.push(`<tr>
             <td style="text-align:center;padding:5px;">${idx + 1}</td>
             <td style="text-align:center;padding:5px;font-size:10px;">${(typeof formatAfghanDateTime === 'function' ? formatAfghanDateTime(item.date, item.createdAt) : item.date) || '---'}</td>
-            <td style="text-align:center;padding:5px;"><span style="background:${typeBgColor};color:#fff;padding:2px 8px;border-radius:4px;font-size:10px;">${item.type}</span></td>
-            <td style="text-align:right;padding:5px;font-size:10px;">${item.person}</td>
-            <td style="text-align:right;padding:5px;font-size:10px;">${item.desc}</td>
-            <td style="text-align:center;padding:5px;color:${isIncome?'#10b981':'#ef4444'};font-weight:600;">${isIncome?'+':'-'}${fn(item.amount)} ${_icLbl}</td>
-            <td style="text-align:center;padding:5px;color:${balColor};font-weight:700;">${fn(Math.abs(_rowRun))} ${_icLbl}</td>
+            <td style="text-align:center;padding:5px;"><span style="background:${typeBgColor};color:#fff;padding:2px 8px;border-radius:4px;font-size:10px;">${esc(item.type)}</span></td>
+            <td style="text-align:right;padding:5px;font-size:10px;">${esc(item.person)}</td>
+            <td style="text-align:right;padding:5px;font-size:10px;">${esc(item.desc)}</td>
+            <td style="text-align:center;padding:5px;color:${amtColor};font-weight:600;">${amtSign}${fn(_amt)} ${_icLbl}</td>
+            <td style="text-align:center;padding:5px;color:${balColor};font-weight:700;">${fn(_rowRun)} ${_icLbl}</td>
         </tr>`);
     });
 

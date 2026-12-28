@@ -8416,6 +8416,21 @@ setTimeout(function () {
         }
         return box;
     }
+    var _catObs = null;
+    function syncCats() {
+        var sel = $('filter-expense-category'); if (!sel) return;
+        // فهرست با هر بارگذاریِ مصارف از نو ساخته می‌شود؛ همان لحظه برچسب و کتگوری‌ها دوباره هماهنگ شوند
+        if (_catObs !== sel) { _catObs = sel; try { new MutationObserver(function () { try { syncCats(); } catch (e) {} }).observe(sel, { childList: true }); } catch (e) {} }
+        var have = {}; Array.prototype.forEach.call(sel.options, function (o) { have[o.value] = 1; });
+        var found = {}, list = [];
+        Array.prototype.forEach.call(document.querySelectorAll('#expenses-table tbody tr.product-card-row'), function (r) {
+            var k = r.dataset.category; if (k && !found[k]) { found[k] = 1; list.push(k); }
+        });
+        list.sort(function (a, b) { return a.localeCompare(b, 'fa'); }).forEach(function (k) {
+            if (have[k]) return; var o = document.createElement('option'); o.value = k; o.textContent = k; sel.appendChild(o); have[k] = 1;
+        });
+        if (sel.options[0] && sel.options[0].value === 'all' && sel.options[0].text !== 'همه کتگوری‌ها') sel.options[0].text = 'همه کتگوری‌ها';
+    }
     var _sig = '';
     function paint() {
         var box = host(); if (!box) return;
@@ -8443,10 +8458,9 @@ setTimeout(function () {
         var cats = Object.keys(byCat).sort(function (x, y) {
             var sx = 0, sy = 0; Object.keys(byCat[x]).forEach(function (c) { sx += byCat[x][c]; }); Object.keys(byCat[y]).forEach(function (c) { sy += byCat[y][c]; }); return sy - sx;
         });
-        if (cats.length) h += '<div class="apx-ecats">' + cats.map(function (k) {
-            return '<button type="button" class="apx-ecat' + (sel === k ? ' on' : '') + '" data-ecat="' + esc(k) + '">' + esc(k) + ' ' +
-                Object.keys(byCat[k]).map(function (c) { return '<b>' + fmtN(byCat[k][c]) + '</b> ' + esc(curName(c)); }).join(' · ') + '</button>';
-        }).join('') + '</div>';
+        // (2.1.36) کتگوری‌ها دیگر به‌صورتِ دکمه‌های پراگنده نمی‌آیند؛ همه در فیلترِ «همه کتگوری‌ها»
+        //  کنارِ «جدیدترین» جمع می‌شوند (کتگوری‌هایی که در داده هست ولی در فهرست نیست اضافه می‌شود).
+        syncCats();
         box.innerHTML = h;
     }
     var tm = 0;
@@ -8995,10 +9009,15 @@ setTimeout(function () {
     }
     function tick() {
         var panel = $('fin-cashbox');
-        var on = !!(panel && panel.getClientRects().length && panel.style.display !== 'none' && mobile());
-        document.body.classList.toggle('apx-tmob', on);
+        // (2.1.36) طرحِ موبایل همیشه آماده است (نه فقط وقتی تب دیده می‌شود) تا هنگامِ ورود به
+        //  تبِ خزانه‌ها طرحِ قدیمی حتی یک لحظه هم دیده نشود؛ فقط پنهان‌کردنِ جستجوی سرِ صفحه و دکمهٔ
+        //  شناورِ «+» به دیده‌شدنِ همین تب بسته است.
+        var mob = mobile();
+        if (document.body.classList.contains('apx-tmob') !== mob) document.body.classList.toggle('apx-tmob', mob);
+        var on = !!(panel && mob && panel.getClientRects().length && panel.style.display !== 'none');
+        if (document.body.classList.contains('apx-tcash') !== on) document.body.classList.toggle('apx-tcash', on);
         if (!panel) return;
-        if (!mobile()) return;
+        if (!mob) return;
         var bar = panel.querySelector('.fin-balance-bar');
         var sum = $('apx-tsum');
         if (!sum && bar) {
@@ -9031,13 +9050,25 @@ setTimeout(function () {
     }
     var _obsList = null;
     setInterval(function () { try { tick(); } catch (e) {} }, 400);
+    try { tick(); } catch (e) {}
+    // ورود به امور مالی یا تعویضِ تب: همان لحظه (پیش از نقاشیِ صفحه) آماده شود
+    //  (با دیدبانِ کلاس/استایلِ خودِ بخش و تب؛ تابعی بسته‌بندی نمی‌شود)
+    var _obsNav = {};
+    function watchNav() {
+        ['financial', 'fin-cashbox'].forEach(function (id) {
+            var el = $(id); if (!el || _obsNav[id] === el) return; _obsNav[id] = el;
+            try { new MutationObserver(function () { try { tick(); } catch (e) {} }).observe(el, { attributes: true, attributeFilter: ['class', 'style', 'hidden'] }); } catch (e) {}
+        });
+    }
+    watchNav(); var nn = 0, nv = setInterval(function () { watchNav(); if (++nn > 40) clearInterval(nv); }, 300);
+    window.addEventListener('resize', function () { try { tick(); } catch (e) {} });
     var st = document.createElement('style');
     st.textContent = '@media (max-width:768px){' +
         '#apx-tsum,#apx-tsrch{display:flex!important;}' +
         '}' +
         '#apx-tsum,#apx-tsrch{display:none;}' +
         'body.apx-tmob #apx-tsum,body.apx-tmob #apx-tsrch{display:flex!important;}' +
-        'body.apx-tmob #financial:not(#_y) #fin-cashbox .fin-balance-bar,body.apx-tmob #financial:not(#_y) #fin-cashbox .fin-cashbox-actions-row-injected,body.apx-tmob #apx-fh-q,body.apx-tmob #fab-add,body.apx-tmob #floating-add-btn{display:none!important;}' +
+        'body.apx-tmob #financial:not(#_y) #fin-cashbox .fin-balance-bar,body.apx-tmob #financial:not(#_y) #fin-cashbox .fin-cashbox-actions-row-injected,body.apx-tcash #apx-fh-q,body.apx-tcash #fab-add,body.apx-tcash #floating-add-btn{display:none!important;}' +
         '.apx-tsum{flex-direction:column;gap:12px;padding:16px;margin:12px 0 10px;border-radius:18px;background:linear-gradient(160deg,#fff,#f8fafc);border:1px solid #e2e8f0;}' +
         '.apx-ts-head{display:flex;justify-content:space-between;align-items:center;gap:8px;}' +
         '.apx-ts-ttl{font-weight:800;font-size:1.02rem;}' +
