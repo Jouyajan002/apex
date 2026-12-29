@@ -2803,6 +2803,14 @@ function filterCashboxTransactions() {
         if (cashboxId !== 'all') {
             filtered = allTransactions.filter(t => t.cashboxId == cashboxId);
         }
+        // (2.1.37) فروش/خرید/برگشت فقط با مبلغِ واقعاً دریافتی/پرداختیِ بزرگ‌تر از صفر
+        filtered = filtered.filter(function (t) {
+            if (!t || t.source !== 'transaction') return true;
+            if (t.type === 'فروش') return _engCashPaidFor(t, 'cash') > 0;
+            if (t.type === 'خرید') return _engCashPaidFor(t, 'paid') > 0;
+            if (t.type === 'برگشت') return _engReturnCashPart(t) > 0;
+            return true;
+        });
         
         // نمایش نتایج
         const tbody = document.querySelector('#cashbox-transactions-table tbody');
@@ -2823,6 +2831,11 @@ function filterCashboxTransactions() {
                 _trAmount = _trCur === 'USD'
                     ? parseFloat(trans.paidUsd || trans.cashUsd || 0)
                     : parseFloat(trans.paidAfn || trans.cashAfn || 0);
+            }
+            if (trans.source === 'transaction') {
+                if (trans.type === 'فروش') _trAmount = _engCashPaidFor(trans, 'cash');
+                else if (trans.type === 'خرید') _trAmount = _engCashPaidFor(trans, 'paid');
+                else if (trans.type === 'برگشت') _trAmount = _engReturnCashPart(trans);
             }
             row.innerHTML = `
                 <td>${formatAfghanDateTime(trans.date, trans.createdAt)}</td>
@@ -4852,6 +4865,15 @@ function _engCashPaidFor(t, kind) {
     }
 }
 
+// (2.1.37) بخشِ نقدیِ برگشت — عیناً قاعدهٔ مسیرِ نوشتن (database.js → _cashboxEffect):
+//  فقط مبلغی که واقعاً پس داده/گرفته شده روی حساب اثر دارد؛ بخشِ نسیه فقط حسابِ شخص را
+//  اصلاح می‌کند. سازگارِ عقب‌رو: سندِ قدیمیِ بی‌cashAmounts همان کلِ مبلغ (رفتارِ قدیم).
+function _engReturnCashPart(t) {
+    if (!t) return 0;
+    if (t.cashAmounts != null) return _engCashPaidFor(t, 'cash');
+    return parseFloat(t.totalAmount || t.amount) || 0;
+}
+
 // اثرِ یک تراکنش بر حساب، به تفکیکِ ارز. خروجی: آرایه‌ای از { amount, dir, cur } — چون
 //  «صرافی» هم‌زمان دو ارز را جابه‌جا می‌کند (خروجِ یک ارز، ورودِ ارزِ دیگر).
 //  عیناً همان قواعدِ مسیرِ نوشتن (saveTransaction._cashboxEffect + شاخهٔ صرافی).
@@ -4875,7 +4897,7 @@ function _engTxCashboxEffects(t) {
     else if (t.type === 'دریافت') { amt = parseFloat(t.amount) || 0; dir = 'in'; }
     else if (t.type === 'پرداخت') { amt = parseFloat(t.amount) || 0; dir = 'out'; }
     else if (t.type === 'برگشت') {
-        amt = parseFloat(t.totalAmount || t.amount) || 0;
+        amt = _engReturnCashPart(t);
         if (t.returnType === 'فروش') dir = 'out';
         else if (t.returnType === 'خرید') dir = 'in';
     }
@@ -11259,6 +11281,8 @@ function _cbLedgerItems(cashboxId) {
         //  ذخیره شده‌اند) پوشش می‌دهد. سایر انواع مثل قبل نمایش داده می‌شوند.
         ...transactions.filter(t => {
             if (!t) return false;
+            // (2.1.37) برگشت از فروش/خرید هم فقط وقتی در حساب می‌آید که پولی واقعاً جابه‌جا شده باشد
+            if (t.type === 'برگشت') return _engReturnCashPart(t) > 0;
             if (t.type !== 'فروش' && t.type !== 'خرید') return true;
             var _c = (typeof _engCashPaidFor === 'function')
                 ? _engCashPaidFor(t, t.type === 'فروش' ? 'cash' : 'paid')
@@ -11278,6 +11302,8 @@ function _cbLedgerItems(cashboxId) {
                 _txAmount = (typeof _engCashPaidFor === 'function')
                     ? _engCashPaidFor(t, 'paid')
                     : parseFloat(t.paidAfn || t.cashAfn || 0);
+            } else if (t.type === 'برگشت') {
+                _txAmount = _engReturnCashPart(t);
             }
             return {
                 date: t.date || '',
@@ -11408,7 +11434,10 @@ function _cbLedgerItems(cashboxId) {
         it._runningBalance = _runningByCur[c];
     });
     
-    return { cashbox: cashbox, items: allItems, balMap: _bmapCb };
+    // (2.1.37) ترتیبِ نمایش دقیقاً معکوسِ همان ترتیبی است که مانده با آن حساب شد. پیش‌تر دو مرتب‌سازیِ
+    //  جدا (صعودی برای مانده، نزولی برای نمایش) معامله‌های هم‌زمان (یک ثانیه) را به دو ترتیبِ مختلف
+    //  می‌گذاشتند و ماندهٔ ردیفِ بالایی با موجودیِ واقعیِ حساب یکی دیده نمی‌شد.
+    return { cashbox: cashbox, items: _chronoItems.slice().reverse(), balMap: _bmapCb };
 }
 
 function loadCashboxTransactionsList(cashboxId) {
