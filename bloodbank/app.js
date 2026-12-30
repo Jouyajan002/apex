@@ -84,6 +84,7 @@
     ins: function (t, row) { return req('/rest/v1/' + t, { method: 'POST', body: row, prefer: 'return=representation' }).then(function (r) { return r && r[0]; }); },
     upd: function (t, q, row) { return req('/rest/v1/' + t + '?' + q, { method: 'PATCH', body: row, prefer: 'return=representation' }); },
     del: function (t, q) { return req('/rest/v1/' + t + '?' + q, { method: 'DELETE' }); },
+    add: function (t, row) { return req('/rest/v1/' + t, { method: 'POST', body: row, prefer: 'return=minimal' }); },
     ups: function (t, row) { return req('/rest/v1/' + t, { method: 'POST', body: row, prefer: 'resolution=merge-duplicates,return=minimal' }); },
     rpc: function (n, a) { return req('/rest/v1/rpc/' + n, { method: 'POST', body: a || {} }); },
     fn: function (n, b) { return req('/functions/v1/' + n, { method: 'POST', body: b || {} }); },
@@ -405,7 +406,7 @@
   }
   function report(type, id) {
     sheet('<h3>گزارشِ تخلف</h3><textarea class="in" data-t placeholder="مثلاً: فروش خون، معلومات نادرست…"></textarea><button class="btn red block" style="margin-top:10px" data-s>ارسال</button>', function (el, close) {
-      $('[data-s]', el).onclick = function () { api.ins('bb_reports', { reporter: uid(), target_type: type, target_id: String(id), reason: $('[data-t]', el).value.slice(0, 300) }).then(function () { close(); toast('تشکر؛ گزارش به تیم رسید'); }).catch(function (e) { toast(e.message); }); };
+      $('[data-s]', el).onclick = function () { api.add('bb_reports', { reporter: uid(), target_type: type, target_id: String(id), reason: $('[data-t]', el).value.slice(0, 300) }).then(function () { close(); toast('تشکر؛ گزارش به تیم رسید'); }).catch(function (e) { toast(e.message); }); };
     });
   }
 
@@ -828,7 +829,7 @@
         return reg.pushManager.getSubscription().then(function (s) { return s || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(C.vapid) }); });
       }).then(function (s) {
         var j = s.toJSON();
-        return api.ups('bb_push_subs', { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, user_id: uid() || null, blood_type: ME && ME.blood_type || null, province: ME && ME.province || null }).then(function () { if (ask) toast('خبرداری فعال شد'); return true; });
+        return api.rpc('bb_push_save', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_blood: ME && ME.blood_type || null, p_province: ME && ME.province || null }).then(function () { if (ask) toast('خبرداری فعال شد'); return true; });
       }).catch(function (e) { if (ask) toast('فعال نشد: ' + e.message); return false; });
     });
   }
