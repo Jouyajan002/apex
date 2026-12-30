@@ -1,0 +1,190 @@
+{
+ "_readme": "فهرستِ اپلیکیشن‌های سایتِ اپیکس. با هر تغییر در این فایل (push به main) سایت خودکار بروز می‌شود. status: live | beta | soon | dev. اپلیکیشنِ تازه‌ای که نسخهٔ نصبی‌اش ساخته شود، حتی بدونِ این فایل، خودکار روی سایت می‌آید.",
+ "apps": [
+  {
+   "id": "bloodbank",
+   "name_fa": "اپیکس خون‌یار",
+   "name_en": "APEX Blood Bank",
+   "tagline": "اهدای خون، رایگان برای همه",
+   "description": "اهداکنندگان و نیازمندان خون را بدون واسطه با هم وصل می‌کند؛ درخواست فوری با خبرداری، لوکیشن روی نقشه و داکتران مطرح.",
+   "category": "خدمات عامه",
+   "status": "live",
+   "icon": "fa-droplet",
+   "color": "#E11D48",
+   "sort": 5,
+   "features": [
+    "درخواست فوری خون",
+    "اهداکنندگان نزدیک",
+    "نقشه و لوکیشن",
+    "داکتران مطرح تخار"
+   ],
+   "platforms": [
+    "android",
+    "web",
+    "ios"
+   ],
+   "web_url": null,
+   "is_free": true,
+   "dl_app": "bloodbank"
+  },
+  {
+   "id": "store",
+   "name_fa": "اپیکس استور منیجر",
+   "name_en": "APEX Store Manager",
+   "tagline": "حساب دوکان، گدام و فروش در یک جا",
+   "description": "فروش و خرید با بل، گدام و اجناس، حساب مشتری و فروشنده، خزانه‌ها و چند ارز، کارمندان و گزارش‌ها — آنلاین و آفلاین.",
+   "category": "تجارت",
+   "status": "live",
+   "icon": "fa-store",
+   "color": "#FF852F",
+   "sort": 10,
+   "features": [
+    "بل فروش و خرید با بارکد",
+    "گدام و موجودی اجناس",
+    "حساب اشخاص و قرض",
+    "خزانه‌ها و چند ارز",
+    "کارمندان و صلاحیت‌ها",
+    "گزارش و اکسل"
+   ],
+   "platforms": [
+    "android",
+    "windows",
+    "web"
+   ],
+   "web_url": "https://jouyajan002.github.io/apex/",
+   "is_free": false,
+   "dl_app": "store"
+  },
+  {
+   "id": "pump",
+   "name_fa": "اپیکس پمپ استیشن",
+   "name_en": "APEX Pump Station",
+   "tagline": "کنترل تانک‌ها، نل‌ها و فروش تیل",
+   "description": "قرائت میتر، تانک‌ها و ثقل، فروش و خرید تیل به لیتر و تن، حساب مشتریان و خزانه‌ها، گزارش روزانه.",
+   "category": "تیل و گاز",
+   "status": "live",
+   "icon": "fa-gas-pump",
+   "color": "#1E88E5",
+   "sort": 20,
+   "features": [
+    "قرائت میتر و کنترل کسری",
+    "تانک‌ها و ثقل",
+    "خرید به تن و لیتر",
+    "فروش نقدی و قرضه",
+    "خزانه‌ها",
+    "گزارش روزانه"
+   ],
+   "platforms": [
+    "android",
+    "windows",
+    "web"
+   ],
+   "web_url": "https://jouyajan002.github.io/apex/",
+   "is_free": false,
+   "dl_app": "pump"
+  },
+  {
+   "id": "education",
+   "name_fa": "اپیکس ایجوکیشن",
+   "name_en": "APEX Education",
+   "tagline": "حاضری الکترونیکی و فیس شاگردان",
+   "description": "حاضری الکترونیکی، پیام واتساپ به والدین هنگام ورود و خروج، فیس و حساب شاگردان، صنف‌ها و استادان.",
+   "category": "معارف",
+   "status": "live",
+   "icon": "fa-graduation-cap",
+   "color": "#7C3AED",
+   "sort": 30,
+   "features": [
+    "حاضری الکترونیکی",
+    "پیام به والدین",
+    "فیس و حساب",
+    "صنف‌ها و استادان"
+   ],
+   "platforms": [
+    "android",
+    "windows",
+    "web"
+   ],
+   "web_url": "https://jouyajan002.github.io/apex/",
+   "is_free": false,
+   "dl_app": "store"
+  },
+  {
+   "id": "hospital",
+   "name_fa": "اپیکس هاسپیتل",
+   "name_en": "APEX Hospital",
+   "tagline": "مدیریت شفاخانه و کلینیک",
+   "description": "پذیرش و نوبت، بخش‌ها و داکتران، دوا و فارمسی، حساب مریضان و گزارش‌ها.",
+   "category": "صحت",
+   "status": "live",
+   "icon": "fa-hospital",
+   "color": "#0EA5A4",
+   "sort": 40,
+   "features": [
+    "پذیرش و نوبت",
+    "بخش‌ها و داکتران",
+    "فارمسی",
+    "حساب مریضان"
+   ],
+   "platforms": [
+    "android",
+    "windows",
+    "web"
+   ],
+   "web_url": "https://jouyajan002.github.io/apex/",
+   "is_free": false,
+   "dl_app": "store"
+  },
+  {
+   "id": "pharmacy",
+   "name_fa": "اپیکس فارمسی",
+   "name_en": "APEX Pharmacy",
+   "tagline": "دوا، تاریخ انقضا و فروش",
+   "description": "به‌زودی",
+   "category": "صحت",
+   "status": "soon",
+   "icon": "fa-pills",
+   "color": "#16A34A",
+   "sort": 60,
+   "features": [],
+   "platforms": [],
+   "web_url": null,
+   "is_free": false,
+   "dl_app": null
+  },
+  {
+   "id": "restaurant",
+   "name_fa": "اپیکس رستورانت",
+   "name_en": "APEX Restaurant",
+   "tagline": "سفارش، میز و آشپزخانه",
+   "description": "به‌زودی",
+   "category": "خدمات",
+   "status": "soon",
+   "icon": "fa-utensils",
+   "color": "#F59E0B",
+   "sort": 70,
+   "features": [],
+   "platforms": [],
+   "web_url": null,
+   "is_free": false,
+   "dl_app": null
+  },
+  {
+   "id": "contractor",
+   "name_fa": "اپیکس پروژه",
+   "name_en": "APEX Projects",
+   "tagline": "مصارف و پیشرفت پروژه‌های ساختمانی",
+   "description": "در حال توسعه",
+   "category": "پیمانکاری",
+   "status": "dev",
+   "icon": "fa-helmet-safety",
+   "color": "#64748B",
+   "sort": 80,
+   "features": [],
+   "platforms": [],
+   "web_url": null,
+   "is_free": false,
+   "dl_app": null
+  }
+ ]
+}

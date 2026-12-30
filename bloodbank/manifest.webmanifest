@@ -1,0 +1,24 @@
+{
+  "name": "اپیکس خون‌یار — APEX Blood Bank",
+  "short_name": "خون‌یار",
+  "description": "اهداکنندگان و نیازمندانِ خون را رایگان و بدون واسطه با هم وصل می‌کند.",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "./#/",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#001033",
+  "theme_color": "#001033",
+  "categories": ["medical", "health", "social"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "درخواست خون", "url": "./#/new", "icons": [{ "src": "icons/icon-96.png", "sizes": "96x96" }] },
+    { "name": "درخواست‌ها", "url": "./#/requests", "icons": [{ "src": "icons/icon-96.png", "sizes": "96x96" }] }
+  ]
+}

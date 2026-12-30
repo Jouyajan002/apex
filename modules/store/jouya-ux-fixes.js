@@ -9042,8 +9042,11 @@ setTimeout(function () {
         // (2.1.36) طرحِ موبایل همیشه آماده است (نه فقط وقتی تب دیده می‌شود) تا هنگامِ ورود به
         //  تبِ خزانه‌ها طرحِ قدیمی حتی یک لحظه هم دیده نشود؛ فقط پنهان‌کردنِ جستجوی سرِ صفحه و دکمهٔ
         //  شناورِ «+» به دیده‌شدنِ همین تب بسته است.
-        var mob = mobile();
+        // (2.1.38) نسخهٔ کمپیوتر و ویب هم همان طرحِ اندروید را می‌گیرد (منعطف به عرضِ صفحه)؛
+        //  فقط دکمهٔ «خزانه جدید» در دسکتاپ همان دکمهٔ شناورِ قبلی در جای خودش می‌ماند (apx-tdesk).
+        var mob = true, desk = !mobile();
         if (document.body.classList.contains('apx-tmob') !== mob) document.body.classList.toggle('apx-tmob', mob);
+        if (document.body.classList.contains('apx-tdesk') !== desk) document.body.classList.toggle('apx-tdesk', desk);
         var on = !!(panel && mob && panel.getClientRects().length && panel.style.display !== 'none');
         if (document.body.classList.contains('apx-tcash') !== on) document.body.classList.toggle('apx-tcash', on);
         if (!panel) return;
@@ -9098,7 +9101,7 @@ setTimeout(function () {
         '}' +
         '#apx-tsum,#apx-tsrch{display:none;}' +
         'body.apx-tmob #apx-tsum,body.apx-tmob #apx-tsrch{display:flex!important;}' +
-        'body.apx-tmob #financial:not(#_y) #fin-cashbox .fin-balance-bar,body.apx-tmob #financial:not(#_y) #fin-cashbox .fin-cashbox-actions-row-injected,body.apx-tcash #apx-fh-q,body.apx-tcash #fab-add,body.apx-tcash #floating-add-btn{display:none!important;}' +
+        'body.apx-tmob #financial:not(#_y) #fin-cashbox .fin-balance-bar,body.apx-tmob #financial:not(#_y) #fin-cashbox .fin-cashbox-actions-row-injected,body.apx-tcash #apx-fh-q,body.apx-tcash:not(.apx-tdesk) #fab-add,body.apx-tcash:not(.apx-tdesk) #floating-add-btn{display:none!important;}' +
         '.apx-tsum{flex-direction:column;gap:12px;padding:16px;margin:12px 0 10px;border-radius:18px;background:linear-gradient(160deg,#fff,#f8fafc);border:1px solid #e2e8f0;}' +
         '.apx-ts-head{display:flex;justify-content:space-between;align-items:center;gap:8px;}' +
         '.apx-ts-ttl{font-weight:800;font-size:1.02rem;}' +
@@ -9137,7 +9140,15 @@ setTimeout(function () {
         'body.dark-mode .apx-ts-chip{background:#34352F;color:#F2F1EC;}' +
         'body.dark-mode .apx-ts-sep{background:#34352F;}body.dark-mode .apx-ts-acts{border-top-color:#34352F;}' +
         'body.dark-mode .apx-ts-add{color:#11120F;}' +
-        'body.dark-mode.apx-tmob #financial:not(#_y) #cash-boxes-list .fin-cb-card{background:#1F201D!important;border-color:#34352F!important;}';
+        'body.dark-mode.apx-tmob #financial:not(#_y) #cash-boxes-list .fin-cb-card{background:#1F201D!important;border-color:#34352F!important;}' +
+        // (2.1.38) دسکتاپ/ویب: همان کارت‌ها در چند ستونِ منعطف، کارتِ موجودی و جستجو هم‌عرضِ فهرست
+        'body.apx-tdesk .apx-ts-add{display:none!important;}' +
+        'body.apx-tmob.apx-tdesk #financial:not(#_y) #cash-boxes-list > div{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))!important;gap:14px!important;}' +
+        'body.apx-tdesk #apx-tsum,body.apx-tdesk #apx-tsrch,body.apx-tmob.apx-tdesk #financial:not(#_y) #cash-boxes-list{max-width:1280px;margin-left:auto!important;margin-right:auto!important;box-sizing:border-box;}' +
+        'body.apx-tdesk #apx-tsum{margin-top:14px;}' +
+        '@media (min-width:1100px){body.apx-tdesk .apx-ts-col{flex:1 1 22%;}}' +
+        'body.apx-tmob.apx-tdesk #financial:not(#_y) #cash-boxes-list .fin-cb-card{min-height:76px;transition:box-shadow .15s,transform .15s;}' +
+        'body.apx-tmob.apx-tdesk #financial:not(#_y) #cash-boxes-list .fin-cb-card:hover{box-shadow:0 6px 18px rgba(15,23,42,.08)!important;}';
     (document.head || document.documentElement).appendChild(st);
 })();
 
@@ -9289,4 +9300,42 @@ setTimeout(function () {
 
     var n = 0, tm = setInterval(function () { if (install() || ++n > 80) clearInterval(tm); }, 400);
     install();
+})();
+
+// ════════════════════════════════════════════════════════════════════════════════
+//  (APEX 2.1.38) منوی عملیاتِ هر خزانه (سه‌نقطه) در کمپیوتر و ویب دیگر پایینِ صفحه بیرون نمی‌افتد:
+//  پس از باز شدن، اگر جا کم بود کمی بالاتر و در پهلوی دکمه (راست یا چپ، هر کدام جا داشت) قرار می‌گیرد؛
+//  اگر صفحه از قدِ منو کوتاه‌تر بود، منو داخلِ صفحه با اسکرول باز می‌شود. خودِ عملیات‌ها همان قبلی‌اند.
+// ════════════════════════════════════════════════════════════════════════════════
+(function () {
+    'use strict';
+    if (typeof window === 'undefined' || window.__apxCbMenuFit) return; window.__apxCbMenuFit = true;
+    function fit(tb, br) {
+        if (!tb || !br || !tb.isConnected) return;
+        var cs = getComputedStyle(tb); if (cs.position !== 'absolute') return;   // حالتِ برگه‌ای (موبایل) دست نمی‌خورد
+        var vw = document.documentElement.clientWidth || window.innerWidth, vh = window.innerHeight, M = 8, G = 10;
+        tb.style.maxHeight = ''; tb.style.overflowY = '';
+        var w = tb.offsetWidth, h = tb.offsetHeight;
+        if (h > vh - 2 * M) { tb.style.maxHeight = (vh - 2 * M) + 'px'; tb.style.overflowY = 'auto'; h = vh - 2 * M; }
+        var left = br.right + G;
+        if (left + w > vw - M) left = br.left - w - G;
+        if (left < M) left = Math.max(M, Math.min(vw - w - M, br.left));
+        var top = br.top;
+        if (top + h > vh - M) top = vh - M - h;
+        if (top < M) top = M;
+        var sx = window.pageXOffset || document.documentElement.scrollLeft || 0, sy = window.pageYOffset || document.documentElement.scrollTop || 0;
+        tb.style.left = (left + sx) + 'px'; tb.style.top = (top + sy) + 'px';
+    }
+    function wrap() {
+        var f = window.showCashboxActionBar; if (typeof f !== 'function' || f.__apxFit) return !!f;
+        var w = function (event) {
+            var br = null; try { br = event && event.currentTarget && event.currentTarget.getBoundingClientRect ? event.currentTarget.getBoundingClientRect() : null; } catch (e) {}
+            var r = f.apply(this, arguments);
+            try { fit(window.currentCashboxToolbar || document.querySelector('.floating-action-toolbar[data-cashbox-id]'), br); } catch (e) {}
+            return r;
+        };
+        w.__apxFit = true; window.showCashboxActionBar = w; return true;
+    }
+    var n = 0, tm = setInterval(function () { if (wrap() || ++n > 60) clearInterval(tm); }, 500);
+    wrap();
 })();

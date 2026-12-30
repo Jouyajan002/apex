@@ -1,0 +1,284 @@
+name: اپیکس خون‌یار — نسخهٔ اندروید
+
+# اپلیکیشنِ رایگانِ «اپیکس خون‌یار» (APEX Blood Bank) از پوشهٔ bloodbank/ ساخته می‌شود.
+#  - نسخه از bloodbank/config.js (version) خوانده می‌شود.
+#  - امضای APK همیشه ثابت است (کلید یک‌بار ساخته و فقط برای همین مخزن نگهداری می‌شود)
+#    تا هر نسخهٔ تازه روی نسخهٔ قبلی نصب شود و دادهٔ کاربر بماند.
+#  - APK مستقیم در «دانلودهای سایت» گذاشته می‌شود (هیچ انتشارِ GitHub ساخته نمی‌شود،
+#    پس بروزرسانیِ اپلیکیشن‌های دیگرِ اپیکس هیچ تأثیری نمی‌پذیرد).
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'bloodbank/**'
+      - 'native/bloodbank/**'
+      - '.github/workflows/release-bloodbank.yml'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'دوباره بساز و جایگزین کن حتی اگر همین نسخه قبلاً منتشر شده باشد'
+        required: false
+        default: 'no'
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: khunyar-android
+  cancel-in-progress: false
+
+env:
+  APP_ID: af.apex.khunyar
+  VC_BASE: "10000"
+  PUB: https://osddigmzfrxiryzerlro.supabase.co/functions/v1/apex-publish
+
+jobs:
+  android:
+    name: اندروید (APK) — خون‌یار
+    runs-on: ubuntu-latest
+    steps:
+      - name: دریافت کد
+        uses: actions/checkout@v4
+
+      - name: تعیینِ نسخه
+        id: ver
+        run: |
+          set -e
+          V=$(sed -n "s/.*version: *'\([0-9][0-9.]*\)'.*/\1/p" bloodbank/config.js | head -1)
+          [ -n "$V" ] || { echo "::error::نسخه در bloodbank/config.js پیدا نشد"; exit 1; }
+          echo "vname=$V" >> "$GITHUB_OUTPUT"
+          echo "vcode=$(( VC_BASE + GITHUB_RUN_NUMBER ))" >> "$GITHUB_OUTPUT"
+          echo "نسخه: $V"
+
+      - name: گرفتنِ شناسهٔ امنِ اجرا
+        id: oidc
+        run: |
+          set -e
+          T=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=apex-publish" | python3 -c "import sys,json;print(json.load(sys.stdin)['value'])")
+          echo "::add-mask::$T"
+          echo "t=$T" >> "$GITHUB_OUTPUT"
+
+      - name: آیا این نسخه قبلاً منتشر شده؟
+        id: has
+        env:
+          OIDC: ${{ steps.oidc.outputs.t }}
+        run: |
+          set -e
+          H=$(curl -sS -X POST "$PUB" -H "x-gh-oidc: $OIDC" -H 'Content-Type: application/json' \
+              -d "{\"action\":\"has\",\"app\":\"bloodbank\",\"platform\":\"android\",\"version\":\"${{ steps.ver.outputs.vname }}\"}" | python3 -c "import sys,json;print('1' if json.load(sys.stdin).get('has') else '0')")
+          if [ "$H" = "1" ] && [ "${{ inputs.force }}" != "yes" ]; then echo "skip=1" >> "$GITHUB_OUTPUT"; echo "نسخهٔ ${{ steps.ver.outputs.vname }} قبلاً منتشر شده؛ برای نسخهٔ تازه، version را در config.js بالا ببرید."; else echo "skip=0" >> "$GITHUB_OUTPUT"; fi
+
+      - name: نصب Node
+        if: steps.has.outputs.skip == '0'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: نصب Java
+        if: steps.has.outputs.skip == '0'
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: آماده‌سازی Android SDK
+        if: steps.has.outputs.skip == '0'
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+
+      - name: ساختِ www
+        if: steps.has.outputs.skip == '0'
+        run: |
+          set -e
+          rm -rf www && mkdir -p www/runners
+          cp -r bloodbank/. www/
+          cp native/bloodbank/runner.js www/runners/runner.js
+          # در اپلیکیشنِ نصبی Service Worker لازم نیست (خبرداری با اعلانِ داخلیِ اندروید است)
+          ls -la www
+
+      - name: نصب Capacitor و افزونه‌ها
+        if: steps.has.outputs.skip == '0'
+        run: |
+          set -e
+          cat > package.json <<'JSON'
+          { "name": "apex-khunyar", "version": "1.0.0", "private": true }
+          JSON
+          npm install --no-audit --no-fund \
+            @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/app@6 @capacitor/browser@6 \
+            @capacitor/local-notifications@6 @capacitor/background-runner@2 @capacitor/geolocation@6
+
+      - name: پیکربندیِ Capacitor
+        if: steps.has.outputs.skip == '0'
+        run: |
+          set -e
+          cat > capacitor.config.json <<JSON
+          {
+            "appId": "${APP_ID}",
+            "appName": "خون‌یار",
+            "webDir": "www",
+            "android": { "allowMixedContent": false },
+            "plugins": {
+              "LocalNotifications": { "smallIcon": "ic_stat_drop", "iconColor": "#E11D48" },
+              "BackgroundRunner": {
+                "label": "af.apex.khunyar.check",
+                "src": "runners/runner.js",
+                "event": "check",
+                "repeat": true,
+                "interval": 15,
+                "autoStart": true
+              }
+            }
+          }
+          JSON
+          cat capacitor.config.json
+
+      - name: افزودنِ پلتفرمِ اندروید
+        if: steps.has.outputs.skip == '0'
+        run: npx cap add android
+
+      - name: آیکن و صفحهٔ آغاز
+        if: steps.has.outputs.skip == '0'
+        run: |
+          set -e
+          python3 -m pip install --quiet pillow
+          mkdir -p assets
+          python3 - <<'PY'
+          from PIL import Image, ImageDraw
+          BG = (0, 16, 51, 255)
+          ico = Image.open('bloodbank/icons/icon-1024.png').convert('RGBA')
+          ico.save('assets/icon-only.png')
+          mark = Image.open('bloodbank/icons/apex-mark-512.png').convert('RGBA')
+          fg = Image.new('RGBA', (1024, 1024), (0, 0, 0, 0))
+          m = mark.resize((600, 600), Image.LANCZOS); fg.paste(m, (212, 212), m); fg.save('assets/icon-foreground.png')
+          Image.new('RGBA', (1024, 1024), BG).save('assets/icon-background.png')
+          sp = Image.new('RGBA', (2732, 2732), BG)
+          m2 = ico.resize((800, 800), Image.LANCZOS); sp.paste(m2, (966, 966), m2)
+          sp.save('assets/splash.png'); sp.save('assets/splash-dark.png')
+          # آیکنِ سفیدِ کوچکِ اعلان (قطره)
+          import os
+          for d, s in (('mdpi', 24), ('hdpi', 36), ('xhdpi', 48), ('xxhdpi', 72), ('xxxhdpi', 96)):
+              im = Image.new('RGBA', (s * 4, s * 4), (0, 0, 0, 0)); dr = ImageDraw.Draw(im)
+              W = s * 4; cx = W / 2; r = W * 0.30; cy = W * 0.60
+              dr.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(255, 255, 255, 255))
+              dr.polygon([(cx, W * 0.08), (cx - r * 0.93, cy - r * 0.35), (cx + r * 0.93, cy - r * 0.35)], fill=(255, 255, 255, 255))
+              im = im.resize((s, s), Image.LANCZOS)
+              p = f'android/app/src/main/res/drawable-{d}'; os.makedirs(p, exist_ok=True); im.save(f'{p}/ic_stat_drop.png')
+          PY
+          npx @capacitor/assets@3 generate --android --iconBackgroundColor '#001033' --splashBackgroundColor '#001033'
+
+      - name: مجوزها (اعلان، مکان، کارِ پس‌زمینه)
+        if: steps.has.outputs.skip == '0'
+        run: |
+          set -e
+          MF="android/app/src/main/AndroidManifest.xml"
+          for P in POST_NOTIFICATIONS ACCESS_COARSE_LOCATION ACCESS_FINE_LOCATION RECEIVE_BOOT_COMPLETED SCHEDULE_EXACT_ALARM WAKE_LOCK INTERNET; do
+            grep -q "android.permission.$P\"" "$MF" || sed -i "s|<application |<uses-permission android:name=\"android.permission.$P\"/>\n    <application |" "$MF"
+          done
+          grep -n 'uses-permission' "$MF"
+
+      - name: همگام‌سازی
+        if: steps.has.outputs.skip == '0'
+        run: npx cap sync android
+
+      - name: تزریقِ شمارهٔ نسخه
+        if: steps.has.outputs.skip == '0'
+        run: |
+          set -e
+          G="android/app/build.gradle"
+          sed -i "s/versionCode .*/versionCode ${{ steps.ver.outputs.vcode }}/" "$G"
+          sed -i "s/versionName .*/versionName \"${{ steps.ver.outputs.vname }}\"/" "$G"
+          grep -n "versionCode\|versionName" "$G"
+
+      - name: کلیدِ امضای ثابت
+        if: steps.has.outputs.skip == '0'
+        env:
+          OIDC: ${{ steps.oidc.outputs.t }}
+        run: |
+          set -e
+          get() { curl -sS -X POST "$PUB" -H "x-gh-oidc: $OIDC" -H 'Content-Type: application/json' -d '{"action":"ks_get","app":"bloodbank"}' > ks.json; }
+          get
+          if python3 -c "import json,sys;sys.exit(0 if json.load(open('ks.json')).get('none') else 1)"; then
+            echo "اولین ساخت: کلیدِ امضا ساخته می‌شود"
+            PASS=$(python3 -c "import secrets;print(secrets.token_urlsafe(24))")
+            keytool -genkeypair -v -keystore new.keystore -storetype PKCS12 -alias khunyar -keyalg RSA -keysize 2048 -validity 12000 \
+              -storepass "$PASS" -keypass "$PASS" -dname "CN=APEX Khunyar, O=APEX Technologies, C=AF" >/dev/null
+            python3 - "$PASS" <<'PY' > put.json
+          import base64, json, sys
+          print(json.dumps({"action": "ks_put", "app": "bloodbank", "b64": base64.b64encode(open('new.keystore', 'rb').read()).decode(), "pass": sys.argv[1], "alias": "khunyar"}))
+          PY
+            curl -sS -X POST "$PUB" -H "x-gh-oidc: $OIDC" -H 'Content-Type: application/json' --data @put.json; echo
+            rm -f put.json new.keystore
+            get
+          fi
+          python3 - <<'PY'
+          import base64, json, os
+          k = json.load(open('ks.json'))
+          assert k.get('b64'), 'کلیدِ امضا در دسترس نیست'
+          open('android/app/khunyar.keystore', 'wb').write(base64.b64decode(k['b64']))
+          with open(os.environ['GITHUB_ENV'], 'a') as f:
+              f.write('KY_KS_PASS=%s\nKY_KS_ALIAS=%s\n' % (k['pass'], k['alias']))
+          print('::add-mask::' + k['pass'])
+          PY
+          rm -f ks.json
+          cat >> android/app/build.gradle <<'GR'
+
+          android {
+              signingConfigs {
+                  khunyar {
+                      storeFile file('khunyar.keystore')
+                      storePassword System.getenv('KY_KS_PASS')
+                      keyAlias System.getenv('KY_KS_ALIAS')
+                      keyPassword System.getenv('KY_KS_PASS')
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.khunyar
+                      minifyEnabled false
+                  }
+              }
+          }
+          GR
+
+      - name: ساختِ APK
+        if: steps.has.outputs.skip == '0'
+        run: |
+          set -e
+          cd android && chmod +x ./gradlew && ./gradlew assembleRelease --no-daemon
+          AS=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
+          "$AS" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep -i "SHA-256"
+
+      - name: نام‌گذاری
+        if: steps.has.outputs.skip == '0'
+        id: out
+        run: |
+          F="APEX-bloodbank-${{ steps.ver.outputs.vname }}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$F"
+          echo "apk=$F" >> "$GITHUB_OUTPUT"; ls -la "$F"
+
+      - name: بارگذاری (آرتیفکت)
+        if: steps.has.outputs.skip == '0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: khunyar-android
+          path: ${{ steps.out.outputs.apk }}
+          retention-days: 30
+
+      - name: گذاشتن در دانلودهای سایت
+        if: steps.has.outputs.skip == '0'
+        env:
+          OIDC: ${{ steps.oidc.outputs.t }}
+          F: ${{ steps.out.outputs.apk }}
+          V: ${{ steps.ver.outputs.vname }}
+        run: |
+          set -e
+          P="bloodbank/android/$V/$F"
+          SIGNED=$(curl -sS -X POST "$PUB" -H "x-gh-oidc: $OIDC" -H 'Content-Type: application/json' -d "{\"action\":\"sign\",\"path\":\"$P\"}" | python3 -c "import sys,json;print(json.load(sys.stdin)['signedUrl'])")
+          case "$SIGNED" in http*) ;; *) SIGNED="https://osddigmzfrxiryzerlro.supabase.co/storage/v1$SIGNED";; esac
+          curl -sS -f -X PUT "$SIGNED" -H 'Content-Type: application/vnd.android.package-archive' -H 'x-upsert: true' --data-binary @"$F" >/dev/null
+          SZ=$(stat -c %s "$F")
+          curl -sS -f -X POST "$PUB" -H "x-gh-oidc: $OIDC" -H 'Content-Type: application/json' \
+            -d "{\"action\":\"release\",\"app\":\"bloodbank\",\"platform\":\"android\",\"version\":\"$V\",\"path\":\"$P\",\"file_name\":\"$F\",\"size\":$SZ}"
+          echo; echo "منتشر شد: $P ($SZ بایت)"

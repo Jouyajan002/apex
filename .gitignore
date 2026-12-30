@@ -10,3 +10,5 @@ prev-manifest.json
 *.keystore
 # کلیدِ خصوصیِ بروزرسانی هرگز در مخزن نباشد (فقط apex/ota-public.jwk.json)
 *private*.json
+site-dist/
+__pycache__/

@@ -1,0 +1,40 @@
+name: اپیکس — همگام‌سازیِ دانلودها و فهرستِ اپلیکیشن‌های سایت
+
+# هر بار که نسخهٔ نصبیِ تازه ساخته شد یا فهرستِ اپلیکیشن‌ها تغییر کرد، سایت خودکار بروز می‌شود.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/apps-catalog.json'
+      - 'tools/publish-downloads.js'
+      - '.github/workflows/site-downloads.yml'
+  workflow_run:
+    workflows:
+      - 'اپیکس — نسخهٔ اندروید (Capacitor APK)'
+      - 'اپیکس — نسخهٔ نصبیِ ویندوز ۱۰/۱۱ (Tauri)'
+      - 'اپیکس — نسخهٔ نصبیِ سازگار با ویندوز ۷ (Tauri)'
+    types: [completed]
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: site-downloads
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: همگام‌سازی
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node tools/publish-downloads.js

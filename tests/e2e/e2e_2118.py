@@ -30,13 +30,16 @@ async def fin(b, mod, W, dark):
     else: check(T + 'mobile: tabs stay in the header', pl[0], pl)
     # جستجو و فیلترِ خزانه‌ها
     # (2.1.35) موبایل: جستجوی خزانه‌ها در نوارِ «جستجو + دکمهٔ نارنجیِ +» زیرِ کارتِ موجودی
-    QS = '#apx-fh-q' if W > 768 else '#apx-tsrch input'
+    # (2.1.38) کمپیوتر و ویب هم همان طرحِ اندروید (جستجوی زیرِ کارتِ موجودی)
+    QS = '#apx-tsrch input'
     await page.fill(QS, 'میوند'); await page.wait_for_timeout(300)
     n = await page.evaluate("() => [].filter.call(document.querySelectorAll('#fin-cashbox .cash-box-card'), c => c.offsetParent).length")
     check(T + 'cashbox search filters cards', n == 1, n)
+    ui = await page.evaluate("() => [!!document.querySelector('#apx-tsum .apx-ts-amt'), !!document.querySelector('#apx-tsrch .apx-ts-add'), getComputedStyle(document.querySelector('#fin-cashbox .fin-balance-bar')).display, !!document.querySelector('#fin-cashbox .apx-tc-ic'), getComputedStyle(document.querySelector('#apx-tsrch .apx-ts-add')).display, [].filter.call(document.querySelectorAll('#fab-add, #floating-add-btn'), e => e.getClientRects().length && getComputedStyle(e).display !== 'none').length]")
     if W <= 768:
-        ui = await page.evaluate("() => [!!document.querySelector('#apx-tsum .apx-ts-amt'), !!document.querySelector('#apx-tsrch .apx-ts-add'), getComputedStyle(document.querySelector('#fin-cashbox .fin-balance-bar')).display, !!document.querySelector('#fin-cashbox .apx-tc-ic')]")
-        check(T + '(2.1.35) mobile treasury: summary card, search + add, cards with icon', ui[0] and ui[1] and ui[2] == 'none' and ui[3], ui)
+        check(T + '(2.1.35) mobile treasury: summary card, search + add, cards with icon', ui[0] and ui[1] and ui[2] == 'none' and ui[3] and ui[4] != 'none', ui)
+    else:
+        check(T + '(2.1.38) desktop treasury: android layout, add button stays the floating one', ui[0] and ui[2] == 'none' and ui[3] and ui[4] == 'none' and ui[5] >= 1, ui)
     await page.fill(QS, ''); await page.wait_for_timeout(200)
     await page.select_option('#apx-fbar-cash [data-s="cur"]', 'USD'); await page.wait_for_timeout(200)
     n = await page.evaluate("() => [[].filter.call(document.querySelectorAll('#fin-cashbox .cash-box-card'), c => c.offsetParent).length, document.querySelector('#apx-fbar-cash .apx-lcount').textContent]")
