@@ -1482,9 +1482,13 @@ function _computeFifoProfitMaps() {
             // باقیماندهٔ کسری (هنوز موجودی منفی) → قیمتِ خریدِ فعلی (به تفکیک ارز)
             backorders.forEach(function (bo) {
                 var _c = bo.ev.currency;
-                // قیمتِ خریدِ فعلیِ جنس در ارزِ فروش — از حل‌کنندهٔ مرکزی (map-first)، بدونِ هاردکد.
                 var _p = prodById[pid];
-                var cst = (_p && typeof db !== 'undefined' && db.getPurchasePrice) ? (parseFloat(db.getPurchasePrice(_p, _c)) || 0) : 0;
+                // (2.1.41) فروشِ کسری که هنوز با خرید پوشش داده نشده: بهای خرید «صفر» حساب می‌شود و تمامِ مبلغِ
+                //  فروشِ همان واحدها مفاد است (نه آخرین قیمتِ خرید). به‌محضِ خریدِ آن جنس، بالا (همان FIFO) بهای
+                //  خریدِ پوشش‌دهنده از همان فروش کم می‌شود و مفاد سرِ جایش می‌آید. پیش‌تر داشبورد و گزارش‌ها همین
+                //  نتیجه را با «تعدیلِ کسری» جداگانه می‌گرفتند ولی «مفادِ بل» با آخرین قیمتِ خرید بود؛ حالا همه یکی است.
+                //  جنسی که دیگر در فهرستِ اجناس نیست (حذف‌شده) مثلِ قبل بهای قفل‌شدهٔ روی بل را می‌گیرد.
+                var cst = 0;
                 // ── تنها اصلاحِ این بخش ──────────────────────────────────────────
                 //  اگر جنس دیگر در جدولِ اجناس نباشد (حذف‌شده، یا tombstoneِ آمده از ابر)
                 //  یا قیمتِ خریدش ثبت نشده باشد، بها صفر می‌ماند و تمامِ مبلغِ فروش به‌عنوان
@@ -1494,7 +1498,7 @@ function _computeFifoProfitMaps() {
                 //  الگویی است که مسیرِ «برگشت از فروش» در بالای همین تابع به کار می‌برد
                 //  (اول قیمتِ روی قلم، بعد جدولِ اجناس) — پس قاعدهٔ تازه‌ای وضع نمی‌شود.
                 //  فقط حالتی را پر می‌کند که امروز صفر است؛ هیچ محاسبهٔ سالمی عوض نمی‌شود.
-                if (!(cst > 0)) {
+                if (!_p) {
                     var _snapCost = _saleItemLockedCost(bo.ev, _c);
                     if (_snapCost > 0) cst = _snapCost;
                 }
@@ -1953,6 +1957,10 @@ if (typeof window !== 'undefined') window.isSaleProfitEstimated = isSaleProfitEs
 // saleTxs: فهرست فروش‌های داخل همان محدودهٔ زمانی/گزارشی که مفاد آن‌ها جمع شده است.
 // ========================================================================
 function computeDeficitProfitAdjustment(saleTxs, products) {
+    // (2.1.41) بهای واحدهای کسریِ پوشش‌نیافته اکنون مستقیم در خودِ FIFO (_computeFifoProfitMaps) «صفر» است،
+    //  پس مفادِ هر بل از قبل کامل است. این تعدیلِ جداگانه دیگر چیزی نمی‌افزاید (وگرنه دو بار شمرده می‌شد).
+    //  ساختارِ خروجی برای همهٔ فراخوان‌ها دست‌نخورده می‌ماند.
+    if (true) return { afn: 0, usd: 0, byCur: {} };
     // خروجی: { afn, usd, byCur:{code:amount} }. کلیدهای afn/usd برای سازگاریِ کاملِ
     // فراخوان‌های فعلی حفظ می‌شوند؛ byCur همان مقادیر را برای «هر ارز» (شاملِ ارزِ سوم)
     // نگه می‌دارد تا نمایش‌های چند-ارزی هم بتوانند از آن استفاده کنند.
@@ -2030,6 +2038,8 @@ if (typeof window !== 'undefined') window.computeDeficitProfitAdjustment = compu
 //  خروجی: { "txId|index": مبلغِ بهای خریدِ بخشیده‌شده در ارزِ همان سند }
 // ════════════════════════════════════════════════════════════════════════
 function _deficitWaivedByItem(saleTxs, products) {
+    // (2.1.41) همان دلیلِ computeDeficitProfitAdjustment: کسریِ پوشش‌نیافته در FIFO بهای صفر دارد.
+    if (true) return {};
     var out = {};
     try {
         var prods = products || ((typeof db !== 'undefined') ? (((db.getAllProducts && db.getAllProducts()) || (db.getProducts && db.getProducts())) || []) : []);
@@ -42271,7 +42281,9 @@ function showTxDetail(id, retSection) {
         r += _pdRow('شرح بل', _pdText(tx.notes || tx.description));
         r += _pdRow('نمبر بل', _pdText(tx.billNumber));
         r += _pdRow('اطلاعات بیشتر', _pdText(tx.saleType || tx.purchaseType || ''));
-        if (isSale) r += _pdRow('مفاد', _pdCur(parseFloat(tx.profit || 0) || 0, cur), { valueClass: 'pdc-v-green' });
+        // (2.1.41) مفادِ بل از همان موتورِ FIFO (computeSaleProfit) خوانده می‌شود تا بلافاصله پس از ثبتِ فروشِ کسری
+        //  یا خریدِ بعدیِ همان جنس، همان عددی را نشان دهد که داشبورد و گزارش‌ها نشان می‌دهند؛ اگر در دسترس نبود، مقدارِ ذخیره‌شده.
+        if (isSale) { var _pdPf = parseFloat(tx.profit || 0) || 0; try { if (typeof computeSaleProfit === 'function') { var _pdP2 = parseFloat(computeSaleProfit(tx)); if (!isNaN(_pdP2)) _pdPf = _pdP2; } } catch (e) {} r += _pdRow('مفاد', _pdCur(_pdPf, cur), { valueClass: (_pdPf < 0 ? 'pdc-v-red' : 'pdc-v-green') }); }
     } else {
         // دریافت: پرداخت‌کننده=شخص، دریافت‌کننده=ما، «به حساب»
         // پرداخت: پرداخت‌کننده=ما، دریافت‌کننده=شخص، «از حساب»

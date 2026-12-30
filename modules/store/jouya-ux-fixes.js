@@ -1676,7 +1676,7 @@
                 var L = LISTS[id];
                 if (L && prev !== id && L.kids.indexOf(prev) === -1) {
                     var el = document.getElementById(L.input);
-                    if (el && el.value) el.value = '';
+                    if (el && el.value) { el.value = ''; try { el.dispatchEvent(new Event('input', { bubbles: true })); } catch (x) {} }
                 }
                 if (prev !== id) closeDrops();
             } catch (e) {}
@@ -2132,6 +2132,12 @@
         return cell(inner, 'apx-' + tone, { d: dt.k, t: t, cur: a[1], k: tone });
     }
 
+    // (2.1.41) «۶۴۹ بسته و ۳ عدد»: عددِ اول بزرگ و بقیه زیرِ آن (مثلِ ستونِ مقدار) تا متن از کارت بیرون نرود
+    function stockCell(h) {
+        h = String(h == null || h === '' ? '—' : h);
+        var m = h.match(/^\u200F?([−\-]?[\d.,٬۰-۹]+)\s+([\s\S]+)$/);
+        return m ? '<bdi>' + m[1] + '</bdi><small>' + m[2] + '</small>' : h;
+    }
     // ورودی و خروجی جنس — o: { icon, moveText, partyText, billNo, dateText, qtyText, priceText, stockHtml, stockCls, kebabHtml }
     function inoutCard(o) {
         o = o || {};
@@ -2152,7 +2158,7 @@
             '<div class="apx-c2"><span class="apx-bill">' + esc(billTxt(o.billNo)) + '</span><small class="apx-day">' + esc(dt.d) + '</small></div>' +
             '<div class="apx-c3 apx-qty"><bdi>' + (dir === 'in' ? '+' : '−') + esc(qn) + '</bdi>' + (qu ? '<small>' + esc(qu) + '</small>' : '') + '</div>' +
             '<div class="apx-c4 apx-price">' + (o.priceText || '—') + '</div>' +
-            '<div class="apx-c6 ' + (o.stockCls === 'is-remaining' ? 'apx-neg' : '') + '">' + (o.stockHtml || '—') + '</div>' +
+            '<div class="apx-c6 ' + (o.stockCls === 'is-remaining' ? 'apx-neg' : '') + '">' + stockCell(o.stockHtml) + '</div>' +
             '<div class="apx-c5">' + (o.kebabHtml || '') + '</div>';
         return cell(inner, 'apx-' + dir, { d: dt.k, t: sub, k: cat });
     }
@@ -7117,7 +7123,9 @@ setTimeout(function () {
                 var p = prm[String(id)] || null;
                 var stockTxt = '', priceTxt = '';
                 cells.forEach(function (x) { var t = x.textContent || ''; var s = x.querySelector('span'); if (/موجودی/.test(t)) stockTxt = s ? s.textContent : t; else if (/قیمت/.test(t)) priceTxt = s ? s.textContent : t; });
-                var st = num(stockTxt), unit = String(stockTxt).replace(/[\u200f\u200e]/g, '').replace(/[-\d.,٬۰-۹\s]+/, '').trim();
+                // (2.1.41) «۳۵ کارتن و ۱۵ بسته»: فقط عددِ اول (واحدِ اصلی) بزرگ نوشته شود و بقیه زیرِ آن — قبلاً همهٔ رقم‌ها پشتِ هم (۳۵۱۵) می‌شدند
+                var _sm = String(stockTxt).replace(/[\u200f\u200e]/g, '').trim().match(/^(-?[\d.,٬۰-۹]+)\s*(.*)$/);
+                var st = _sm ? num(_sm[1]) : num(stockTxt), unit = _sm ? _sm[2].trim() : String(stockTxt).replace(/[\u200f\u200e]/g, '').replace(/[-\d.,٬۰-۹\s]+/, '').trim();
                 var min = p ? (parseFloat(p.minStock) || 5) : 5;
                 var tag = st <= 0 ? 'out' : (st <= min ? 'low' : 'ok');
                 c.setAttribute('data-apx-t', tag);
@@ -9524,4 +9532,149 @@ setTimeout(function () {
         return true;
     }
     if (!install()) { var n = 0, iv = setInterval(function () { if (install() || ++n > 60) clearInterval(iv); }, 500); }
+
+    // (2.1.41) «انتقال پول بین خزانه‌ها» از منوی سه‌نقطهٔ هر خزانه هم همین صفحه را باز کند (خزانهٔ مبدأ از پیش انتخاب)
+    window.apxOpenFinTransfer = function (fromId) {
+        if (!$('fin-cashbox-transfer-panel') || typeof window.toggleFinCashboxTransferPanel !== 'function' || !window.toggleFinCashboxTransferPanel.__apxTrf) return false;
+        if (S.open) close();
+        window.toggleFinCashboxTransferPanel();
+        if (!S.open) return false;
+        try {
+            var f = $('fin-cb-tx-from');
+            if (f && fromId != null && Array.prototype.some.call(f.options, function (o) { return o.value == fromId; })) {
+                f.value = String(fromId);
+                f.dispatchEvent(new Event('change', { bubbles: true }));
+                if (typeof finCashboxTransferRecalc === 'function') finCashboxTransferRecalc();
+            }
+        } catch (e) {}
+        return true;
+    };
+    function wrapAct() {
+        var o = window.performCashboxAction;
+        if (typeof o !== 'function') return false;
+        if (o.__apxTrf) return true;
+        var w = function (cashboxId, action) {
+            if (action === 'transfer') {
+                try { if (typeof closeCashboxActionBar === 'function') closeCashboxActionBar(); } catch (e) {}
+                try { if (window.apxOpenFinTransfer(cashboxId)) return; } catch (e) {}
+            }
+            return o.apply(this, arguments);
+        };
+        w.__apxTrf = true;
+        window.performCashboxAction = w;
+        return true;
+    }
+    if (!wrapAct()) { var n2 = 0, iv2 = setInterval(function () { if (wrapAct() || ++n2 > 60) clearInterval(iv2); }, 500); }
+})();
+
+// ============================================================================
+// (2.1.41) نوارهای جستجو روی نتیجهٔ جستجوی قبلی «قفل» نمی‌شوند:
+//  ۱) اجناس و اشخاص گاهی فقط با نتیجه‌های جستجوی قبلی دوباره ساخته می‌شوند (مثلاً برگشت از صفحهٔ
+//     جنس، یا بروزرسانیِ فهرست وقتی جستجو نوشته است). اگر جستجو عوض یا پاک شود، اول فهرستِ کامل
+//     (با همان فیلترهای کتگوری/وضعیت) دوباره ساخته می‌شود و بعد جستجوی تازه روی همهٔ ردیف‌ها اجرا می‌شود.
+//  ۲) جستجوها فقط با «keyup» اجرا می‌شدند؛ پاک‌کردن با دکمهٔ کیبوردِ موبایل یا پیشنهادِ کیبورد
+//     گاهی keyup نمی‌دهد. حالا با هر تغییرِ متن (input) هم همان جستجوی خودِ همان فهرست اجرا می‌شود.
+//  فقط نمایش است؛ به داده‌ها کاری ندارد.
+// ============================================================================
+(function () {
+    if (typeof document === 'undefined' || window.__apxSearchUnlock) return;
+    window.__apxSearchUnlock = true;
+    var NAR = { products: '', persons: '' };
+    function q(k) { var el = document.getElementById('global-search-' + k); return el ? String(el.value || '').trim().toLowerCase() : ''; }
+    function wrapAAF() {
+        var o = window.applyAdvancedFilter;
+        if (typeof o !== 'function') return false;
+        if (o.__apxNar) return true;
+        var w = function (section) {
+            var r = o.apply(this, arguments);
+            try { if (section === 'products' || section === 'persons') NAR[section] = q(section); } catch (e) {}
+            return r;
+        };
+        w.__apxNar = true;
+        try { Object.keys(o).forEach(function (k) { if (!(k in w)) w[k] = o[k]; }); } catch (e) {}
+        window.applyAdvancedFilter = w;
+        return true;
+    }
+    function wrapLoad(name, k) {
+        var o = window[name];
+        if (typeof o !== 'function') return false;
+        if (o.__apxNarL) return true;
+        var w = function () {
+            var full = !arguments.length && !q(k);
+            var r = o.apply(this, arguments);
+            if (full) NAR[k] = '';
+            return r;
+        };
+        w.__apxNarL = true;
+        try { Object.keys(o).forEach(function (kk) { if (!(kk in w)) w[kk] = o[kk]; }); } catch (e) {}
+        window[name] = w;
+        return true;
+    }
+    function install() {
+        var a = wrapAAF(), b = wrapLoad('loadProductsList', 'products'), c = wrapLoad('loadPersonsList', 'persons');
+        return a && b && c;
+    }
+    if (!install()) { var n = 0, iv = setInterval(function () { if (install() || ++n > 80) clearInterval(iv); }, 300); }
+
+    // فهرستِ کامل (با فیلترهای دیگر) وقتی ردیف‌های موجود فقط نتیجهٔ جستجوی قبلی‌اند
+    function unlock(k, el) {
+        var nq = q(k);
+        if (!NAR[k] || NAR[k] === nq) return;
+        var v = el.value;
+        try {
+            el.value = '';
+            if (typeof window.applyAdvancedFilter === 'function') window.applyAdvancedFilter(k);
+        } catch (e) {}
+        el.value = v;
+        NAR[k] = '';
+    }
+    var T = {};
+    document.addEventListener('input', function (e) {
+        var el = e.target;
+        if (!el || !el.id || el.id.indexOf('global-search-') !== 0) return;
+        var oc = el.getAttribute('onkeyup');
+        if (!oc) return;
+        var id = el.id;
+        clearTimeout(T[id]);
+        T[id] = setTimeout(function () {
+            try {
+                var k = id.replace('global-search-', '');
+                if (k === 'products' || k === 'persons') unlock(k, el);
+                if (typeof el.onkeyup === 'function') el.onkeyup.call(el, { type: 'keyup', target: el, currentTarget: el });
+            } catch (x) {}
+        }, 120);
+    }, true);
+    // keyup هم (کیبوردِ کمپیوتر) پیش از جستجو باز شود
+    document.addEventListener('keyup', function (e) {
+        var el = e.target;
+        if (!el || (el.id !== 'global-search-products' && el.id !== 'global-search-persons')) return;
+        try { unlock(el.id.replace('global-search-', ''), el); } catch (x) {}
+    }, true);
+})();
+
+// ============================================================================
+// (2.1.41) متن‌های کارت‌ها در موبایل از کارت بیرون نروند و روی هم نیفتند: خانه‌های کارت‌ها
+//  «nowrap»ِ جدول را به ارث می‌بردند؛ حالا متن در همان خانه به خطِ بعد می‌رود (عددها یک‌تکه می‌مانند).
+// ============================================================================
+(function () {
+    if (typeof document === 'undefined' || window.__apxCardFit) return;
+    window.__apxCardFit = true;
+    var X = ':not(#_fit)';
+    var st = document.createElement('style'); st.id = 'apx-card-fit';
+    st.textContent = [
+        'body .apx-li' + X + ' > div{white-space:normal !important;min-width:0;overflow-wrap:anywhere;}',
+        'body .apx-li' + X + ' bdi{white-space:nowrap;}',
+        'body .apx-li' + X + ' .apx-c6 bdi{display:inline-block;direction:ltr;font-weight:700;}',
+        'body .apx-li' + X + ' .apx-c6 small{line-height:1.3;}',
+        'body .apx-dir' + X + ' .product-card > div,body .apx-dir' + X + ' .person-card > div{min-width:0;}',
+        'body .apx-dir' + X + ' .apx-dval,body .apx-dir' + X + ' .apx-dprice,body .apx-dir' + X + ' .apx-did,body .apx-dir' + X + ' .apx-dtag{white-space:normal !important;overflow-wrap:anywhere;}',
+        'body .apx-dir' + X + ' .apx-dval bdi,body .apx-dir' + X + ' .apx-dprice bdi{white-space:nowrap;}',
+        'body .apx-dir' + X + ' .apx-dval small,body .apx-dir' + X + ' .apx-dprice small{line-height:1.3;}',
+        'body .apx-fl' + X + ' .apx-fv,body .apx-fl' + X + ' .apx-fid{white-space:normal !important;min-width:0;overflow-wrap:anywhere;}',
+        'body .apx-fl' + X + ' .apx-fv bdi{white-space:nowrap;}',
+        // هدرِ امور مالی (عنوان + تب‌ها) در صفحهٔ ستونی فشرده نشود؛ قبلاً پایینِ تب‌ها زیرِ محتوا می‌رفت (در حالتِ روشن دیده می‌شد)
+        'body section.apx-fh-on' + X + ' > .apx-fh,body .apx-fh-tabbar' + X + '{flex-shrink:0 !important;}',
+        '@media (max-width:600px){body .apx-fl' + X + ' .apx-fv2 bdi{font-size:12px !important;white-space:normal;overflow-wrap:anywhere;}body .apx-fl' + X + ' .apx-fv2 small{font-size:10.5px !important;}}'
+    ].join('\n');
+    (document.head || document.documentElement).appendChild(st);
 })();

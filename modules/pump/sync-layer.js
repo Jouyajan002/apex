@@ -1330,6 +1330,18 @@
     // نرخ‌های مرجعِ ارز) هنگامِ pull. برخلافِ نسخهٔ قبل (که این‌ها فقط یک‌بار در مهاجرت
     // آپلود می‌شدند و هرگز دانلود نمی‌شدند)، از این پس کاملاً دوطرفه و زنده سینک می‌شوند:
     // مقدارِ هر کلید مستقیماً در همان کلیدِ localStorage نوشته می‌شود (نه در یک آرایه).
+    // (2.1.41) مقدارهای پیش‌فرضِ «اطلاعاتِ فروشگاه» (پیش از آن‌که کاربر چیزی بنویسد)
+    var DEF_INFO = {
+        storeName: { '': 1, 'فروشگاه من': 1, 'پمپ استیشن من': 1 },
+        storePhone: { '': 1, '۰۷۸۰۰۰۰۰۰۰': 1 },
+        storeAddress: { '': 1, 'کابل، افغانستان': 1 },
+        storeOwner: { '': 1, 'مدیر سیستم': 1 }
+    };
+    function untouchedSettings(raw) {
+        var v = null; try { v = JSON.parse(raw); } catch (e) { return false; }
+        if (!v || typeof v !== 'object') return true;
+        return ['storeName', 'storePhone', 'storeAddress'].every(function (f) { return !!DEF_INFO[f][String(v[f] == null ? '' : v[f]).trim()]; });
+    }
     function applySettingsIncoming(recs, snap, myDev) {
         snap[STORE_SETTINGS_TABLE] = snap[STORE_SETTINGS_TABLE] || {};
         var applied = 0;
@@ -1338,13 +1350,20 @@
             var k = (r.data && r.data.key) || stripDevice(r.record_id);
 
             // echo: تغییری که خودِ این دستگاه فرستاده — فقط snapshot را هم‌تراز کن.
+            // (2.1.41) مگر این‌که این دستگاه آن را دیگر ندارد (پس از «خروج از حساب» و ورودِ دوباره روی همین
+            //  دستگاه همه‌چیز پاک شده و snapshot هم خالی است): آن‌وقت این «بازیابی» است، نه پژواک — مثلِ
+            //  جدول‌های دادهٔ کسب‌وکار. قبلاً «اطلاعاتِ فروشگاه» (نام، تماس…) برنمی‌گشت و پیش‌فرض می‌ماند.
             if (r.device_key === myDev) {
                 if (clIsKey(k)) {   // (APEX) ردیفِ تاریخچه: همان هشِ مستقل از ترتیب
                     snap[STORE_SETTINGS_TABLE][k] = { rid: r.record_id, h: (r.deleted_at ? '' : clHash(r.data)), rev: r.revision, u: r.updated_at, deleted: !!r.deleted_at };
                     return;
                 }
-                snap[STORE_SETTINGS_TABLE][k] = { rid: r.record_id, h: recHash(r.data), rev: r.revision, u: r.updated_at };
-                return;
+                var _kn0 = snap[STORE_SETTINGS_TABLE][k], _loc0 = LS_get(k);
+                var _restore = !r.deleted_at && r.data && k && !(_kn0 && _kn0.u) && (_loc0 == null || (k === 'settings' && untouchedSettings(_loc0)));
+                if (!_restore) {
+                    snap[STORE_SETTINGS_TABLE][k] = { rid: r.record_id, h: recHash(r.data), rev: r.revision, u: r.updated_at };
+                    return;
+                }
             }
             // حلِ تعارض: نسخهٔ دریافتی وقتی برنده است که از آخرین نسخهٔ شناخته‌شده جدیدتر باشد.
             var known = snap[STORE_SETTINGS_TABLE][k];
@@ -1368,6 +1387,14 @@
                 if (incomingVal && typeof incomingVal === 'object' && !Array.isArray(incomingVal)) {
                     var localVal = null; try { localVal = JSON.parse(LS_get(k) || 'null'); } catch (e) {}
                     if (localVal && typeof localVal === 'object') {
+                        // (2.1.41) «اطلاعاتِ فروشگاه»: فیلدهایی که در نسخهٔ دریافتی نیستند از نسخهٔ محلی بمانند
+                        //  (مثلاً خزانهٔ پیش‌فرض یا متنِ بل)، تا نسخهٔ ناقص همه را پاک نکند. فیلدهای دریافتی برنده‌اند.
+                        if (k === 'settings' && !Array.isArray(localVal)) {
+                            for (var sk in localVal) { if (Object.prototype.hasOwnProperty.call(localVal, sk) && !Object.prototype.hasOwnProperty.call(incomingVal, sk)) incomingVal[sk] = localVal[sk]; }
+                            ['storeName', 'storePhone', 'storeAddress', 'storeOwner'].forEach(function (f) {
+                                if (DEF_INFO[f][String(incomingVal[f] == null ? '' : incomingVal[f]).trim()] && !DEF_INFO[f][String(localVal[f] == null ? '' : localVal[f]).trim()]) incomingVal[f] = localVal[f];
+                            });
+                        }
                         HEAVY_SETTING_FIELDS.forEach(function (f) {
                             if (localVal[f] != null && incomingVal[f] == null) incomingVal[f] = localVal[f];
                         });
