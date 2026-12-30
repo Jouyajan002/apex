@@ -190,6 +190,12 @@ jobs:
           sed -i "s/versionCode .*/versionCode ${{ steps.ver.outputs.vcode }}/" "$G"
           sed -i "s/versionName .*/versionName \"${{ steps.ver.outputs.vname }}\"/" "$G"
           grep -n "versionCode\|versionName" "$G"
+          # موتورِ جاوااسکریپتِ کارِ پس‌زمینه (فایلِ aar داخلِ بستهٔ background-runner)
+          AAR=$(ls node_modules/@capacitor/background-runner/android/src/main/libs/*.aar 2>/dev/null | head -1)
+          if [ -n "$AAR" ]; then
+            printf '\nrepositories {\n    flatDir {\n        dirs "../../node_modules/@capacitor/background-runner/android/src/main/libs"\n    }\n}\n' >> "$G"
+            echo "موتورِ پس‌زمینه: $AAR"
+          fi
 
       - name: کلیدِ امضای ثابت
         if: steps.has.outputs.skip == '0'
