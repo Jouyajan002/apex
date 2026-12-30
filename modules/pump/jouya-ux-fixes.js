@@ -8808,7 +8808,7 @@ setTimeout(function () {
         // (2.1.38) دسکتاپ/ویب: همان کارت‌ها در چند ستونِ منعطف، کارتِ موجودی و جستجو هم‌عرضِ فهرست
         'body.apx-tdesk .apx-ts-add{display:none!important;}' +
         'body.apx-tmob.apx-tdesk #financial:not(#_y) #cash-boxes-list > div{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))!important;gap:14px!important;}' +
-        'body.apx-tdesk #apx-tsum,body.apx-tdesk #apx-tsrch,body.apx-tmob.apx-tdesk #financial:not(#_y) #cash-boxes-list{max-width:1280px;margin-left:auto!important;margin-right:auto!important;box-sizing:border-box;}' +
+        'body.apx-tdesk #apx-tsum,body.apx-tdesk #apx-tsrch,body.apx-tmob.apx-tdesk #financial:not(#_y) #cash-boxes-list{max-width:none!important;width:auto!important;margin-left:0!important;margin-right:0!important;box-sizing:border-box;}' +
         'body.apx-tdesk #apx-tsum{margin-top:14px;}' +
         '@media (min-width:1100px){body.apx-tdesk .apx-ts-col{flex:1 1 22%;}}' +
         'body.apx-tmob.apx-tdesk #financial:not(#_y) #cash-boxes-list .fin-cb-card{min-height:76px;transition:box-shadow .15s,transform .15s;}' +
@@ -9002,4 +9002,144 @@ setTimeout(function () {
     }
     var n = 0, tm = setInterval(function () { if (wrap() || ++n > 60) clearInterval(tm); }, 500);
     wrap();
+})();
+
+// ============================================================================
+// (2.1.40) «انتقال پول» در تبِ خزانه‌ها: به‌جای پنلِ پایینِ صفحه، مثلِ فورمِ «ثبت شخص» و «ثبت جنس»
+//  یک صفحهٔ جدا با دکمهٔ برگشت باز می‌شود (در موبایل صفحهٔ کامل؛ در کمپیوتر و وب پنجره، مثلِ
+//  دیگر فورم‌ها). همان فیلدها و همان توابعِ قبلی (finCashboxTransferRecalc / executeFinCashboxTransfer)
+//  به کار می‌روند؛ فقط جای نمایش و ظاهرِ آن‌ها عوض شده است. هیچ منطقِ ثبت یا محاسبه تغییر نکرده.
+// ============================================================================
+(function () {
+    if (typeof document === 'undefined' || window.__apxTrfPage) return;
+    window.__apxTrfPage = true;
+    var SID = 'apx-fin-transfer';
+    var S = { open: false, mov: [] };
+    function $(i) { return document.getElementById(i); }
+
+    // در کمپیوتر و وب، مثلِ دیگر فورم‌ها پنجره باشد
+    try {
+        var _ids = window._apexDlgIds;
+        if (typeof _ids === 'function') window._apexDlgIds = function () { var r = _ids.apply(this, arguments) || {}; r[SID] = 1; return r; };
+    } catch (e) {}
+
+    function css() {
+        if ($('apx-trf-css')) return;
+        var st = document.createElement('style'); st.id = 'apx-trf-css';
+        st.textContent =
+            '#' + SID + ' .apx-trf-radios{display:flex;align-items:center;gap:18px;padding:0 4px;min-height:46px;}' +
+            '#' + SID + ' .apx-trf-radios label{display:inline-flex!important;align-items:center;gap:6px;cursor:pointer;font-weight:600;margin:0!important;}' +
+            '#' + SID + ' .apx-trf-radios input{width:18px;height:18px;margin:0;}' +
+            '#' + SID + ' .apx-trf-cap{font-size:12px;font-weight:600;opacity:.75;margin:6px 6px -4px;}' +
+            '#' + SID + ' .bill-field select,#' + SID + ' .bill-field input[type=number],#' + SID + ' .bill-field input[type=text]{width:100%;min-width:0;}' +
+            '#' + SID + ' #fin-cb-tx-result{font-weight:800;}';
+        document.head.appendChild(st);
+    }
+
+    function ensure() {
+        var s = $(SID); if (s) return s;
+        var ref = $('person-form') || document.querySelector('main .section');
+        if (!ref || !ref.parentNode) return null;
+        css();
+        s = document.createElement('section'); s.id = SID; s.className = 'section';
+        s.innerHTML =
+            '<div class="bill-form"><div class="bill-layout">' +
+            '<div class="bill-header-bar"><button type="button" class="btn-back-header" title="برگشت"><i class="fas fa-arrow-right"></i></button>' +
+            '<h3 class="bill-header-title">انتقال پول بین خزانه‌ها</h3></div>' +
+            '<div class="bill-body"><div class="apex-stack" id="apx-trf-stack"></div>' +
+            '<div class="bill-footer"><span class="bill-footer-actions">' +
+            '<button type="button" class="bill-btn-save" id="apx-trf-save"><i class="fas fa-paper-plane"></i> انتقال مبلغ</button>' +
+            '<button type="button" class="bill-btn-cancel" id="apx-trf-cancel"><i class="fas fa-times"></i> لغو</button>' +
+            '</span></div></div></div></div>';
+        ref.parentNode.insertBefore(s, ref.nextSibling);
+        s.querySelector('.btn-back-header').addEventListener('click', function () { close(); });
+        $('apx-trf-cancel').addEventListener('click', function () { close(); });
+        $('apx-trf-save').addEventListener('click', function () { if (typeof executeFinCashboxTransfer === 'function') executeFinCashboxTransfer(); });
+        return s;
+    }
+
+    function take(el, dest, cls) {
+        if (!el || !dest) return;
+        S.mov.push({ el: el, parent: el.parentNode, next: el.nextSibling, style: el.getAttribute('style'), cls: cls || '' });
+        el.removeAttribute('style');
+        if (cls) el.classList.add(cls);
+        dest.appendChild(el);
+    }
+    function restore() {
+        for (var i = S.mov.length - 1; i >= 0; i--) {
+            var m = S.mov[i];
+            try {
+                if (m.cls) m.el.classList.remove(m.cls);
+                if (m.style != null) m.el.setAttribute('style', m.style); else m.el.removeAttribute('style');
+                if (m.parent) m.parent.insertBefore(m.el, (m.next && m.next.parentNode === m.parent) ? m.next : null);
+            } catch (e) {}
+        }
+        S.mov = [];
+    }
+    function field(stack, icon, cap) {
+        if (cap) { var c = document.createElement('div'); c.className = 'apx-trf-cap'; c.textContent = cap; stack.appendChild(c); }
+        var f = document.createElement('div'); f.className = 'bill-field bill-field-icononly';
+        f.innerHTML = '<i class="fas ' + icon + ' bill-field-icon"></i>';
+        stack.appendChild(f); return f;
+    }
+
+    function build() {
+        var st = $('apx-trf-stack'); if (!st) return false;
+        st.innerHTML = '';
+        var from = $('fin-cb-tx-from'), to = $('fin-cb-tx-to');
+        if (!from || !to || !$('fin-cb-tx-amount')) return false;
+        take(from, field(st, 'fa-university', 'از خزانه (مبدأ)'), 'bill-inline-input');
+        if ($('fin-cb-tx-from-currency')) take($('fin-cb-tx-from-currency'), field(st, 'fa-coins'), 'bill-inline-input');
+        take($('fin-cb-tx-amount'), field(st, 'fa-money-bill-wave'));
+        take(to, field(st, 'fa-university', 'به خزانه (مقصد)'), 'bill-inline-input');
+        if ($('fin-cb-tx-to-currency')) take($('fin-cb-tx-to-currency'), field(st, 'fa-coins'), 'bill-inline-input');
+        if ($('fin-cb-tx-rate')) take($('fin-cb-tx-rate'), field(st, 'fa-percent', 'معادل / نرخ روز (اگر ارزها فرق دارند)'));
+        var op = document.querySelector('input[name="fin-cb-tx-op"]');
+        var rg = op && op.closest('div');
+        if (rg && rg.id !== 'fin-cashbox-transfer-panel') { var rf = field(st, 'fa-calculator'); take(rg, rf, 'apx-trf-radios'); }
+        if ($('fin-cb-tx-result')) take($('fin-cb-tx-result'), field(st, 'fa-equals', 'مبلغ نهایی (در خزانهٔ مقصد)'));
+        if ($('fin-cb-tx-date')) take($('fin-cb-tx-date'), field(st, 'fa-calendar-alt', 'تاریخ و ساعت انتقال'));
+        return true;
+    }
+
+    function goBack() {
+        try { showSection('financial'); } catch (e) {}
+        setTimeout(function () { try { if (typeof switchFinancialTab === 'function') switchFinancialTab('cashbox'); } catch (e) {} }, 100);
+    }
+    function close() {
+        var p = $('fin-cashbox-transfer-panel');
+        restore();
+        if (p) p.style.display = 'none';
+        var was = S.open; S.open = false;
+        var s = $(SID);
+        if (was || (s && s.classList.contains('active'))) goBack();
+    }
+
+    function install() {
+        var orig = window.toggleFinCashboxTransferPanel;
+        if (typeof orig !== 'function' || orig.__apxTrf) return !!(orig && orig.__apxTrf);
+        var w = function () {
+            var p = $('fin-cashbox-transfer-panel');
+            var s0 = $(SID);
+            if (S.open && s0 && s0.classList.contains('active')) { close(); return; }   // بستن (لغو، برگشت یا پس از ثبتِ موفق)
+            if (S.open) { restore(); S.open = false; }                                   // صفحه رها شده بود → از نو
+            if (!p) return orig.apply(this, arguments);
+            var s = ensure();
+            if (!s) return orig.apply(this, arguments);
+            p.style.display = 'none';
+            var r = orig.apply(this, arguments);              // همان پرکردنِ فهرستِ خزانه‌ها و پاک‌کردنِ فیلدها
+            p.style.display = 'none';                          // پنلِ پایینِ صفحه دیگر نشان داده نمی‌شود
+            try { var fo = $('fin-cb-tx-from'), to = $('fin-cb-tx-to'); if (fo && fo.options[0]) fo.options[0].text = 'خزانهٔ مبدأ را انتخاب کنید'; if (to && to.options[0]) to.options[0].text = 'خزانهٔ مقصد را انتخاب کنید'; } catch (e) {}
+            try { if (typeof finCashboxTransferRecalc === 'function') finCashboxTransferRecalc(); } catch (e) {}
+            if (!build()) { restore(); p.style.display = 'block'; return r; }
+            S.open = true;
+            try { showSection(SID); } catch (e) {}
+            try { var b = s.querySelector('.bill-body'); if (b) b.scrollTop = 0; window.scrollTo(0, 0); } catch (e) {}
+            return r;
+        };
+        w.__apxTrf = true;
+        window.toggleFinCashboxTransferPanel = w;
+        return true;
+    }
+    if (!install()) { var n = 0, iv = setInterval(function () { if (install() || ++n > 60) clearInterval(iv); }, 500); }
 })();
