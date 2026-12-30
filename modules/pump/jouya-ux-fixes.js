@@ -6244,6 +6244,8 @@ setTimeout(function () {
         muteExp = true;
         try {
             var cat0 = $('filter-expense-category'); if (cat0 && cat0.options[0] && cat0.options[0].value === 'all' && cat0.options[0].text !== 'همه کتگوری‌ها') cat0.options[0].text = 'همه کتگوری‌ها';
+            // (2.1.39) دورهٔ «همه»: فیلترِ تاریخ خالی بماند (پرشدنِ خودکارِ فیلدِ تاریخ با «امروز» همهٔ مصارف را پنهان می‌کرد)
+            if (expMode === 0) { var _f0 = $('filter-expense-from'), _t0 = $('filter-expense-to'); if (_f0 && _f0.value) _f0.value = ''; if (_t0 && _t0.value) _t0.value = ''; }
             try { if (typeof filterExpenses === 'function') filterExpenses(); } catch (e) {}
             var rs = Array.prototype.slice.call(document.querySelectorAll('#expenses-table tbody tr.product-card-row')).filter(real);
             var vis = rs.map(function (r) { return r.style.display !== 'none'; });
@@ -6252,8 +6254,31 @@ setTimeout(function () {
             if (q) { try { searchExpensesList(q); } catch (e) {} rs.forEach(function (r, i) { r.style.display = (vis[i] && r.style.display !== 'none') ? '' : 'none'; }); }
             var srt = bar.querySelector('select[aria-label="مرتب‌سازی"]');
             if (srt && srt.value && srt.value !== 'date-desc') { try { sortExpensesList(srt.value); } catch (e) {} }
+            // ترتیبِ پایه (همان ترتیبِ انتخاب‌شده) برای برگشت پس از پاک‌کردنِ جستجو
+            Array.prototype.slice.call(document.querySelectorAll('#expenses-table tbody tr.product-card-row')).filter(real).forEach(function (r, i) { r.__apxBase = i; });
+            expRank(rs, q);
             count(bar, rs.filter(function (r) { return r.style.display !== 'none'; }).length, rs.length, 'مصرف');
         } finally { setTimeout(function () { muteExp = false; }, 0); }
+    }
+
+    // (2.1.39) ترتیبِ نتایجِ جستجوی مصارف: نزدیک‌ترین نتیجه‌ها بالا (مثلاً همان مبلغِ دقیق یا همان شخص)،
+    //  هم‌امتیازها به همان ترتیبِ انتخاب‌شده؛ با پاک‌شدنِ جستجو ترتیبِ قبلی برمی‌گردد. فقط جای ردیف‌ها عوض می‌شود.
+    function expRank(rs, q) {
+        var tb = document.querySelector('#expenses-table tbody'); if (!tb || !rs.length) return;
+        if (rs.some(function (r) { return r.__apxBase === undefined || r.parentNode !== tb; })) return;
+        var cur0 = Array.prototype.slice.call(tb.querySelectorAll('tr.product-card-row')).filter(real);
+        if (cur0.length !== rs.length) return;
+        var want = rs.slice().sort(function (a, b) {
+            if (q) {
+                var va = a.style.display !== 'none', vb = b.style.display !== 'none';
+                if (va !== vb) return va ? -1 : 1;
+                if (va) { var d = (b.__apxScore || 0) - (a.__apxScore || 0); if (d) return d; }
+            }
+            return a.__apxBase - b.__apxBase;
+        });
+        if (want.every(function (r, i) { return r === cur0[i]; })) return;
+        var anchor = cur0[cur0.length - 1].nextSibling;
+        want.forEach(function (r) { tb.insertBefore(r, anchor); });
     }
 
     // (2.1.37) مسیرِ سریعِ جستجوی مصارف: فیلترها همان نتیجهٔ قبلی‌اند؛ فقط جستجو دوباره اعمال می‌شود.
@@ -6268,6 +6293,7 @@ setTimeout(function () {
             var q = Q.expenses || '';
             if (q) { try { searchExpensesList(q); } catch (e) {} }
             rs.forEach(function (r) { var want = (r.__apxFv && (!q || r.style.display !== 'none')) ? '' : 'none'; if (r.style.display !== want) r.style.display = want; });
+            expRank(rs, q);
             count(bar, rs.filter(function (r) { return r.style.display !== 'none'; }).length, rs.length, 'مصرف');
         } finally { setTimeout(function () { muteExp = false; }, 0); }
     }
@@ -8579,6 +8605,26 @@ setTimeout(function () {
                 return /^[0-9.]+$/.test(nt) && (hayN.indexOf(nt) !== -1 || amt.indexOf(nt) !== -1);
             });
             row.style.display = hit ? '' : 'none';
+            // (2.1.39) امتیازِ نزدیکیِ نتیجه برای ترتیبِ نتایج (فقط ترتیبِ نمایش؛ فیلتر همان بالا است)
+            var sc = 0;
+            if (hit) {
+                var pn = e ? norm(personName(e, ps)) : '', tt = norm(row.querySelector('.product-card-name') ? row.querySelector('.product-card-name').textContent : (e && e.title) || '');
+                var amtN = parseFloat(amt); 
+                real.forEach(function (t) {
+                    var nt = t.replace(/[,٬،]/g, '');
+                    if (/^[0-9]+(\.[0-9]+)?$/.test(nt)) {
+                        if (!isNaN(amtN) && Math.abs(amtN - parseFloat(nt)) < 0.005) sc += 100;
+                        else if (amt.indexOf(nt) !== -1) sc += 20;
+                        else if (hayN.indexOf(nt) !== -1) sc += 5;
+                    } else {
+                        if (pn && pn === t) sc += 70; else if (pn && pn.indexOf(t) === 0) sc += 55; else if (pn && pn.indexOf(t) !== -1) sc += 40;
+                        if (tt && tt.indexOf(t) === 0) sc += 35; else if (tt && tt.indexOf(t) !== -1) sc += 25;
+                        if (hay.indexOf(t) !== -1) sc += 5;
+                    }
+                });
+                if (real.length > 1 && ((pn && pn.indexOf(raw) !== -1) || (tt && tt.indexOf(raw) !== -1))) sc += 20;
+            }
+            row.__apxScore = sc;
         });
     };
 })();
