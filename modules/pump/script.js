@@ -12120,6 +12120,42 @@ function updateHeaderInfo() {
     } catch(e) { console.error('updateHeaderInfo error:', e); }
 }
 
+/**
+ * (2.1.42) رنگ‌های خوانا برای بل‌ها و رسیدها، بر اساسِ «رنگ اصلی» و «رنگ تأکید»ِ تنظیمات بل.
+ *  وقتی رنگِ اصلی یا تأکید خیلی روشن (یا خیلی تیره) انتخاب شود، متن‌ها و آیکن‌هایی که رویِ همان
+ *  رنگ یا رویِ زمینهٔ سفید نشسته‌اند دیده نمی‌شدند. این تابع برای هر جا رنگِ با کنتراستِ کافی
+ *  می‌دهد؛ اگر رنگِ انتخابی خودش خوانا باشد، همان رنگ می‌ماند (ظاهرِ بل‌های فعلی عوض نمی‌شود).
+ */
+function _apexBillInk(navy, gold) {
+    function rgb(hex) {
+        var h = String(hex || '').replace('#', '').trim();
+        if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+        var r = parseInt(h.substr(0, 2), 16), g = parseInt(h.substr(2, 2), 16), b = parseInt(h.substr(4, 2), 16);
+        return (isNaN(r) || isNaN(g) || isNaN(b)) ? null : [r, g, b];
+    }
+    function lum(hex) {
+        var c = rgb(hex); if (!c) return null;
+        var a = c.map(function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+        return 0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2];
+    }
+    function ratio(x, y) {
+        var a = lum(x), b = lum(y); if (a === null || b === null) return 21;
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    }
+    var DARK = '#1a2533', WHITE = '#ffffff';
+    function on(bg) { return ratio(bg, WHITE) >= ratio(bg, DARK) ? WHITE : DARK; }
+    var onPrimary = on(navy), onAccent = on(gold);
+    return {
+        onPrimary: onPrimary,
+        onAccent: onAccent,
+        primaryText: ratio(navy, WHITE) >= 3 ? navy : DARK,                 // رنگِ اصلی رویِ زمینهٔ سفید
+        accentText: ratio(gold, WHITE) >= 2.2 ? gold : DARK,                // رنگِ تأکید رویِ زمینهٔ سفید
+        accentOnPrimary: ratio(gold, navy) >= 2.2 ? gold : onPrimary,       // رنگِ تأکید رویِ زمینهٔ رنگِ اصلی
+        ring: onPrimary === WHITE ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.10)',
+        line: onPrimary === WHITE ? 'rgba(255,255,255,0.55)' : 'rgba(0,0,0,0.35)'
+    };
+}
+
 // ==================== تابع تولید HTML بل جویا (طراحی A4) ====================
 // ── «بیلانس قبلی» برای چاپِ بل (فقط نمایش؛ هیچ چیزی ذخیره نمی‌شود) ──────────────
 //  بیلانسِ لحظه‌ایِ شخص به ارزِ همین بل از دفترِ حساب (buildPersonLedger)، منهای اثرِ خودِ همین بل.
@@ -12226,11 +12262,11 @@ function generateProfessionalInvoiceHTML(transaction, settings, printSettings) {
     // نوع و اندازهٔ فونت (اختیاری از تنظیمات)
     var _fontMap = {
         vazirmatn: "'Estedad', 'Vazirmatn', Tahoma, Arial, sans-serif",   // پیش‌فرض: استعداد
-        tahoma: "Tahoma, 'Estedad', 'Vazirmatn', Arial, sans-serif",
-        arial: "Arial, 'Estedad', 'Vazirmatn', Helvetica, sans-serif",
-        times: "'Times New Roman', 'Estedad', 'Vazirmatn', serif",
-        courier: "'Courier New', 'Estedad', 'Vazirmatn', monospace",
-        nazanin: "'B Nazanin', 'Nazanin', 'Estedad', 'Vazirmatn', Tahoma, serif"
+        tahoma: "Tahoma, 'Segoe UI', sans-serif",
+        arial: "Arial, Helvetica, sans-serif",
+        times: "'Times New Roman', Times, serif",
+        courier: "'Courier New', Courier, monospace",
+        nazanin: "'B Nazanin', 'Nazanin', 'Times New Roman', serif"
     };
     var fontFamily = _fontMap[S.billFontFamily] || _fontMap.vazirmatn;
     var baseFont = parseFloat(S.billBaseFontSize) || (isThermal ? 10 : 12);   // px
@@ -12490,6 +12526,22 @@ function generateProfessionalInvoiceHTML(transaction, settings, printSettings) {
         }
         return out;
     }
+
+    // (2.1.42) خوانایی در هر رنگِ بل + فاصلهٔ خطوطِ پاورقی در چاپ (فقط رنگ/فاصله؛ چیدمان همان است)
+    try {
+        var _ink = _apexBillInk(navy, gold);
+        css += '.items thead th{color:' + _ink.onPrimary + ';}' +
+               '.tot-row .t-lbl{color:' + _ink.onPrimary + ';}' +
+               '.tot-row.hl .t-lbl{color:' + _ink.onAccent + ';}' +
+               '.hdr-name,.hdr-logo-en,.info-line .lbl,.items .c-num{color:' + _ink.primaryText + ';}' +
+               '.hdr-name-en,.hdr-diamond{color:' + _ink.accentText + ';}' +
+               '.hdr-logo-ph{color:' + _ink.accentOnPrimary + ';}' +
+               '.ft-thanks .t2{color:' + _ink.accentOnPrimary + ';}' +
+               '.ft-line i{color:' + _ink.onPrimary + ';background:' + _ink.ring + ';flex:0 0 auto;}' +
+               '.ft-thanks .t1,.ft-thanks .t2,.ft-line,.note-box .note-txt{line-height:1.6;}' +
+               '.ft-thanks .t2{margin-top:3px;}' +
+               '.ft-lines{gap:' + (isThermal ? '5px' : '5px') + ';}';
+    } catch (e) {}
 
     // ---- HTML ----
     var html = '<!DOCTYPE html><html dir="rtl" lang="fa"><head><meta charset="UTF-8"><title>' + docTitle + ' ' + esc(billNum) + '</title><style>' + css + '</style></head><body>' +
@@ -14060,7 +14112,7 @@ if (typeof window !== 'undefined') window.__jouyaUseInAppPreview = __jouyaUseInA
 function __jouyaMaybeMobilePreview(rawHtml, titleName) {
     if (!__jouyaUseInAppPreview()) return false;
     var bh = '';
-    try { bh = (location && location.href) ? location.href.replace(/[?#].*$/, '').replace(/[^\/]*$/, '') : ''; } catch (e) { bh = ''; }
+    try { bh = (location && location.href) ? ((typeof document !== 'undefined' && document.baseURI) || location.href).replace(/[?#].*$/, '').replace(/[^\/]*$/, '') : ''; } catch (e) { bh = ''; }
     var ah = (bh ? ('<base href="' + bh + '">') : '')
         + '<link rel="stylesheet" href="assets/css/all.min.css">'
         + '<link rel="stylesheet" href="assets/fonts/estedad.css"><link rel="stylesheet" href="assets/fonts/vazirmatn.css">';
@@ -14102,7 +14154,7 @@ function __openPrintPreview(rawHtml, opts) {
     var assetsHead = '';
     if (opts.assets) {
         var baseHref = '';
-        try { baseHref = (location && location.href) ? location.href.replace(/[?#].*$/, '').replace(/[^\/]*$/, '') : ''; } catch (e) { baseHref = ''; }
+        try { baseHref = (location && location.href) ? ((typeof document !== 'undefined' && document.baseURI) || location.href).replace(/[?#].*$/, '').replace(/[^\/]*$/, '') : ''; } catch (e) { baseHref = ''; }
         assetsHead = (baseHref ? ('<base href="' + baseHref + '">') : '')
             + '<link rel="stylesheet" href="assets/css/all.min.css">'
             + '<link rel="stylesheet" href="assets/fonts/estedad.css"><link rel="stylesheet" href="assets/fonts/vazirmatn.css">';
@@ -14767,11 +14819,11 @@ function generatePersonReport(personId) {
     var navyDark = _shade(navy, -18);
     var _fontMap = {
         vazirmatn: "'Estedad', 'Vazirmatn', Tahoma, Arial, sans-serif",   // پیش‌فرض: استعداد
-        tahoma: "Tahoma, 'Estedad', 'Vazirmatn', Arial, sans-serif",
-        arial: "Arial, 'Estedad', 'Vazirmatn', Helvetica, sans-serif",
-        times: "'Times New Roman', 'Estedad', 'Vazirmatn', serif",
-        courier: "'Courier New', 'Estedad', 'Vazirmatn', monospace",
-        nazanin: "'B Nazanin', 'Nazanin', 'Estedad', 'Vazirmatn', Tahoma, serif"
+        tahoma: "Tahoma, 'Segoe UI', sans-serif",
+        arial: "Arial, Helvetica, sans-serif",
+        times: "'Times New Roman', Times, serif",
+        courier: "'Courier New', Courier, monospace",
+        nazanin: "'B Nazanin', 'Nazanin', 'Times New Roman', serif"
     };
     var fontFamily = _fontMap[S.billFontFamily] || _fontMap.vazirmatn;
     var baseFont = parseFloat(S.billBaseFontSize) || 12;
@@ -15174,7 +15226,7 @@ function generatePersonReport(personId) {
 
     // مسیرِ پایه برای بارگذاریِ فونت و آیکن‌ها در پنجرهٔ گزارش
     var baseHref = '';
-    try { baseHref = (location && location.href) ? location.href.replace(/[?#].*$/, '').replace(/[^\/]*$/, '') : ''; } catch (e) { baseHref = ''; }
+    try { baseHref = (location && location.href) ? ((typeof document !== 'undefined' && document.baseURI) || location.href).replace(/[?#].*$/, '').replace(/[^\/]*$/, '') : ''; } catch (e) { baseHref = ''; }
 
     const html = `<!DOCTYPE html>
 <html dir="rtl" lang="fa">
@@ -15535,11 +15587,11 @@ function generateCashboxReport(cashboxId) {
     var navyDark = _shade(navy, -18);
     var _fontMap = {
         vazirmatn: "'Estedad', 'Vazirmatn', Tahoma, Arial, sans-serif",   // پیش‌فرض: استعداد
-        tahoma: "Tahoma, 'Estedad', 'Vazirmatn', Arial, sans-serif",
-        arial: "Arial, 'Estedad', 'Vazirmatn', Helvetica, sans-serif",
-        times: "'Times New Roman', 'Estedad', 'Vazirmatn', serif",
-        courier: "'Courier New', 'Estedad', 'Vazirmatn', monospace",
-        nazanin: "'B Nazanin', 'Nazanin', 'Estedad', 'Vazirmatn', Tahoma, serif"
+        tahoma: "Tahoma, 'Segoe UI', sans-serif",
+        arial: "Arial, Helvetica, sans-serif",
+        times: "'Times New Roman', Times, serif",
+        courier: "'Courier New', Courier, monospace",
+        nazanin: "'B Nazanin', 'Nazanin', 'Times New Roman', serif"
     };
     var fontFamily = _fontMap[S.billFontFamily] || _fontMap.vazirmatn;
     var baseFont = parseFloat(S.billBaseFontSize) || 12;
@@ -30796,6 +30848,11 @@ function _generateReceiptSlipHTML(tx, settings) {
     // ---- رنگ‌های دیزاین از تنظیماتِ بلِ خرید/فروش ----
     var navy = S.billPrimaryColor || '#1b2a4a';
     var gold = S.billAccentColor  || '#c8963c';
+    // (2.1.42) خوانایی در هر رنگِ اصلی/تأکید + همان فونتِ انتخاب‌شده در «تنظیمات بل»
+    var _sk = { onPrimary: '#fff', primaryText: navy, line: 'rgba(255,255,255,0.55)' };
+    try { if (typeof _apexBillInk === 'function') _sk = _apexBillInk(navy, gold); } catch (e) {}
+    var _slipFonts = { tahoma: "Tahoma, 'Segoe UI', sans-serif", arial: "Arial, Helvetica, sans-serif", times: "'Times New Roman', Times, serif", courier: "'Courier New', Courier, monospace", nazanin: "'B Nazanin', 'Nazanin', 'Times New Roman', serif" };
+    var _slipFont = _slipFonts[S.billFontFamily] || "Estedad, 'Vazirmatn', Tahoma, Arial, sans-serif";
 
     // ---- مشخصاتِ پمپ استیشن از تنظیماتِ بل (لوگو/آدرس/نام/تلفن) ----
     var storeName    = S.billStoreName || S.storeName    || 'نام پمپ استیشن';
@@ -30854,43 +30911,43 @@ function _generateReceiptSlipHTML(tx, settings) {
     body { margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .no-print { display: none !important; }
 }
-body { font-family: Estedad, 'Vazirmatn', Tahoma, Arial, sans-serif; font-size: 12px; color: #1a2533; background: #eef2f7; direction: rtl; padding: 10mm; }
+body { font-family: ${_slipFont}; font-size: 12px; color: #1a2533; background: #eef2f7; direction: rtl; padding: 10mm; }
 .slp-wrap { background: #fff; border-radius: 10px; overflow: hidden; max-width: 210mm; margin: 0 auto; box-shadow: 0 2px 10px rgba(0,0,0,0.08); }
 
 /* ---- هدر ---- */
-.slp-head { position: relative; background: ${navy}; color: #fff; display: flex; align-items: center; min-height: 96px; overflow: hidden; }
+.slp-head { position: relative; background: ${navy}; color: ${_sk.onPrimary}; display: flex; align-items: center; min-height: 96px; overflow: hidden; }
 .slp-head-logo { position: relative; z-index: 3; width: 210px; min-height: 96px; display: flex; align-items: center; justify-content: center; padding: 10px 14px; }
 .slp-head-logo img { max-height: 66px; max-width: 150px; object-fit: contain; }
-.slp-logo-text { font-size: 30px; font-weight: 900; color: #fff; letter-spacing: 1px; }
+.slp-logo-text { font-size: 30px; font-weight: 900; color: ${_sk.onPrimary}; letter-spacing: 1px; }
 .slp-accent { position: absolute; top: 0; bottom: 0; right: 178px; width: 74px; background: ${gold}; transform: skewX(-20deg); z-index: 2; }
 .slp-accent2 { position: absolute; top: 0; bottom: 0; right: 150px; width: 30px; background: #fff; opacity: .12; transform: skewX(-20deg); z-index: 2; }
 .slp-head-title { flex: 1; text-align: center; z-index: 3; }
 .slp-head-title h1 { font-size: 30px; font-weight: 900; letter-spacing: 1px; }
 .slp-head-meta { z-index: 3; padding: 12px 16px; display: flex; flex-direction: column; gap: 7px; }
-.slp-meta-box { border: 1px solid rgba(255,255,255,0.55); border-radius: 7px; padding: 6px 12px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.slp-meta-box { border: 1px solid ${_sk.line}; border-radius: 7px; padding: 6px 12px; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .slp-meta-box span { font-weight: 800; }
 
 /* ---- بدنه ---- */
 .slp-body { display: flex; gap: 22px; padding: 18px 20px 20px; }
 .slp-col { flex: 1; min-width: 0; }
 .slp-col-head { position: relative; display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-bottom: 12px; }
-.slp-col-head .txt { color: ${navy}; font-weight: 900; font-size: 15px; }
+.slp-col-head .txt { color: ${_sk.primaryText}; font-weight: 900; font-size: 15px; }
 .slp-col-head .tab { width: 26px; height: 22px; background: ${navy}; border-radius: 5px; }
 .slp-col-head::before { content: ''; position: absolute; right: 0; bottom: -5px; width: 100%; height: 2px; background: linear-gradient(to left, ${navy}, transparent); }
 
 .slp-kv { display: flex; align-items: center; border: 1px solid #e3e8ef; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; }
-.slp-kv-label { color: ${navy}; font-weight: 800; min-width: 92px; }
+.slp-kv-label { color: ${_sk.primaryText}; font-weight: 800; min-width: 92px; }
 .slp-kv-val { flex: 1; text-align: left; color: #1a2533; font-weight: 700; word-break: break-word; }
 .slp-kv.amount { border-color: ${gold}; background: rgba(200,150,60,0.06); }
-.slp-kv.amount .slp-kv-val { color: ${navy}; font-weight: 900; }
+.slp-kv.amount .slp-kv-val { color: ${_sk.primaryText}; font-weight: 900; }
 
 .slp-store-box { border: 1px solid #e3e8ef; border-radius: 8px; padding: 16px 14px; margin-bottom: 14px; text-align: center; }
-.slp-store-name { color: ${navy}; font-weight: 900; font-size: 15px; }
+.slp-store-name { color: ${_sk.primaryText}; font-weight: 900; font-size: 15px; }
 .slp-sign-row { display: flex; gap: 12px; }
 .slp-sign { flex: 1; border: 1px solid #e3e8ef; border-radius: 8px; min-height: 92px; padding: 10px; text-align: center; color: #475569; font-weight: 700; font-size: 12px; }
 
 /* ---- فوتر ---- */
-.slp-foot { background: ${navy}; color: #fff; text-align: center; padding: 12px; font-size: 13px; font-weight: 800; }
+.slp-foot { background: ${navy}; color: ${_sk.onPrimary}; line-height: 1.6; text-align: center; padding: 12px; font-size: 13px; font-weight: 800; }
 ${_apexBillMarginCss(S, '210mm', 16, '.slp-wrap')}</style>
 </head>
 <body>
@@ -34165,7 +34222,7 @@ function _apexDigitCss(mode) {
 }
 // نشانیِ پوشهٔ برنامه (برای لینکِ estedad.css داخلِ سندهای چاپی/PDF)
 function _apexAssetBase() {
-    try { return (location && location.href) ? location.href.replace(/[?#].*$/, '').replace(/[^\/]*$/, '') : ''; } catch (e) { return ''; }
+    try { return (location && location.href) ? ((typeof document !== 'undefined' && document.baseURI) || location.href).replace(/[?#].*$/, '').replace(/[^\/]*$/, '') : ''; } catch (e) { return ''; }
 }
 // اعمال روی خودِ برنامه: <style id="apex-digit-faces"> همیشه آخرین عضوِ <head> است تا
 // پس از estedad.css بیاید و برای ارقام برنده شود.

@@ -7142,7 +7142,9 @@ setTimeout(function () {
                 var v = c.querySelector(':scope > .apx-dval');
                 if (!v) { v = document.createElement('div'); v.className = 'apx-dval'; c.insertBefore(v, act); }
                 var cls = tag === 'out' ? 'apx-grey' : tag === 'low' ? 'apx-orange' : 'apx-green';
-                v.innerHTML = '<div class="' + cls + '"><bdi dir="ltr">' + esc(fmt(st)) + '</bdi><small>' + esc(tag === 'ok' ? (unit || 'موجود') : (tag === 'low' ? 'کمبود' : 'تمام‌شده')) + '</small></div>';
+                // (2.1.42) واحدِ اصلی/فرعی همیشه نوشته شود (مثلِ لیستِ ورودی و خروجی)؛ وضعیتِ کمبود/تمام‌شده کنارِ آن در قوس
+                var _u2 = unit || (p ? String(p.unit || '').trim() : ''), _sl = tag === 'ok' ? '' : (tag === 'low' ? 'کمبود' : 'تمام‌شده');
+                v.innerHTML = '<div class="' + cls + '"><bdi dir="ltr">' + esc(fmt(st)) + '</bdi><small>' + esc(_u2 ? (_u2 + (_sl ? ' (' + _sl + ')' : '')) : (_sl || 'موجود')) + '</small></div>';
                 var pr = c.querySelector(':scope > .apx-dprice');
                 if (!pr) { pr = document.createElement('div'); pr.className = 'apx-dprice'; c.insertBefore(pr, act); }
                 var pt = String(priceTxt || '').trim();
@@ -9512,6 +9514,9 @@ setTimeout(function () {
             var p = $('fin-cashbox-transfer-panel');
             var s0 = $(SID);
             if (S.open && s0 && s0.classList.contains('active')) { close(); return; }   // بستن (لغو، برگشت یا پس از ثبتِ موفق)
+            // (2.1.42) به درخواستِ کاربر: دکمهٔ «انتقال پول» کنارِ «تبدیل ارز» همان فورمِ «انتقال پول بین خزانه‌ها»ِ
+            //  منوی سه‌نقطهٔ کارتِ خزانه را باز می‌کند (فورمِ جداگانهٔ همین دکمه دیگر استفاده نمی‌شود).
+            try { if (window.apxOpenCbTransferForm && window.apxOpenCbTransferForm()) return; } catch (e) {}
             if (S.open) { restore(); S.open = false; }                                   // صفحه رها شده بود → از نو
             if (!p) return orig.apply(this, arguments);
             var s = ensure();
@@ -9533,6 +9538,20 @@ setTimeout(function () {
     }
     if (!install()) { var n = 0, iv = setInterval(function () { if (install() || ++n > 60) clearInterval(iv); }, 500); }
 
+    // (2.1.42) فورمِ «انتقال پول بین خزانه‌ها» (همان فورمِ منوی سه‌نقطهٔ کارتِ خزانه)؛ خزانهٔ مبدأ = پیش‌فرض یا اولین،
+    //  که در خودِ فورم قابلِ تغییر است. اگر خزانه‌ای نباشد false (رفتارِ قبلی).
+    window.apxOpenCbTransferForm = function (fromId) {
+        if (typeof window.showCashboxTransferForm !== 'function' || !$('cashbox-transfer-form-section')) return false;
+        var list = []; try { list = (typeof db !== 'undefined' && db.getCashboxes && db.getCashboxes()) || []; } catch (e) {}
+        list = list.filter(function (c) { return c && c.id != null && !c.deleted && !c.deletedAt && !c._deleted; });
+        if (!list.length) return false;
+        var pick = null;
+        if (fromId != null) pick = list.filter(function (c) { return c.id == fromId; })[0] || null;
+        if (!pick) pick = list.filter(function (c) { return c.isDefault; })[0] || list[0];
+        window.showCashboxTransferForm(pick.id);
+        var sec = $('cashbox-transfer-form-section');
+        return !!(sec && (sec.classList.contains('active') || sec.getClientRects().length));
+    };
     // (2.1.41) «انتقال پول بین خزانه‌ها» از منوی سه‌نقطهٔ هر خزانه هم همین صفحه را باز کند (خزانهٔ مبدأ از پیش انتخاب)
     window.apxOpenFinTransfer = function (fromId) {
         if (!$('fin-cashbox-transfer-panel') || typeof window.toggleFinCashboxTransferPanel !== 'function' || !window.toggleFinCashboxTransferPanel.__apxTrf) return false;
@@ -9564,7 +9583,8 @@ setTimeout(function () {
         window.performCashboxAction = w;
         return true;
     }
-    if (!wrapAct()) { var n2 = 0, iv2 = setInterval(function () { if (wrapAct() || ++n2 > 60) clearInterval(iv2); }, 500); }
+    // (2.1.42) منوی سه‌نقطه دوباره فورمِ خودش (showCashboxTransferForm) را باز می‌کند؛ wrapAct نصب نمی‌شود.
+    void wrapAct;
 })();
 
 // ============================================================================
@@ -9603,6 +9623,9 @@ setTimeout(function () {
             var full = !arguments.length && !q(k);
             var r = o.apply(this, arguments);
             if (full) NAR[k] = '';
+            // (2.1.42) هر بازسازی که با متنِ جستجو (یا فهرستِ ازپیش‌فیلترشده) انجام شد، ممکن است فقط همان نتیجه را بسازد
+            //  (مثلاً برگشت از «ورودی و خروجیِ جنس»)؛ پس با تغییرِ جستجو، اول فهرستِ کامل ساخته شود.
+            else { try { var _qq = q(k); if (_qq) NAR[k] = _qq; } catch (e) {} }
             return r;
         };
         w.__apxNarL = true;
@@ -9677,4 +9700,69 @@ setTimeout(function () {
         '@media (max-width:600px){body .apx-fl' + X + ' .apx-fv2 bdi{font-size:12px !important;white-space:normal;overflow-wrap:anywhere;}body .apx-fl' + X + ' .apx-fv2 small{font-size:10.5px !important;}}'
     ].join('\n');
     (document.head || document.documentElement).appendChild(st);
+})();
+
+// ============================================================================
+// (2.1.42) ویرایشِ بلِ فروش یا خریدِ ثبت‌شده: زیرِ فیلدِ «دریافتی/پرداختی»، حسابِ فعلیِ همان شخص
+//  (در ارزِ بل، از همان دفترِ حسابِ برنامه buildPersonLedger) با رنگِ زرد نشان داده می‌شود:
+//  «قابل دریافت» یعنی شخص به ما بدهکار است، «قابل پرداخت» یعنی ما به شخص بدهکاریم.
+//  فقط نمایش است؛ هیچ محاسبه، ذخیره یا حسابی تغییر نمی‌کند. در بلِ تازه نشان داده نمی‌شود.
+// ============================================================================
+(function () {
+    if (typeof document === 'undefined' || window.__apxEditPrevBal) return;
+    window.__apxEditPrevBal = true;
+    var CFG = [
+        { sec: 'sales-form', form: 'salesForm', anchor: 'remaining-status', person: 'qs-customer', cur: 'sales-currency', side: 'sale' },
+        { sec: 'purchase-form', form: 'purchaseForm', anchor: 'purchase-remaining-status', person: 'qp-supplier', cur: 'purchase-currency', side: 'purchase' }
+    ];
+    function $(i) { return document.getElementById(i); }
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+    var st = document.createElement('style'); st.id = 'apx-edit-prevbal-css';
+    st.textContent = [
+        '.apx-prevbal{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px;padding:6px 10px;border-radius:8px;',
+        'background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.45);color:#b45309;font-size:12.5px;font-weight:600;line-height:1.5;margin-bottom:4px;box-sizing:border-box;}',
+        '.apx-prevbal i{color:#f59e0b;}',
+        '.apx-prevbal b{font-weight:800;direction:ltr;unicode-bidi:isolate;white-space:nowrap;}',
+        'body.dark-mode .apx-prevbal{background:rgba(251,191,36,.12);border-color:rgba(251,191,36,.45);color:#fbbf24;}',
+        'body.dark-mode .apx-prevbal i{color:#fbbf24;}'
+    ].join('');
+    (document.head || document.documentElement).appendChild(st);
+    function balanceOf(pid, cur) {
+        if (pid == null || pid === '' || typeof buildPersonLedger !== 'function' || typeof db === 'undefined' || !db || !db.getPersons) return null;
+        var person = (db.getPersons() || []).find(function (p) { return p && p.id == pid; });
+        if (!person) return null;
+        var L = buildPersonLedger(person) || {};
+        var v = parseFloat((L.balances || {})[cur]) || 0;
+        return Math.round(v * 100) / 100;
+    }
+    function money(v, cur) {
+        try { if (typeof formatAmountWithCurrency === 'function') return formatAmountWithCurrency(v, cur); } catch (e) {}
+        try { if (typeof formatNumber === 'function') return formatNumber(v) + ' ' + cur; } catch (e) {}
+        return v + ' ' + cur;
+    }
+    var last = {};
+    function one(c) {
+        var form = $(c.form), anchor = $(c.anchor), sec = $(c.sec);
+        var box = $('apx-prevbal-' + c.side);
+        var editing = !!(form && form.dataset && form.dataset.editId && sec && sec.classList.contains('active'));
+        if (!editing || !anchor) { if (box) box.remove(); last[c.side] = ''; return; }
+        var pidEl = $(c.person), curEl = $(c.cur);
+        var pid = pidEl ? pidEl.value : '';
+        if (!pid) {
+            try { var tx = (db.getTransactions() || []).find(function (t) { return t && t.id == form.dataset.editId; }); if (tx) pid = c.side === 'sale' ? (tx.customerId != null ? tx.customerId : tx.personId) : (tx.supplierId != null ? tx.supplierId : tx.personId); } catch (e) {}
+        }
+        var cur = (curEl && curEl.value) || ((typeof _baseCur === 'function') ? _baseCur() : 'AFN');
+        var sig = [form.dataset.editId, pid, cur].join('|');
+        if (box && last[c.side] === sig) return;
+        var bal = null; try { bal = balanceOf(pid, cur); } catch (e) { bal = null; }
+        if (bal === null || Math.abs(bal) < 0.005) { if (box) box.remove(); last[c.side] = sig; return; }
+        if (!box) { box = document.createElement('div'); box.id = 'apx-prevbal-' + c.side; box.className = 'apx-prevbal'; }
+        if (box.parentNode !== anchor.parentNode || box.previousSibling !== anchor) anchor.parentNode.insertBefore(box, anchor.nextSibling);
+        var lbl = bal > 0 ? 'قابل دریافت از شخص' : 'قابل پرداخت به شخص';
+        box.innerHTML = '<i class="fas fa-wallet"></i><span>حساب قبلی — ' + lbl + ':</span><b>' + esc(money(Math.abs(bal), cur)) + '</b>';
+        last[c.side] = sig;
+    }
+    function tick() { CFG.forEach(function (c) { try { one(c); } catch (e) {} }); }
+    setInterval(tick, 700);
+    document.addEventListener('change', function (e) { var id = e.target && e.target.id; if (id === 'sales-currency' || id === 'purchase-currency') setTimeout(tick, 50); }, true);
 })();
