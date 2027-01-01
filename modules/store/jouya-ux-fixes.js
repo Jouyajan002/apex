@@ -2145,7 +2145,7 @@
         var dir = /^[−\-]/.test(q) ? 'out' : (/^\+/.test(q) ? 'in' : (mv.indexOf('خروج') === 0 || mv.indexOf('برگشت از خرید') !== -1 ? 'out' : 'in'));
         var sub = mv;
         var pm = mv.match(/^(ورود|خروج)\s*\((.*)\)\s*$/);
-        if (pm) sub = pm[2]; else if (mv === 'ورود' || mv === 'خروج') sub = 'اصلاحِ موجودی';
+        if (pm) sub = pm[2]; else if (mv === 'ورود' || mv === 'خروج') sub = (mv === 'ورود' ? 'ورودی جدید' : 'خروجی جدید');   // (2.1.43) همان نامِ فورمِ سه‌نقطهٔ جنس (فقط نام)
         var cat = mv.indexOf('برگشت از خرید') !== -1 ? 'rp' : (mv.indexOf('برگشت از فروش') !== -1 ? 'rs' : (dir === 'in' ? 'inc' : 'out'));
         var qm = String(o.qtyText || '').trim().match(/^([+\-−])?\s*([^\s]+)\s*(.*)$/);
         var qn = qm ? qm[2] : String(o.qtyText || ''), qu = qm ? qm[3] : '';
@@ -6533,12 +6533,21 @@ setTimeout(function () {
         '@media (max-width:600px){#financial #fin-cashbox.fin-panel{padding:6px 4px !important;}}',
         '.apx-fbar{margin:12px auto 6px !important;}',
         '.apx-fbar .apx-lsel label{display:none;}',
-        '.apx-fh-hide{display:none !important;}'
+        '.apx-fh-hide{display:none !important;}',
+        // (2.1.43) عنوان و نوارِ جستجو همیشه در یک ردیف؛ جستجو به اندازهٔ جای خالیِ هر دستگاه دراز می‌شود
+        'body .apx-fh:not(#_y) > h3{flex:0 1 auto !important;min-width:0 !important;white-space:nowrap !important;overflow:hidden;}',
+        'body .apx-fh:not(#_y) > h3 .apx-fh-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+        'body .apx-fh:not(#_y) > input#apx-fh-q{flex:1 1 120px !important;min-width:110px !important;width:auto !important;max-width:none !important;}'
     ].join('\n');
     try { var st = document.createElement('style'); st.id = 'apx-2118-fin'; st.textContent = css; document.head.appendChild(st); } catch (e) {}
 
     // ── هدرِ مشترک ──
     var fh = null;
+    function cleanTitle(h) {
+        var h3 = h && h.querySelector('h3'); if (!h3) return;
+        Array.prototype.slice.call(h3.childNodes).forEach(function (n) { if (n.nodeType === 3 && /\S/.test(n.nodeValue)) n.parentNode.removeChild(n); });
+        if (!h3.__apxCt) { h3.__apxCt = 1; try { new MutationObserver(function () { cleanTitle(h); }).observe(h3, { childList: true }); } catch (e) {} }
+    }
     function buildHead() {
         if (fh) return fh;
         fh = document.createElement('div');
@@ -6811,6 +6820,9 @@ setTimeout(function () {
         var _fresh = !cur || cur.k !== t.k;   // (2.1.37) ورودِ تازه به همین تب
         cur = t;
         var _ht = h.querySelector('.apx-fh-t'); if (_ht.textContent !== t.t) _ht.textContent = t.t;
+        // (2.1.43) کدِ قدیمیِ عنوانِ «امور مالی» گاهی متنِ اضافه در همین عنوان می‌گذاشت، عنوان دراز می‌شد و جستجو
+        //  به ردیفِ پایین می‌رفت؛ عنوان فقط دکمهٔ برگشت + نامِ تب بماند.
+        cleanTitle(h);
         var qi = h.querySelector('#apx-fh-q'); if (qi.placeholder !== t.ph) qi.placeholder = t.ph; if (qi.value !== (Q[t.k] || '')) qi.value = Q[t.k] || '';
         document.querySelectorAll('#apx-fh-tabs button').forEach(function (b) { var _sv = String(b.getAttribute('data-k') === t.k); if (b.getAttribute('aria-selected') !== _sv) b.setAttribute('aria-selected', _sv); });
         // نوارِ فیلترِ همان تب
@@ -9153,11 +9165,14 @@ setTimeout(function () {
     window.addEventListener('resize', function () { try { tick(); } catch (e) {} });
     var st = document.createElement('style');
     st.textContent = '@media (max-width:768px){' +
-        '#apx-tsum,#apx-tsrch{display:flex!important;}' +
+        '#apx-tsum{display:flex!important;}' +
         '}' +
-        '#apx-tsum,#apx-tsrch{display:none;}' +
-        'body.apx-tmob #apx-tsum,body.apx-tmob #apx-tsrch{display:flex!important;}' +
-        'body.apx-tmob #financial:not(#_y) #fin-cashbox .fin-balance-bar,body.apx-tmob #financial:not(#_y) #fin-cashbox .fin-cashbox-actions-row-injected,body.apx-tcash #apx-fh-q,body.apx-tcash:not(.apx-tdesk) #fab-add,body.apx-tcash:not(.apx-tdesk) #floating-add-btn{display:none!important;}' +
+        '#apx-tsum{display:none;}' +
+        'body.apx-tmob #apx-tsum{display:flex!important;}' +
+        // (2.1.43) جستجوی خزانه‌ها در هدر (مثلِ دیگر تب‌ها) و دکمهٔ «خزانه جدید» همان دکمهٔ شناورِ دیگر تب‌ها؛
+        //  نوارِ جستجو/افزودنِ داخلِ صفحه دیگر نشان داده نمی‌شود (دسکتاپ: دکمهٔ افزودن همان جای قبلی).
+        '#apx-tsrch{display:none!important;}' +
+        'body.apx-tmob #financial:not(#_y) #fin-cashbox .fin-balance-bar,body.apx-tmob #financial:not(#_y) #fin-cashbox .fin-cashbox-actions-row-injected{display:none!important;}' +
         '.apx-tsum{flex-direction:column;gap:12px;padding:16px;margin:12px 0 10px;border-radius:18px;background:linear-gradient(160deg,#fff,#f8fafc);border:1px solid #e2e8f0;}' +
         '.apx-ts-head{display:flex;justify-content:space-between;align-items:center;gap:8px;}' +
         '.apx-ts-ttl{font-weight:800;font-size:1.02rem;}' +
@@ -9765,4 +9780,151 @@ setTimeout(function () {
     function tick() { CFG.forEach(function (c) { try { one(c); } catch (e) {} }); }
     setInterval(tick, 700);
     document.addEventListener('change', function (e) { var id = e.target && e.target.id; if (id === 'sales-currency' || id === 'purchase-currency') setTimeout(tick, 50); }, true);
+})();
+
+// ============================================================================
+// (2.1.43) نوارِ «ثبت توسط / آخرین ویرایش» پایینِ صفحه‌های جزئیات و فورم‌ها: متنِ کوچک‌تر و جمع‌وجورتر
+//  (متناسب با هر دستگاه) تا جای کمتری بگیرد. فقط اندازهٔ نوشته/فاصله؛ محتوا همان است.
+// ============================================================================
+(function () {
+    if (typeof document === 'undefined' || window.__apxAuditSm) return;
+    window.__apxAuditSm = true;
+    var st = document.createElement('style'); st.id = 'apx-audit-small';
+    st.textContent = [
+        'body .pdc-footer:not(.txd-footer):not(#_y),body .txd-footer-center:not(#_y),body #apb-regstamp:not(#_y){font-size:12.5px !important;line-height:1.55 !important;padding:6px 14px !important;gap:6px !important;}',
+        'body .pdc-footer:not(.txd-footer):not(#_y) *,body .txd-footer-center:not(#_y) *,body #apb-regstamp:not(#_y) *{font-size:inherit !important;line-height:inherit !important;}',
+        'body .pdc-footer:not(#_y) i,body .txd-footer-center:not(#_y) i{font-size:.95em !important;}',
+        'body .pdc-footer:not(#_y) strong,body .txd-footer-center:not(#_y) strong{font-weight:700 !important;}',
+        'body .txd-footer-center:not(#_y){flex-wrap:wrap;justify-content:center;row-gap:2px !important;border-radius:16px !important;}',
+        '@media (max-width:600px){body .pdc-footer:not(.txd-footer):not(#_y),body .txd-footer-center:not(#_y),body #apb-regstamp:not(#_y){font-size:11px !important;padding:5px 10px !important;gap:4px !important;}}'
+    ].join('\n');
+    (document.head || document.documentElement).appendChild(st);
+})();
+
+// ============================================================================
+// (2.1.43) منوهای شناورِ سه‌نقطه در همهٔ لیست‌ها (اجناس، اشخاص و ...): اگر پایینِ منو از صفحه بیرون
+//  می‌افتاد، منو به اندازهٔ لازم بالا می‌آید تا همهٔ عملیات دیده شوند (همان کاری که قبلاً برای منوی
+//  خزانه‌ها شد). اگر صفحه از قدِ منو کوتاه‌تر باشد، منو داخلِ صفحه با اسکرول باز می‌شود.
+//  فقط جای نمایش؛ خودِ عملیات‌ها و باز/بسته شدنِ منو همان قبلی‌اند. برگه‌های پایینِ صفحهٔ موبایل دست نمی‌خورند.
+// ============================================================================
+(function () {
+    if (typeof document === 'undefined' || window.__apxMenuFitAll) return;
+    window.__apxMenuFitAll = true;
+    var SEL = '.floating-action-toolbar, .clog-action-bar, .person-actions-menu';
+    function fitV(el) {
+        try {
+            if (!el || !el.isConnected) return;
+            var cs = getComputedStyle(el);
+            if (cs.position !== 'absolute' && cs.position !== 'fixed') return;
+            if (el.style.bottom && el.style.bottom !== 'auto') return;          // برگهٔ پایینِ صفحه
+            var vh = window.innerHeight || document.documentElement.clientHeight, M = 8;
+            var r = el.getBoundingClientRect();
+            if (!(r.height > 0)) return;
+            if (r.height > vh - 2 * M) { el.style.maxHeight = (vh - 2 * M) + 'px'; el.style.overflowY = 'auto'; r = el.getBoundingClientRect(); }
+            var d = 0;
+            if (r.bottom > vh - M) d = r.bottom - (vh - M);
+            if (r.top - d < M) d = r.top - M;
+            if (d <= 0.5) return;
+            var t = parseFloat(el.style.top);
+            if (isNaN(t)) t = cs.position === 'fixed' ? r.top : r.top + (window.pageYOffset || document.documentElement.scrollTop || 0);
+            el.style.top = (t - d) + 'px';
+        } catch (e) {}
+    }
+    function later(el) { requestAnimationFrame(function () { fitV(el); setTimeout(function () { fitV(el); }, 60); }); }
+    try {
+        new MutationObserver(function (muts) {
+            // منوها مستقیماً در body گذاشته می‌شوند؛ فقط همان‌ها بررسی می‌شوند (سبک)
+            for (var i = 0; i < muts.length; i++) {
+                var mu = muts[i], b = document.body;
+                if (mu.type === 'childList') {
+                    if (mu.target !== b) continue;
+                    for (var j = 0; j < mu.addedNodes.length; j++) { var n = mu.addedNodes[j]; if (n && n.nodeType === 1 && n.matches && n.matches(SEL)) later(n); }
+                } else if (mu.target && mu.target.parentNode === b && mu.target.matches && mu.target.matches(SEL) && !mu.target.__apxFitting) {
+                    later(mu.target);
+                }
+            }
+        }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+    } catch (e) {}
+})();
+
+// ============================================================================
+// (2.1.43) جستجوی شخص در بل‌های فروش/خرید، دریافت/پرداخت، برگشت‌ها و هر جای دیگری که شخص جستجو
+//  و انتخاب می‌شود: روبروی نامِ هر شخص، بیلانسِ نهاییِ همان لحظهٔ او (از همان دفترِ حسابِ برنامه،
+//  buildPersonLedger) با رنگِ بیلانس نوشته می‌شود — «باقیدار» (سرخ) یا «طلبکار» (سبز) یا «تسویه».
+//  فقط نمایش است؛ انتخابِ شخص، جستجو و هیچ حسابی تغییر نمی‌کند.
+// ============================================================================
+(function () {
+    if (typeof document === 'undefined' || window.__apxPsnBal) return;
+    window.__apxPsnBal = true;
+    var st = document.createElement('style'); st.id = 'apx-psn-bal-css';
+    st.textContent = [
+        '.apx-psn-bal{font-size:11.5px;font-weight:800;white-space:nowrap;direction:rtl;unicode-bidi:isolate;line-height:1.5;}',
+        '.apex-psn-item .apx-psn-bal{margin-right:auto;flex:0 0 auto;}',
+        '.apex-psn-item .apex-psn-phone + .apx-psn-bal{margin-right:8px;}',
+        '.search-item .apx-psn-bal{display:block;margin-top:2px;}',
+        '.apx-psn-bal.apx-due{color:#dc2626;}.apx-psn-bal.apx-cred{color:#16a34a;}.apx-psn-bal.apx-zero{color:#94a3b8;font-weight:700;}',
+        'body.dark-mode .apx-psn-bal.apx-due{color:#f87171;}body.dark-mode .apx-psn-bal.apx-cred{color:#4ade80;}'
+    ].join('');
+    (document.head || document.documentElement).appendChild(st);
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+    function fmt(v) { try { if (typeof formatNumber === 'function') return formatNumber(v); } catch (e) {} return String(Math.round(v * 100) / 100); }
+    function lab(c) { try { if (typeof getCurrencyLabel === 'function') return getCurrencyLabel(c) || c; } catch (e) {} return c; }
+    function personOf(pid) {
+        try { var l = db.getPersons() || []; for (var i = 0; i < l.length; i++) if (l[i] && l[i].id == pid) return l[i]; } catch (e) {}
+        return null;
+    }
+    // بیلانسِ نهایی: مثبت = شخص باقیدار است، منفی = شخص طلبکار است (همان قاعدهٔ لیستِ اشخاص)
+    function badge(pid) {
+        var p = personOf(pid); if (!p || typeof buildPersonLedger !== 'function') return null;
+        var L = null; try { L = buildPersonLedger(p) || {}; } catch (e) { return null; }
+        var b = L.balances || {}, parts = [], due = 0, cred = 0;
+        Object.keys(b).forEach(function (c) {
+            var v = Math.round((parseFloat(b[c]) || 0) * 100) / 100;
+            if (Math.abs(v) < 0.005) return;
+            if (v > 0) due++; else cred++;
+            parts.push(fmt(Math.abs(v)) + ' ' + lab(c) + ' ' + (v > 0 ? 'باقیدار' : 'طلبکار'));
+        });
+        var el = document.createElement('span');
+        el.className = 'apx-psn-bal ' + (!parts.length ? 'apx-zero' : (due && !cred ? 'apx-due' : (cred && !due ? 'apx-cred' : 'apx-due')));
+        el.textContent = parts.length ? parts.join(' · ') : 'تسویه';
+        return el;
+    }
+    function paint(item, pid) {
+        if (!item || pid == null || pid === '') return;
+        var old = item.querySelector('.apx-psn-bal'); if (old) old.remove();
+        var b = badge(pid); if (!b) return;
+        item.appendChild(b);
+    }
+    // ۱) فهرستِ یکپارچهٔ جستجوی شخص در بل‌ها (apex-psn)
+    function paintDD(dd) { var it = dd.querySelectorAll('.apex-psn-item[data-pid]'); for (var i = 0; i < it.length && i < 12; i++) if (!it[i].querySelector('.apx-psn-bal')) paint(it[i], it[i].getAttribute('data-pid')); }
+    var ddObs = null;
+    function hookDD() {
+        var dd = document.getElementById('_apex_psn_dd'); if (!dd) return false;
+        if (dd.__apxBal) return true; dd.__apxBal = 1;
+        try { ddObs = new MutationObserver(function () { paintDD(dd); }); ddObs.observe(dd, { childList: true }); } catch (e) {}
+        paintDD(dd); return true;
+    }
+    var n1 = 0, t1 = setInterval(function () { if (hookDD() && ++n1 > 2) clearInterval(t1); if (n1 === 0 && document.readyState === 'complete') {} }, 800);
+    try { new MutationObserver(function (m) { for (var i = 0; i < m.length; i++) for (var j = 0; j < m[i].addedNodes.length; j++) if (m[i].addedNodes[j].id === '_apex_psn_dd') hookDD(); }).observe(document.body || document.documentElement, { childList: true }); } catch (e) {}
+    // ۲) فهرست‌های کشوییِ قدیمی‌تر (renderSearchResults) — شناسهٔ هر ردیف از همان فهرست گرفته می‌شود
+    function wrapRSR() {
+        var f = window.renderSearchResults; if (typeof f !== 'function' || f.__apxBal) return !!f;
+        var w = function (list, container) {
+            var r = f.apply(this, arguments);
+            try {
+                if (container && Array.isArray(list)) {
+                    var items = container.querySelectorAll('.search-item');
+                    for (var i = 0; i < items.length && i < list.length && i < 30; i++) {
+                        var p = list[i]; if (!p || p.id == null || !p.name) continue;
+                        items[i].setAttribute('data-pid', p.id);
+                        paint(items[i], p.id);
+                    }
+                }
+            } catch (e) {}
+            return r;
+        };
+        w.__apxBal = true; window.renderSearchResults = w; return true;
+    }
+    var n2 = 0, t2 = setInterval(function () { if (wrapRSR() || ++n2 > 60) clearInterval(t2); }, 500);
+    wrapRSR();
 })();

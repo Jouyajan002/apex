@@ -11071,7 +11071,7 @@ function _cbLedgerItems(cashboxId) {
                 amount: _txAmount,
                 currency: _txCur,
                 desc: t.billNumber || t.notes || '-',
-                billNumber: t.billNumber || '-',
+                billNumber: t.billNumber || t.reference || '-',   // (2.1.43) رسید نمبرِ دریافت/پرداخت
                 // تگ منبع برای دکمه‌های ویرایش/حذف در ستون عملیات
                 _source: 'transaction',
                 _srcId: t.id
@@ -21777,7 +21777,7 @@ function loadPersonTransactions(personId) {
                     typeClass: 'ptx-neutral', txId: tx.id,
                     html: _ptxSalesCardHtml({
                         icon: '<i class="fas fa-right-left"></i>', typeText: legTitle,
-                        billNo: (tx.billNumber || 'ندارد'),
+                        billNo: (tx.billNumber || tx.reference || 'ندارد'),   // (2.1.43) دریافت/پرداخت: رسید نمبر
                         timeText: (formatAfghanDateTime(tx.date, tx.createdAt) || '---'),
                         amountText: '(' + legCur + ')' + formatNumber(legAmt),
                         balanceHtml: _bdisp, balanceCls: _bcls, moreHtml: '-',
@@ -21905,7 +21905,7 @@ function loadPersonTransactions(personId) {
         var _txHtml = _ptxSalesCardHtml({
             icon: _ptxTypeIcon(tx.type),
             typeText: _typeText,
-            billNo: (tx.billNumber || 'ندارد'),
+            billNo: (tx.billNumber || tx.reference || 'ندارد'),   // (2.1.43) دریافت/پرداخت: رسید نمبر
             timeText: (formatAfghanDateTime(tx.date, tx.createdAt) || '---'),
             amountText: '(' + (currency || _baseCur()) + ')' + formatNumber(totalAmount),
             balanceHtml: balanceDisplay,
@@ -23589,7 +23589,7 @@ function displayPersonTransactions(transactions) {
         var _txHtml = _ptxSalesCardHtml({
             icon: _ptxTypeIcon(tx.type),
             typeText: _typeText,
-            billNo: (tx.billNumber || 'ندارد'),
+            billNo: (tx.billNumber || tx.reference || 'ندارد'),   // (2.1.43) دریافت/پرداخت: رسید نمبر
             timeText: (formatAfghanDateTime(tx.date, tx.createdAt) || '---'),
             amountText: '(' + (currency || _baseCur()) + ')' + formatNumber(totalAmount),
             balanceHtml: balanceDisplay,
@@ -31536,7 +31536,7 @@ function loadReceiptsList() {
         // ===== جمع‌آوریِ همهٔ ردیف‌ها (واقعی + نمایشیِ بل) در یک آرایه برای مرتب‌سازیِ یکپارچه =====
         var _allRows = [];
         transactions.slice().sort(sortNewestFirst).forEach(tx => {
-            const receiptNum = tx.billNumber || ('REC-' + String(counter).padStart(3, '0'));
+            const receiptNum = tx.billNumber || tx.reference || ('REC-' + String(counter).padStart(3, '0'));
             const txAmount = parseFloat(tx.totalAmount || tx.amount || 0);
             totalAmount += txAmount;
             const rowDate = formatAfghanDateTime(tx.date, tx.createdAt);
@@ -31642,7 +31642,7 @@ function loadPaymentsList() {
         // ===== جمع‌آوریِ همهٔ ردیف‌ها (واقعی + نمایشیِ بل) در یک آرایه برای مرتب‌سازیِ یکپارچه =====
         var _allRows = [];
         transactions.slice().sort(sortNewestFirst).forEach(tx => {
-            const payNum = tx.billNumber || ('PAY-' + String(counter).padStart(3, '0'));
+            const payNum = tx.billNumber || tx.reference || ('PAY-' + String(counter).padStart(3, '0'));
             const txAmount = parseFloat(tx.totalAmount || tx.amount || 0);
             totalAmount += txAmount;
             const rowDate = formatAfghanDateTime(tx.date, tx.createdAt);
