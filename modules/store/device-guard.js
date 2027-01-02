@@ -144,7 +144,7 @@
             'background:linear-gradient(135deg,#2dd4bf,#1e3a5f);display:flex;align-items:center;' +
             'justify-content:center;box-shadow:0 8px 24px rgba(45,212,191,.25);">' +
             '<i class="fas fa-shield-halved" style="font-size:26px;color:#fff;"></i></div>' +
-            '<div style="font-size:19px;font-weight:800;color:#fff;margin-bottom:2px;">فروشگاه جویا</div>';
+            '<div style="font-size:19px;font-weight:800;color:#fff;margin-bottom:2px;">اپیکس</div>';
     }
 
     function showPending(code) {
@@ -173,7 +173,7 @@
             '<div style="width:58px;height:58px;margin:0 auto 14px;border-radius:16px;' +
             'background:linear-gradient(135deg,#ef4444,#7f1d1d);display:flex;align-items:center;' +
             'justify-content:center;"><i class="fas fa-ban" style="font-size:26px;color:#fff;"></i></div>' +
-            '<div style="font-size:19px;font-weight:800;color:#fff;margin-bottom:2px;">فروشگاه جویا</div>' +
+            '<div style="font-size:19px;font-weight:800;color:#fff;margin-bottom:2px;">اپیکس</div>' +
             '<h2 style="margin:12px 0 10px;font-size:18px;color:#fff;">این دستگاه مسدود شده است</h2>' +
             '<p style="margin:0 0 6px;font-size:13.5px;line-height:2.05;color:#94a3b8;">' +
                 'دسترسیِ این دستگاه توسطِ مدیر غیرفعال شده است. برای اطلاعاتِ بیشتر با پشتیبانی تماس بگیرید.</p>'
