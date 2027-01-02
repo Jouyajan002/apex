@@ -9546,3 +9546,905 @@ setTimeout(function () {
     var n2 = 0, t2 = setInterval(function () { if (wrapRSR() || ++n2 > 60) clearInterval(t2); }, 500);
     wrapRSR();
 })();
+
+// ============================================================================
+//  (APEX 2.1.44) سه دکمهٔ تازه در بلِ فروش و بلِ خرید — بعد از «ثبت جنس»
+//   • «سطر جدید»  : فورمِ کوچک؛ یک قلمِ دلخواه (جنس یا خدمت) بدونِ انتخاب از گدام یا
+//                   فهرستِ خدمات به لیستِ بل افزوده می‌شود. این قلم دقیقاً مثلِ «خدمت»
+//                   ذخیره می‌شود (productId = SVC-X…، isService) تا همهٔ محاسبه‌ها
+//                   (حسابِ شخص، معاملات، راپورِ مفاد، چاپ) همان راهِ آزموده‌شدهٔ خدمات
+//                   را بروند و موجودیِ گدام هیچ تغییری نکند.
+//   • «اسکن بارکد»: کمرهٔ موبایل (با اجازهٔ کاربر) بارکد را می‌خواند و جنس دقیقاً مثلِ
+//                   بارکدخوانِ کمپیوتر به بل افزوده می‌شود. اگر کمره اجازه نداشت، از راهِ
+//                   «عکس گرفتن از بارکد» کار می‌کند (بدونِ نیاز به نسخهٔ تازهٔ اپ).
+//   • «تبدیل ارز» : فورمِ کوچکِ تبدیل به نرخِ روز (از سیستم یا دستی)؛ مبلغِ تبدیل‌شده
+//                   در صورتِ نیاز با همان «سطر جدید» به بل افزوده می‌شود.
+//  هیچ منطقِ ثبت، حساب یا گزارشی تغییر نکرده است؛ فقط سطرِ بل ساخته می‌شود.
+// ============================================================================
+(function () {
+    if (typeof document === 'undefined' || window.__apxBillTools) return;
+    window.__apxBillTools = true;
+    var d = document;
+    function $(id) { return d.getElementById(id); }
+    function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+    function toEn(s) {
+        return String(s == null ? '' : s)
+            .replace(/[۰-۹]/g, function (c) { return '۰۱۲۳۴۵۶۷۸۹'.indexOf(c); })
+            .replace(/[٠-٩]/g, function (c) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(c); })
+            .replace(/[٫]/g, '.').replace(/[٬،,]/g, '').replace(/[×xX]/g, '*').replace(/[÷]/g, '/');
+    }
+    // ماشین‌حسابِ داخلِ فیلد: فقط عدد و + - * / ( ) — هیچ کدِ دیگری اجرا نمی‌شود
+    function calc(v) {
+        var s = toEn(v).replace(/\s+/g, '');
+        if (s === '') return 0;
+        if (!/^[0-9.+\-*/()]+$/.test(s)) return NaN;
+        try { var r = Function('"use strict";return (' + s + ');')(); return (typeof r === 'number' && isFinite(r)) ? r : NaN; } catch (e) { return NaN; }
+    }
+    function R(n, p) { var m = Math.pow(10, p == null ? 6 : p); return Math.round((+n || 0) * m) / m; }
+    function fmt(n) { try { return (typeof formatNumber === 'function') ? formatNumber(n) : String(R(n, 2)); } catch (e) { return String(R(n, 2)); } }
+    function toast(msg, err) {
+        try { if (typeof showToast === 'function') { showToast(msg, err ? 'error' : 'success'); return; } } catch (e) {}
+        try { if (typeof ssbShowMsg === 'function') { ssbShowMsg(msg, !!err); return; } } catch (e) {}
+    }
+    function baseCur() { try { return (typeof _baseCur === 'function') ? _baseCur() : 'AFN'; } catch (e) { return 'AFN'; } }
+    function billCur(isP) { var el = $(isP ? 'purchase-currency' : 'sales-currency'); return (el && el.value) || baseCur(); }
+    function curList() {
+        var out = [];
+        try {
+            if (typeof CurrencySystem !== 'undefined' && CurrencySystem.getCurrencies) {
+                (CurrencySystem.getCurrencies() || []).forEach(function (c) { if (c && c.code) out.push({ code: c.code, name: c.name || c.code }); });
+            }
+        } catch (e) {}
+        if (!out.length) {
+            var sel = $('sales-currency');
+            if (sel) Array.prototype.forEach.call(sel.options, function (o) { if (o.value) out.push({ code: o.value, name: o.textContent || o.value }); });
+        }
+        if (!out.length) out = [{ code: 'AFN', name: 'افغانی' }, { code: 'USD', name: 'دالر' }];
+        return out;
+    }
+    function isMobile() { try { return window.matchMedia('(max-width: 768px), (hover: none) and (pointer: coarse)').matches; } catch (e) { return false; } }
+
+    // ── استایل ────────────────────────────────────────────────────────────────
+    function css() {
+        if ($('apx-bt-css')) return;
+        var s = d.createElement('style'); s.id = 'apx-bt-css';
+        s.textContent = [
+            '.bill-pill.apx-bt-new i{color:#059669}.bill-pill.apx-bt-scan i{color:#7c3aed}.bill-pill.apx-bt-fx i{color:#d97706}',
+            '.apx-bt-modal .modal-content.ble-modal-content{max-width:min(460px,calc(100vw - 24px))}',
+            '.apx-bt-modal .apx-bt-body{display:flex;flex-direction:column;gap:10px;background:transparent}',
+            '.apx-bt-modal .bill-field{min-height:50px;padding:0 12px;gap:8px}',
+            '.apx-bt-modal .bill-field>input{padding:12px 2px;font-size:1rem}',
+            '.apx-bt-modal .apx-bt-lbl{flex:0 0 auto;font-weight:800;color:var(--bill-navy-2,#1e293b);white-space:nowrap;font-size:.92rem}',
+            '.apx-bt-modal .apx-bt-num{text-align:center;direction:ltr}',
+            '.apx-bt-modal .apx-bt-calc{flex:0 0 auto;border:none;background:transparent;color:var(--bill-navy,#1e3a5f);cursor:pointer;width:34px;height:34px;border-radius:8px;font-size:1rem;display:inline-flex;align-items:center;justify-content:center}',
+            '.apx-bt-modal .apx-bt-calc:hover{background:rgba(30,58,95,.08)}',
+            '.apx-bt-modal .apx-bt-cur{flex:0 0 auto;width:auto;min-width:72px;max-width:46%;background:#e2e8f0;color:#0f172a;border:none;border-radius:8px;padding:6px 10px;margin:0;font-weight:700;font-size:.9rem;direction:ltr;text-align:center;cursor:pointer}',
+            '.apx-bt-modal .apx-bt-curtag{flex:0 0 auto;background:#e2e8f0;color:#0f172a;border-radius:8px;padding:6px 10px;font-weight:700;font-size:.9rem;direction:ltr}',
+            '.apx-bt-modal .apx-bt-ops{display:inline-flex;flex:0 0 auto;border-radius:8px;overflow:hidden}',
+            '.apx-bt-modal .apx-bt-op{border:none;background:#e2e8f0;color:#334155;width:34px;height:34px;font-size:1.15rem;cursor:pointer;font-family:inherit;line-height:1}',
+            '.apx-bt-modal .apx-bt-op.is-on{background:var(--bill-navy,#1e3a5f);color:#fff}',
+            '.apx-bt-modal .apx-bt-sum{display:flex;justify-content:space-between;align-items:center;font-weight:800;color:var(--bill-navy-2,#1e293b);padding:2px 4px}',
+            '.apx-bt-modal .apx-bt-sum bdi{direction:ltr}',
+            '.apx-bt-modal .apx-bt-hint{font-size:.8rem;color:#64748b;padding:0 4px;line-height:1.6}',
+            '.apx-bt-modal .bill-field.apx-bt-bad{border-color:#dc2626!important;box-shadow:0 0 0 1px #dc2626 inset}',
+            '.apx-bt-modal .modal-footer.bill-footer{justify-content:center}',
+            '.apx-bt-modal .modal-footer .bill-footer-actions{width:100%;justify-content:center;flex-wrap:wrap}',
+            '.apx-bt-modal .bill-btn-save,.apx-bt-modal .bill-btn-cancel{min-width:150px;justify-content:center;display:inline-flex;align-items:center;gap:8px}',
+            '.apx-bt-modal .bill-btn-cancel{background:#e2e8f0;color:#1e293b;border:none;border-radius:9px;padding:11px 20px;font-weight:700;cursor:pointer}',
+            '.apx-bt-modal .apx-bt-cam{position:relative;width:100%;aspect-ratio:4/3;background:#0f172a;border-radius:12px;overflow:hidden}',
+            '.apx-bt-modal .apx-bt-cam video{width:100%;height:100%;object-fit:cover;display:block}',
+            '.apx-bt-modal .apx-bt-frame{position:absolute;left:8%;right:8%;top:30%;bottom:30%;border:2px solid rgba(255,255,255,.85);border-radius:10px;box-shadow:0 0 0 999px rgba(0,0,0,.28);pointer-events:none}',
+            '.apx-bt-modal .apx-bt-line{position:absolute;left:10%;right:10%;top:50%;height:2px;background:#ef4444;box-shadow:0 0 8px #ef4444;pointer-events:none;animation:apxBtScan 1.6s ease-in-out infinite}',
+            '@keyframes apxBtScan{0%,100%{transform:translateY(-34px)}50%{transform:translateY(34px)}}',
+            '.apx-bt-modal .apx-bt-camoff{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#e2e8f0;text-align:center;padding:16px;font-size:.95rem;line-height:1.7}',
+            '.apx-bt-modal .apx-bt-camoff i{font-size:2.2rem;color:#94a3b8}',
+            '.apx-bt-modal .apx-bt-status{min-height:24px;text-align:center;font-weight:700;color:var(--bill-navy-2,#1e293b)}',
+            '.apx-bt-modal .apx-bt-status.ok{color:#059669}.apx-bt-modal .apx-bt-status.err{color:#dc2626}',
+            '.apx-bt-modal .apx-bt-btnrow{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}',
+            '.apx-bt-modal .apx-bt-btnrow button{flex:1 1 140px}',
+            'body.dark-mode .apx-bt-modal .apx-bt-lbl,body.dark-mode .apx-bt-modal .apx-bt-sum,body.dark-mode .apx-bt-modal .apx-bt-status{color:#e2e8f0}',
+            'body.dark-mode .apx-bt-modal .apx-bt-cur,body.dark-mode .apx-bt-modal .apx-bt-curtag,body.dark-mode .apx-bt-modal .apx-bt-op{background:#334155;color:#f1f5f9}',
+            'body.dark-mode .apx-bt-modal .apx-bt-op.is-on{background:#3b82f6;color:#fff}',
+            'body.dark-mode .apx-bt-modal .apx-bt-calc{color:#93c5fd}',
+            'body.dark-mode .apx-bt-modal .bill-btn-cancel{background:#334155;color:#f1f5f9}',
+            'body.dark-mode .apx-bt-modal .apx-bt-hint{color:#94a3b8}',
+            // (2.1.44) موبایل/اندروید: در نتایجِ جستجوی جنس داخلِ بل، بارکد کنارِ نام دیده نشود
+            //  (تطبیقِ بارکد در پشتِ صحنه مثلِ قبل کار می‌کند؛ ساخت و تنظیماتِ بارکد دست‌نخورده)
+            '@media (max-width:768px),(hover:none) and (pointer:coarse){#_psr_body_dd .apx-psr-code,.product-search-results .apx-psr-code{display:none!important}}',
+            // پمپ استیشن: سطرِ دلخواهِ کارتی — همان شکلِ سطرهای تیل
+            '.ps-items-table tbody tr.apx-adhoc-card{display:grid;grid-template-columns:54px minmax(0,1fr);height:auto!important;max-height:none!important;overflow:visible!important;border-bottom:1px solid var(--bill-line,#d8dee9)}',
+            '.ps-items-table tbody tr.apx-adhoc-card>td{border:none!important;padding:0!important;background:transparent!important;display:block;height:auto!important;max-height:none!important;overflow:visible!important;white-space:normal!important;width:auto!important;min-width:0!important;max-width:100%!important}',
+            '.ps-items-table tbody tr.apx-adhoc-card>td.apx-ac-num{display:flex!important;flex-direction:column;align-items:center;justify-content:flex-start;gap:6px;padding:8px 0!important;border-left:1px solid var(--bill-line,#d8dee9)!important}',
+            '.ps-items-table tbody tr.apx-adhoc-card>td.apx-ac-fields{background:var(--bill-card,#fff)!important}',
+            'body.dark-mode .ps-items-table tbody tr.apx-adhoc-card>td.apx-ac-fields{background:#1e293b!important}',
+            '.apx-ac-grid .apx-ac-title .product-search-wrapper{flex:1 1 auto;min-width:0}',
+            '.apx-ac-grid .apx-ac-title .product-search-input{width:100%;border:0!important;background:transparent!important;box-shadow:none!important;padding:11px 2px;font-weight:700;color:inherit}',
+            '.apx-ac-grid .ps-f>input{text-align:center;direction:ltr;min-width:0}',
+            '.apx-ac-grid .ps-f .ps-ph{font-size:.8rem}',
+            '@media (max-width:900px){.ps-items-table tbody tr.apx-adhoc-card{grid-template-columns:44px minmax(0,1fr)}.apx-ac-grid .apx-ac-title{grid-column:1/-1}}',
+            '@media (max-width:600px){.apx-bt-modal .modal-content.ble-modal-content{margin:auto 0 0!important;max-width:100%!important;width:100%!important;min-width:0!important;border-radius:16px 16px 0 0!important;position:fixed;left:0;right:0;bottom:0;max-height:92vh;overflow:auto}',
+            '.apx-bt-modal .ble-header{border-radius:16px 16px 0 0}.apx-bt-modal .modal-body{padding:12px 12px}.apx-bt-modal .bill-btn-save,.apx-bt-modal .bill-btn-cancel{min-width:0;flex:1 1 auto}}'
+        ].join('\n');
+        (d.head || d.documentElement).appendChild(s);
+    }
+
+    // ── دکمه‌ها در نوارِ عملیاتِ بل (بعد از «ثبت جنس»، پیش از «مجموعه») ──
+    function pills(isP) {
+        var k = isP ? 'true' : 'false';
+        return '<button type="button" class="bill-pill apx-bt-pill apx-bt-new" onclick="apxBillNewRow(' + k + ')" title="افزودن سطرِ دلخواه (جنس یا خدمت) به لیستِ بل"><i class="fas fa-list-ul"></i> سطر جدید</button>' +
+            '<button type="button" class="bill-pill apx-bt-pill apx-bt-scan" onclick="apxBillScan(' + k + ')" title="اسکنِ بارکد با کمره"><i class="fas fa-barcode"></i> اسکن بارکد</button>' +
+            '<button type="button" class="bill-pill apx-bt-pill apx-bt-fx" onclick="apxBillFx(' + k + ')" title="تبدیل ارز به نرخِ روز"><i class="fas fa-exchange-alt"></i> تبدیل ارز</button>';
+    }
+    function injectPills() {
+        [['salesForm', false], ['purchaseForm', true]].forEach(function (x) {
+            var f = $(x[0]); if (!f) return;
+            var bar = f.querySelector('.bill-actionbar'); if (!bar || bar.querySelector('.apx-bt-pill')) return;
+            var g = bar.querySelector(':scope > .bill-grand');
+            var tmp = d.createElement('div'); tmp.innerHTML = pills(x[1]);
+            while (tmp.firstChild) bar.insertBefore(tmp.firstChild, g || null);
+        });
+    }
+
+    // ── پنجرهٔ کوچک (همان ظاهرِ فورمِ کوچکِ «ویرایشِ قلم در بل») ──
+    function closeModal() {
+        stopCam();
+        var m = $('apx-bt-modal'); if (m) m.remove();
+    }
+    function openModal(title, bodyHtml, footHtml) {
+        closeModal(); css();
+        var ov = d.createElement('div');
+        ov.className = 'modal ble-modal apx-bt-modal';
+        ov.id = 'apx-bt-modal';
+        ov.style.display = 'block';
+        ov.innerHTML =
+            '<div class="modal-content wh-modal-content ble-modal-content">' +
+                '<div class="bill-header-bar ble-header">' +
+                    '<button type="button" class="btn-back-header" data-apx-close data-close title="برگشت"><i class="fas fa-arrow-right"></i></button>' +
+                    '<h3 class="bill-header-title">' + esc(title) + '</h3>' +
+                '</div>' +
+                '<div class="modal-body"><div class="bill-layout apx-bt-body">' + bodyHtml + '</div></div>' +
+                (footHtml ? '<div class="modal-footer bill-footer"><span class="bill-footer-actions">' + footHtml + '</span></div>' : '') +
+            '</div>';
+        ov.addEventListener('click', function (e) { if (e.target === ov) closeModal(); });
+        d.body.appendChild(ov);
+        return ov;
+    }
+    function numField(id, icon, label, val, tag, extra) {
+        return '<div class="bill-field apx-bt-f">' +
+            '<i class="' + icon + ' bill-field-icon"></i>' +
+            '<span class="apx-bt-lbl">' + esc(label) + '</span>' +
+            '<input type="text" inputmode="decimal" autocomplete="off" id="' + id + '" class="apx-bt-num" value="' + esc(val) + '" placeholder="0">' +
+            (tag ? '<span class="apx-bt-curtag">' + esc(tag) + '</span>' : '') +
+            (extra || '') +
+            '<button type="button" class="apx-bt-calc" tabindex="-1" data-calc="' + id + '" title="ماشین‌حساب: مثلاً 12*50 یا 700+80 بنویسید"><i class="fas fa-calculator"></i></button>' +
+        '</div>';
+    }
+    function wireCalc(ov, onChange) {
+        ov.querySelectorAll('.apx-bt-num').forEach(function (inp) {
+            var done = function () {
+                var raw = String(inp.value || '').trim();
+                if (raw === '') return;
+                var n = calc(raw);
+                var f = inp.closest('.bill-field');
+                if (isNaN(n)) { if (f) f.classList.add('apx-bt-bad'); return; }
+                if (f) f.classList.remove('apx-bt-bad');
+                if (/[+\-*/()×÷]/.test(toEn(raw).replace(/^-/, ''))) inp.value = String(R(n, 6));
+                if (onChange) onChange(inp);
+            };
+            inp.addEventListener('blur', done);
+            inp.addEventListener('input', function () { var f = inp.closest('.bill-field'); if (f) f.classList.remove('apx-bt-bad'); if (onChange) onChange(inp); });
+            inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); done(); } });
+        });
+        ov.querySelectorAll('.apx-bt-calc').forEach(function (b) {
+            b.addEventListener('click', function () {
+                var inp = $(b.getAttribute('data-calc')); if (!inp) return;
+                var n = calc(inp.value);
+                var f = inp.closest('.bill-field');
+                if (isNaN(n)) { if (f) f.classList.add('apx-bt-bad'); toast('محاسبه درست نیست؛ فقط عدد و + − × ÷ بنویسید', true); return; }
+                if (f) f.classList.remove('apx-bt-bad');
+                inp.value = String(R(n, 6));
+                if (onChange) onChange(inp);
+                try { inp.focus(); } catch (e) {}
+            });
+        });
+    }
+
+    // ── ساختِ سطرِ دلخواه در بل (همان شکلِ سطرِ «خدمت») ──
+    function newKey() { return 'X' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+    function isAdhocId(v) { return /^SVC-X/.test(String(v == null ? '' : v)); }
+    function buildRow(isP, o) {
+        var key = o.key || newKey();
+        var tr = d.createElement('tr');
+        var qty = R(o.qty, 6), price = R(o.price, 6), disc = R(o.disc, 6);
+        var nameCell = '<div class="product-search-wrapper" style="position:relative;">' +
+            '<input type="text" class="product-search-input form-control" value="' + esc(o.title) + '" readonly>' +
+            '<input type="hidden" class="' + (isP ? 'purchase-item-product' : 'item-product') + '" value="SVC-' + key + '">' +
+            '</div>';
+        var tbx = bodyOf(isP);
+        if (tbx && tbx.closest && tbx.closest('.ps-items-table')) {
+            // پمپ استیشن: سطرهای بل کارتی‌اند؛ سطرِ دلخواه هم به همان شکلِ کارتی (همان کلاس‌های ps-f)
+            var P = isP ? 'purchase-item-' : 'item-';
+            var upd = isP ? 'updatePurchaseItemTotal(this)' : 'updateItemTotal(this)';
+            tr.className = (isP ? 'purchase-item-row' : 'item-row') + ' apx-adhoc-card';
+            tr.innerHTML =
+                '<td class="apx-ac-num"><span class="ps-num">1</span>' +
+                    '<button type="button" class="ps-row-del" tabindex="-1" onclick="' + (isP ? 'removePurchaseItem(this)' : 'removeItem(this)') + '" title="حذف سطر"><i class="fas fa-trash"></i></button></td>' +
+                '<td class="apx-ac-fields"><div class="ps-grid apx-ac-grid">' +
+                    '<div class="ps-f apx-ac-title" title="عنوان">' + nameCell.replace('class="product-search-input form-control"', 'class="product-search-input"') + '</div>' +
+                    '<label class="ps-f" title="مقدار - تعداد"><i class="fas fa-list-ol"></i><span class="ps-ph">مقدار</span><input type="number" class="' + P + 'quantity" value="' + qty + '" min="0" step="any" onchange="' + upd + '" oninput="' + upd + '"></label>' +
+                    (isP ? '<label class="ps-f" title="واحد"><i class="far fa-clone"></i><span class="ps-ph">واحد</span><input type="text" class="purchase-item-unit" value="' + esc(o.unit || 'عدد') + '"></label>'
+                         : '<div class="ps-f ps-f-ro" title="واحد"><i class="far fa-clone"></i><span class="ps-ph">واحد</span><span class="item-unit ps-total-val">' + esc(o.unit || 'عدد') + '</span></div>') +
+                    '<label class="ps-f" title="قیمت"><i class="fas fa-tag"></i><span class="ps-ph">قیمت</span><input type="number" class="' + P + 'price" step="any" value="' + price + '" onchange="' + upd + '" oninput="' + upd + '"></label>' +
+                    '<label class="ps-f" title="تخفیف"><i class="fas fa-percent"></i><span class="ps-ph">تخفیف</span><input type="number" class="' + P + 'discount" step="any" value="' + disc + '" onchange="' + upd + '" oninput="' + upd + '"></label>' +
+                    '<div class="ps-f ps-f-ro" title="مجموعه"><i class="fas fa-cube"></i><span class="ps-ph">مجموعه</span><span class="' + P + 'total ps-total-val" data-raw="0"></span></div>' +
+                '</div></td>';
+        } else if (isP) {
+            tr.className = 'purchase-item-row';
+            tr.innerHTML =
+                '<td style="text-align:center;"></td>' +
+                '<td>' + nameCell + '</td>' +
+                '<td><input type="number" class="purchase-item-quantity" value="' + qty + '" min="0" step="any" onchange="updatePurchaseItemTotal(this)" oninput="updatePurchaseItemTotal(this)" style="width:100%;"></td>' +
+                '<td><input type="text" class="purchase-item-unit" value="' + esc(o.unit || 'عدد') + '" style="width:100%;"></td>' +
+                '<td><input type="number" class="purchase-item-price" step="0.01" value="' + price + '" onchange="updatePurchaseItemTotal(this)" oninput="updatePurchaseItemTotal(this)" style="width:100%;"></td>' +
+                '<td><input type="number" class="purchase-item-discount" value="' + disc + '" step="0.01" onchange="updatePurchaseItemTotal(this)" oninput="updatePurchaseItemTotal(this)" style="width:100%;"></td>' +
+                '<td><span class="purchase-item-total">۰</span></td>' +
+                '<td><button type="button" class="btn-icon btn-danger" onclick="removePurchaseItem(this)"><i class="fas fa-trash"></i></button></td>';
+        } else {
+            tr.className = 'item-row';
+            tr.innerHTML =
+                '<td style="width:36px;text-align:center;"></td>' +
+                '<td style="min-width:280px;width:100%;flex:1;">' + nameCell + '</td>' +
+                '<td style="width:70px;"><input type="number" class="item-quantity" value="' + qty + '" min="0" step="any" onchange="updateItemTotal(this)" oninput="updateItemTotal(this)" style="width:100%;"></td>' +
+                '<td style="width:50px;"><span class="item-unit">' + esc(o.unit || 'عدد') + '</span></td>' +
+                '<td style="width:90px;"><input type="number" class="item-price" step="0.01" value="' + price + '" onchange="updateItemTotal(this)" oninput="updateItemTotal(this)" style="width:100%;"></td>' +
+                '<td style="width:75px;"><input type="number" class="item-discount" value="' + disc + '" step="0.01" onchange="updateItemTotal(this)" oninput="updateItemTotal(this)" style="width:100%;"></td>' +
+                '<td style="width:110px;"><span class="item-total" data-raw="0">۰</span></td>' +
+                '<td style="width:50px;"><button type="button" class="btn-icon btn-danger" onclick="removeItem(this)"><i class="fas fa-trash"></i></button></td>';
+        }
+        tr.dataset.serviceId = key;
+        tr.dataset.apxAdhoc = '1';
+        tr.dataset.unitType = 'primary';
+        tr.dataset.secondaryFactor = '';
+        if (o.details) tr.dataset.lineDetails = String(o.details);
+        if (o.lineCost != null && String(o.lineCost) !== '') tr.dataset.lineCost = String(o.lineCost);
+        return tr;
+    }
+    function rowSel(isP) { return isP ? '.purchase-item-row' : '.item-row'; }
+    function hidSel(isP) { return isP ? '.purchase-item-product' : '.item-product'; }
+    function bodyOf(isP) { return $(isP ? 'purchase-items-body' : 'sales-items-body'); }
+    function isEmptyRow(r, isP) {
+        if (!r || (r.dataset && r.dataset.wastage === '1')) return false;
+        var h = r.querySelector(hidSel(isP));
+        if (h && h.value) return false;
+        var f = r.querySelector('.ps-fuel'); if (f && f.value) return false;
+        var pr = r.querySelector(isP ? '.purchase-item-price' : '.item-price');
+        var pv = pr ? String(pr.value || '').trim() : '';
+        return !pv || pv === '0';
+    }
+    function recalcRow(tr, isP) {
+        var p = tr.querySelector(isP ? '.purchase-item-price' : '.item-price');
+        try {
+            if (isP) { if (typeof updatePurchaseItemTotal === 'function') updatePurchaseItemTotal(p); }
+            else if (typeof updateItemTotal === 'function') updateItemTotal(p);
+        } catch (e) { console.warn('apx row total:', e); }
+    }
+    function renumber(isP) {
+        try {
+            if (isP) { if (typeof updatePurchaseRowNumbers === 'function') updatePurchaseRowNumbers(); }
+            else if (typeof updateRowNumbers === 'function') updateRowNumbers();
+        } catch (e) {}
+    }
+    function totals(isP) {
+        try {
+            if (isP) { if (typeof calculatePurchaseTotal === 'function') calculatePurchaseTotal(); }
+            else if (typeof calculateSalesTotal === 'function') calculateSalesTotal();
+        } catch (e) {}
+    }
+    function addRowToBill(isP, o) {
+        var tb = bodyOf(isP); if (!tb) return null;
+        // سطرهای خالی برداشته می‌شوند (مثلِ افزودنِ خدمت) و پس از سطرِ تازه یک سطرِ خالی می‌ماند
+        Array.prototype.slice.call(tb.querySelectorAll(rowSel(isP))).forEach(function (r) { if (isEmptyRow(r, isP)) r.remove(); });
+        var tr = buildRow(isP, o);
+        var waste = tb.querySelector(rowSel(isP) + '[data-wastage="1"]');
+        tb.insertBefore(tr, waste || null);
+        renumber(isP);
+        recalcRow(tr, isP);
+        totals(isP);
+        try { if (isP) { if (typeof addPurchaseItem === 'function') addPurchaseItem(); } else if (typeof addSalesItem === 'function') addSalesItem(); } catch (e) {}
+        renumber(isP);
+        return tr;
+    }
+
+    // ── «سطر جدید» ──
+    var UNITS = ['عدد', 'دانه', 'جوره', 'بسته', 'کارتن', 'کارتون', 'کیلو', 'گرام', 'سیر', 'متر', 'لیتر', 'ساعت', 'روز', 'ماه', 'خدمت'];
+    window.apxBillNewRow = function (isP, pre) {
+        isP = !!isP; pre = pre || {};
+        var cur = billCur(isP);
+        var body =
+            '<div class="bill-field apx-bt-f"><i class="fas fa-pen bill-field-icon"></i>' +
+                '<input type="text" id="apx-nr-title" autocomplete="off" placeholder="عنوان (نامِ جنس یا خدمت)" value="' + esc(pre.title || '') + '"></div>' +
+            numField('apx-nr-qty', 'fas fa-list-ol', 'مقدار - تعداد', pre.qty != null ? pre.qty : 1) +
+            '<div class="bill-field apx-bt-f"><i class="far fa-clone bill-field-icon"></i><span class="apx-bt-lbl">واحد</span>' +
+                '<input type="text" id="apx-nr-unit" list="apx-nr-units" autocomplete="off" value="' + esc(pre.unit || 'عدد') + '">' +
+                '<datalist id="apx-nr-units">' + UNITS.map(function (u) { return '<option value="' + esc(u) + '">'; }).join('') + '</datalist></div>' +
+            numField('apx-nr-price', 'fas fa-tag', (isP ? 'قیمت خرید' : 'قیمت فروش'), pre.price != null ? pre.price : '', cur) +
+            numField('apx-nr-disc', 'fas fa-percent', 'تخفیف', pre.disc != null ? pre.disc : 0, cur) +
+            '<div class="bill-field bill-field-textarea apx-bt-f"><textarea id="apx-nr-det" rows="2" placeholder="شرح در فاکتور (اختیاری)">' + esc(pre.details || '') + '</textarea></div>' +
+            '<div class="apx-bt-sum"><span>مجموعهٔ این سطر</span><span><bdi id="apx-nr-sum">0</bdi> ' + esc(cur) + '</span></div>';
+        var foot = '<button type="button" class="bill-btn-save" id="apx-nr-add"><i class="fas fa-plus"></i> افزودن ردیف به لیست</button>';
+        var ov = openModal('سطر جدید', body, foot);
+        var sum = function () {
+            var q = calc($('apx-nr-qty').value), p = calc($('apx-nr-price').value), ds = calc($('apx-nr-disc').value);
+            var t = (isNaN(q) || isNaN(p)) ? 0 : q * p - (isNaN(ds) ? 0 : ds);
+            $('apx-nr-sum').textContent = fmt(R(t, 2));
+        };
+        wireCalc(ov, sum); sum();
+        var bad = function (id, msg) {
+            var el = $(id), f = el && el.closest('.bill-field');
+            if (f) f.classList.add('apx-bt-bad');
+            toast(msg, true);
+            try { el.focus(); } catch (e) {}
+            return false;
+        };
+        $('apx-nr-title').addEventListener('input', function () { var f = this.closest('.bill-field'); if (f) f.classList.remove('apx-bt-bad'); });
+        $('apx-nr-add').addEventListener('click', function () {
+            var title = String($('apx-nr-title').value || '').trim();
+            var q = calc($('apx-nr-qty').value), p = calc($('apx-nr-price').value), ds = calc($('apx-nr-disc').value || '0');
+            if (!title) return bad('apx-nr-title', 'عنوانِ سطر را بنویسید');
+            if (isNaN(q) || !(q > 0)) return bad('apx-nr-qty', 'مقدار/تعداد باید بیشتر از صفر باشد');
+            if (isNaN(p) || !(p > 0)) return bad('apx-nr-price', (isP ? 'قیمت خرید' : 'قیمت فروش') + ' باید بیشتر از صفر باشد');
+            if (isNaN(ds) || ds < 0) return bad('apx-nr-disc', 'تخفیف درست نیست');
+            if (ds > q * p) return bad('apx-nr-disc', 'تخفیف از مجموعهٔ سطر بیشتر است');
+            var unit = String($('apx-nr-unit').value || '').trim() || 'عدد';
+            var det = String($('apx-nr-det').value || '').trim();
+            var tr = addRowToBill(isP, { title: title, qty: q, unit: unit, price: p, disc: ds, details: det });
+            closeModal();
+            if (tr) toast('«' + title + '» به لیستِ بل افزوده شد');
+        });
+        setTimeout(function () { var t = $('apx-nr-title'); if (t && !pre.title) { try { t.focus(); } catch (e) {} } }, 60);
+    };
+
+    // ── بازکردنِ بلِ ذخیره‌شده: سطرهای دلخواه با همان شکل و «شرح در فاکتور» برگردند ──
+    function itemToRow(it) {
+        return {
+            key: String(it.productId).slice(4), title: it.productName || '', qty: it.quantity, unit: it.unit || 'عدد',
+            price: it.price, disc: it.discount || 0, details: it.details || '',
+            lineCost: (it.lineCost != null ? it.lineCost : null)
+        };
+    }
+    function restoreAdhoc(tx) {
+        var isP = tx.type === 'خرید';
+        var items = (tx.items || []).filter(function (it) { return it && !it.isWastage; });
+        if (!items.some(function (it) { return isAdhocId(it.productId); })) return;
+        var formId = isP ? 'purchaseForm' : 'salesForm';
+        var tries = 0;
+        var tick = function () {
+            tries++;
+            var form = $(formId), tb = bodyOf(isP);
+            var rows = tb ? Array.prototype.slice.call(tb.querySelectorAll(rowSel(isP))).filter(function (r) { return !(r.dataset && r.dataset.wastage === '1'); }) : [];
+            if (!(form && String(form.dataset.editId || '') === String(tx.id) && rows.length >= items.length)) { if (tries < 80) setTimeout(tick, 60); return; }
+            setTimeout(function () {
+                var rs = Array.prototype.slice.call(tb.querySelectorAll(rowSel(isP))).filter(function (r) { return !(r.dataset && r.dataset.wastage === '1'); });
+                var changed = false;
+                items.forEach(function (it, i) {
+                    if (!isAdhocId(it.productId)) return;
+                    var old = rs[i]; if (!old) return;
+                    var h = old.querySelector(hidSel(isP));
+                    if (old.dataset.apxAdhoc === '1' && h && h.value === String(it.productId)) return;
+                    var nr = buildRow(isP, itemToRow(it));
+                    old.parentNode.replaceChild(nr, old);
+                    recalcRow(nr, isP);
+                    changed = true;
+                });
+                if (changed) { renumber(isP); totals(isP); }
+            }, 160);
+        };
+        setTimeout(tick, 120);
+    }
+    var editWrapped = false;
+    function wrapEdit() {
+        var orig = window.editTransaction;
+        if (editWrapped || typeof orig !== 'function' || orig.__apxBt) return;
+        editWrapped = true;
+        var w = function (id) {
+            var r = orig.apply(this, arguments);
+            try {
+                var tx = (db.getTransactions ? db.getTransactions() : []).find(function (t) { return String(t.id) === String(id); });
+                if (tx && (tx.type === 'فروش' || tx.type === 'خرید' || tx.type === 'پیش‌فاکتور')) restoreAdhoc(tx);
+            } catch (e) { console.warn('apx adhoc restore:', e); }
+            return r;
+        };
+        w.__apxBt = true;
+        window.editTransaction = w;
+    }
+
+    // ── «تبدیل ارز» ──
+    var fxSt = { op: 'multiply' };
+    function sysRate(f, t) {
+        if (!f || !t) return 0;
+        if (f === t) return 1;
+        try { if (typeof CurrencySystem !== 'undefined' && CurrencySystem.convert) { var r = CurrencySystem.convert(1, f, t, 'rate'); if (r != null && r > 0) return r; } } catch (e) {}
+        return 0;
+    }
+    window.apxBillFx = function (isP) {
+        isP = !!isP;
+        var to = billCur(isP);
+        var list = curList();
+        var from = (list.filter(function (c) { return c.code !== to; })[0] || {}).code || to;
+        var opts = list.map(function (c) { return '<option value="' + esc(c.code) + '"' + (c.code === from ? ' selected' : '') + '>' + esc(c.code) + '</option>'; }).join('');
+        var body =
+            '<div class="bill-field apx-bt-f"><i class="fas fa-arrow-down-long bill-field-icon"></i><span class="apx-bt-lbl">مبلغ</span>' +
+                '<input type="text" inputmode="decimal" autocomplete="off" id="apx-fx-a" class="apx-bt-num" placeholder="0">' +
+                '<select id="apx-fx-from" class="apx-bt-cur" title="ارز">' + opts + '</select>' +
+                '<button type="button" class="apx-bt-calc" tabindex="-1" data-calc="apx-fx-a" title="ماشین‌حساب"><i class="fas fa-calculator"></i></button></div>' +
+            '<div class="bill-field apx-bt-f"><i class="fas fa-scale-balanced bill-field-icon"></i><span class="apx-bt-lbl">نرخ</span>' +
+                '<input type="text" inputmode="decimal" autocomplete="off" id="apx-fx-r" class="apx-bt-num" placeholder="0">' +
+                '<span class="apx-bt-ops"><button type="button" class="apx-bt-op" data-op="divide" title="تقسیم">&divide;</button><button type="button" class="apx-bt-op" data-op="multiply" title="ضرب">&times;</button></span></div>' +
+            '<div class="bill-field apx-bt-f"><i class="fas fa-arrow-up-long bill-field-icon"></i><span class="apx-bt-lbl">مبلغ تبدیل‌شده</span>' +
+                '<input type="text" inputmode="decimal" autocomplete="off" id="apx-fx-b" class="apx-bt-num" placeholder="0">' +
+                '<span class="apx-bt-curtag" title="ارزِ همین بل">' + esc(to) + '</span></div>' +
+            '<div class="apx-bt-hint" id="apx-fx-hint"></div>';
+        var foot = '<button type="button" class="bill-btn-save" id="apx-fx-add"><i class="fas fa-plus"></i> افزودن به بل</button>' +
+            '<button type="button" class="bill-btn-cancel" data-apx-close data-close>بستن</button>';
+        var ov = openModal('تبدیل ارز', body, foot);
+        var A = $('apx-fx-a'), B = $('apx-fx-b'), Rt = $('apx-fx-r'), F = $('apx-fx-from');
+        var setOp = function (op) {
+            fxSt.op = op === 'divide' ? 'divide' : 'multiply';
+            ov.querySelectorAll('.apx-bt-op').forEach(function (b) { b.classList.toggle('is-on', b.getAttribute('data-op') === fxSt.op); });
+        };
+        var hint = function (src) {
+            var h = $('apx-fx-hint'); if (!h) return;
+            h.textContent = src === 'sys' ? 'نرخ از «نرخ روز»ِ سیستم گرفته شد؛ می‌توانید آن را تغییر دهید.'
+                : (src === 'none' ? 'نرخِ روز برای این ارز ثبت نشده؛ نرخ را خودتان بنویسید.' : '');
+        };
+        var recalc = function (which) {
+            var a = calc(A.value), b = calc(B.value), r = calc(Rt.value);
+            a = isNaN(a) ? 0 : a; b = isNaN(b) ? 0 : b; r = isNaN(r) ? 0 : r;
+            if (which === 'b') {
+                if (a > 0 && b > 0) Rt.value = String(R(fxSt.op === 'divide' ? a / b : b / a, 6));
+                else if (r > 0 && b > 0) A.value = String(R(fxSt.op === 'divide' ? b * r : b / r, 4));
+            } else if (a > 0 && r > 0) {
+                B.value = String(R(fxSt.op === 'divide' ? a / r : a * r, 2));
+            } else if (which === 'a' || which === 'r') { B.value = ''; }
+        };
+        var suggest = function () {
+            var f = F.value;
+            if (f === to) { Rt.value = '1'; setOp('multiply'); hint(''); recalc('r'); return; }
+            var r = sysRate(f, to);
+            if (r > 0) {
+                if (r >= 1) { Rt.value = String(R(r, 6)); setOp('multiply'); }
+                else { Rt.value = String(R(1 / r, 6)); setOp('divide'); }
+                hint('sys');
+            } else { Rt.value = ''; hint('none'); }
+            recalc('r');
+        };
+        wireCalc(ov, function (inp) { recalc(inp === B ? 'b' : 'a'); });
+        ov.querySelectorAll('.apx-bt-op').forEach(function (b) { b.addEventListener('click', function () { setOp(b.getAttribute('data-op')); recalc('r'); }); });
+        F.addEventListener('change', suggest);
+        suggest();
+        $('apx-fx-add').addEventListener('click', function () {
+            var a = calc(A.value), b = calc(B.value), r = calc(Rt.value);
+            if (isNaN(b) || !(b > 0)) { var fb = B.closest('.bill-field'); if (fb) fb.classList.add('apx-bt-bad'); toast('مبلغِ تبدیل‌شده خالی است', true); return; }
+            var f = F.value;
+            var opS = fxSt.op === 'divide' ? ' ÷ ' : ' × ';
+            var title = (a > 0) ? ('تبدیل ارز: ' + R(a, 4) + ' ' + f) : 'تبدیل ارز';
+            var det = (a > 0 && r > 0) ? (R(a, 4) + ' ' + f + opS + R(r, 6) + ' = ' + R(b, 2) + ' ' + to) : '';
+            closeModal();
+            window.apxBillNewRow(isP, { title: title, qty: 1, unit: 'عدد', price: R(b, 2), disc: 0, details: det });
+        });
+        setTimeout(function () { try { A.focus(); } catch (e) {} }, 60);
+    };
+
+    // ── «اسکن بارکد» ─────────────────────────────────────────────────────────
+    function findProduct(code) {
+        var q = toEn(code).trim().toLowerCase();
+        if (!q) return null;
+        var alts = [q];
+        if (/^0\d{12}$/.test(q)) alts.push(q.slice(1));          // UPC-A که به‌صورتِ EAN-13 خوانده شد
+        if (/^\d{12}$/.test(q)) alts.push('0' + q);
+        var list = (typeof db !== 'undefined' && db.getProducts) ? (db.getProducts() || []) : [];
+        for (var i = 0; i < list.length; i++) {
+            var p = list[i]; if (!p) continue;
+            var c1 = p.code ? toEn(p.code).trim().toLowerCase() : '', c2 = p.barcode ? toEn(p.barcode).trim().toLowerCase() : '';
+            if ((c1 && alts.indexOf(c1) !== -1) || (c2 && alts.indexOf(c2) !== -1)) return p;
+        }
+        return null;
+    }
+    // افزودنِ جنسِ پیداشده — عیناً مثلِ بارکدخوانِ کمپیوتر
+    function applyProduct(isP, p) {
+        var tb = bodyOf(isP); if (!tb || !p) return false;
+        var rows = Array.prototype.slice.call(tb.querySelectorAll(rowSel(isP)));
+        var hit = null;
+        rows.forEach(function (r) {
+            if (hit) return;
+            var h = r.querySelector(hidSel(isP));
+            if (h && String(h.value) === String(p.id) && (r.dataset.unitType || 'primary') === 'primary') hit = r;
+        });
+        if (hit) {
+            if (hit.classList.contains('ps-row') && window.PumpStation) {
+                var pq = hit.querySelector('.ps-qty');
+                if (pq) { pq.value = String((parseFloat(toEn(pq.value)) || 0) + 1); try { PumpStation.recalcRow(hit); } catch (e) {} }
+                return true;
+            }
+            var q = hit.querySelector(isP ? '.purchase-item-quantity' : '.item-quantity');
+            if (q) {
+                q.value = String((parseFloat(toEn(q.value)) || 0) + 1);
+                try { if (isP) updatePurchaseItemTotal(q); else updateItemTotal(q); } catch (e) {}
+            }
+            return true;
+        }
+        var row = null;
+        for (var i = rows.length - 1; i >= 0; i--) { if (isEmptyRow(rows[i], isP)) { row = rows[i]; break; } }
+        if (!row) { try { row = isP ? addPurchaseItem() : addSalesItem(); } catch (e) { row = null; } }
+        if (!row) return false;
+        if (row.classList.contains('ps-row') && window.PumpStation && PumpStation.setRowTank) {
+            try { PumpStation.setRowTank(row, p.id); PumpStation.recalcRow(row); } catch (e) { console.warn(e); }
+            return true;
+        }
+        var inp = row.querySelector('.product-search-input');
+        if (!inp || typeof handleProductSearchKey !== 'function') return false;
+        inp.dataset.matchId = String(p.id);
+        inp.dataset.matchName = p.name || '';
+        inp.dataset.matchSvc = '';
+        handleProductSearchKey({ key: 'Enter', preventDefault: function () {} }, inp, isP);
+        try { if (d.activeElement && d.activeElement.blur && isMobile()) d.activeElement.blur(); } catch (e) {}
+        return true;
+    }
+
+    // رمزگشای بارکد (EAN-13 / UPC-A / EAN-8 / CODE 128 / CODE 39) — بدونِ هیچ کتابخانهٔ بیرونی،
+    // برای دستگاه‌هایی که BarcodeDetector ندارند. روی چند خطِ افقیِ تصویر، هر دو جهت.
+    var DEC = (function () {
+        var Lw = ['3211', '2221', '2122', '1411', '1132', '1231', '1114', '1312', '1213', '3112'].map(function (s) { return s.split('').map(Number); });
+        var Gw = Lw.map(function (a) { return a.slice().reverse(); });
+        var PAR = ['LLLLLL', 'LLGLGG', 'LLGGLG', 'LLGGGL', 'LGLLGG', 'LGGLLG', 'LGGGLL', 'LGLGLG', 'LGLGGL', 'LGGLGL'];
+        var P128 = ['212222', '222122', '222221', '121223', '121322', '131222', '122213', '122312', '132212', '221213',
+            '221312', '231212', '112232', '122132', '122231', '113222', '123122', '123221', '223211', '221132',
+            '221231', '213212', '223112', '312131', '311222', '321122', '321221', '312212', '322112', '322211',
+            '212123', '212321', '232121', '111323', '131123', '131321', '112313', '132113', '132311', '211313',
+            '231113', '231311', '112133', '112331', '132131', '113123', '113321', '133121', '313121', '211331',
+            '231131', '213113', '213311', '213131', '311123', '311321', '331121', '312113', '312311', '332111',
+            '314111', '221411', '431111', '111224', '111422', '121124', '121421', '141122', '141221', '112214',
+            '112412', '122114', '122411', '142112', '142211', '241211', '221114', '413111', '241112', '134111',
+            '111242', '121142', '121241', '114212', '124112', '124211', '411212', '421112', '421211', '212141',
+            '214121', '412121', '111143', '111341', '131141', '114113', '114311', '411113', '411311', '113141',
+            '114131', '311141', '411131', '211412', '211214', '211232', '2331112'].map(function (s) { return s.split('').map(Number); });
+        var C39 = { '000110100': '0', '100100001': '1', '001100001': '2', '101100000': '3', '000110001': '4', '100110000': '5', '001110000': '6', '000100101': '7', '100100100': '8', '001100100': '9',
+            '100001001': 'A', '001001001': 'B', '101001000': 'C', '000011001': 'D', '100011000': 'E', '001011000': 'F', '000001101': 'G', '100001100': 'H', '001001100': 'I', '000011100': 'J',
+            '100000011': 'K', '001000011': 'L', '101000010': 'M', '000010011': 'N', '100010010': 'O', '001010010': 'P', '000000111': 'Q', '100000110': 'R', '001000110': 'S', '000010110': 'T',
+            '110000001': 'U', '011000001': 'V', '111000000': 'W', '010010001': 'X', '110010000': 'Y', '011010000': 'Z', '010000101': '-', '110000100': '.', '011000100': ' ', '010101000': '$',
+            '010100010': '/', '010001010': '+', '000101010': '%', '010010100': '*' };
+        function gs1ok(s) { var sum = 0; for (var i = 0; i < s.length - 1; i++) { var dd = +s.charAt(s.length - 2 - i); sum += (i % 2 === 0) ? dd * 3 : dd; } return (10 - sum % 10) % 10 === +s.charAt(s.length - 1); }
+        function match(runs, i, n, pats, mods) {
+            var tot = 0; for (var k = 0; k < n; k++) tot += runs[i + k];
+            if (!tot) return [-1, 99];
+            var sc = mods / tot, best = -1, bd = 99;
+            for (var p = 0; p < pats.length; p++) {
+                var pt = pats[p]; if (pt.length !== n) continue;
+                var dist = 0; for (var j = 0; j < n; j++) dist += Math.abs(runs[i + j] * sc - pt[j]);
+                if (dist < bd) { bd = dist; best = p; }
+            }
+            return [best, bd];
+        }
+        function quiet(runs, s, mw, k) { return s === 0 || runs[s - 1] >= k * mw; }
+        function guardOk(runs, i, n, mw) { for (var k = 0; k < n; k++) { var r = runs[i + k] / mw; if (r < 0.4 || r > 2.1) return false; } return true; }
+        function ean(runs, s) {   // runs[s] = نخستین میلهٔ تاریک
+            if (s + 59 <= runs.length) {
+                var tot = 0; for (var k = 0; k < 59; k++) tot += runs[s + k];
+                var mw = tot / 95;
+                if (quiet(runs, s, mw, 4) && guardOk(runs, s, 3, mw) && guardOk(runs, s + 27, 5, mw) && guardOk(runs, s + 56, 3, mw)) {
+                    var out = '', par = '', okk = true;
+                    for (var g = 0; g < 6 && okk; g++) {
+                        var mL = match(runs, s + 3 + g * 4, 4, Lw, 7), mG = match(runs, s + 3 + g * 4, 4, Gw, 7);
+                        var use = mL[1] <= mG[1] ? mL : mG;
+                        if (use[1] > 1.6) okk = false; else { out += use[0]; par += (use === mL ? 'L' : 'G'); }
+                    }
+                    for (var h = 0; h < 6 && okk; h++) {
+                        var mR = match(runs, s + 32 + h * 4, 4, Lw, 7);
+                        if (mR[1] > 1.6) okk = false; else out += mR[0];
+                    }
+                    if (okk) {
+                        var fd = PAR.indexOf(par);
+                        if (fd !== -1 && gs1ok(fd + out)) return String(fd) + out;
+                    }
+                }
+            }
+            if (s + 43 <= runs.length) {
+                var t8 = 0; for (var q = 0; q < 43; q++) t8 += runs[s + q];
+                var m8 = t8 / 67;
+                if (quiet(runs, s, m8, 4) && guardOk(runs, s, 3, m8) && guardOk(runs, s + 19, 5, m8) && guardOk(runs, s + 40, 3, m8)) {
+                    var o8 = '', ok8 = true;
+                    for (var a = 0; a < 4 && ok8; a++) { var x = match(runs, s + 3 + a * 4, 4, Lw, 7); if (x[1] > 1.6) ok8 = false; else o8 += x[0]; }
+                    for (var b = 0; b < 4 && ok8; b++) { var y = match(runs, s + 24 + b * 4, 4, Lw, 7); if (y[1] > 1.6) ok8 = false; else o8 += y[0]; }
+                    if (ok8 && gs1ok(o8)) return o8;
+                }
+            }
+            return null;
+        }
+        // CODE 128 با «فاصلهٔ لبه‌به‌لبه» (مجموعِ هر دو عنصرِ پیاپی) — در برابرِ پهن/باریک‌شدنِ چاپ و تارشدنِ عکس مقاوم است
+        var T128 = P128.map(function (p) { var t = []; for (var i = 0; i < p.length - 2; i++) t.push(p[i] + p[i + 1]); return t; });
+        function m128(runs, i, n, mods, lo, hi) {
+            var tot = 0; for (var k = 0; k < n; k++) tot += runs[i + k];
+            if (!tot) return [-1, 99];
+            var sc = mods / tot, tv = [];
+            for (var a = 0; a < n - 2; a++) tv.push((runs[i + a] + runs[i + a + 1]) * sc);
+            var best = -1, bd = 99;
+            for (var p = lo; p <= hi; p++) {
+                var T = T128[p]; if (T.length !== tv.length) continue;
+                var dist = 0; for (var j = 0; j < tv.length; j++) dist += Math.abs(tv[j] - T[j]);
+                if (dist < bd) { bd = dist; best = p; }
+            }
+            return [best, bd];
+        }
+        function c128(runs, s) {
+            var t0 = 0; for (var z = 0; z < 6 && s + z < runs.length; z++) t0 += runs[s + z];
+            if (!quiet(runs, s, t0 / 11, 5)) return null;
+            var st = m128(runs, s, 6, 11, 103, 105);
+            var st2 = m128(runs, s, 6, 11, 0, 105);
+            if (st2[0] !== st[0]) return null;
+            if (st[1] > 1.2) return null;
+            var vals = [st[0]], i = s + 6;
+            while (i + 6 <= runs.length) {
+                if (i + 7 <= runs.length) {
+                    var sp = m128(runs, i, 7, 13, 106, 106);
+                    var spx = m128(runs, i, 6, 11, 0, 105);
+                    if (sp[1] < 1.6 && !(spx[1] < sp[1] * 0.6)) {
+                        var chk = vals[0]; for (var v = 1; v < vals.length - 1; v++) chk += vals[v] * v;
+                        if (vals.length < 2 || chk % 103 !== vals[vals.length - 1]) return null;
+                        var set = vals[0] === 103 ? 'A' : (vals[0] === 104 ? 'B' : 'C'), txt = '';
+                        for (var u = 1; u < vals.length - 1; u++) {
+                            var c = vals[u];
+                            if (set === 'C') { if (c < 100) txt += (c < 10 ? '0' : '') + c; else if (c === 100) set = 'B'; else if (c === 101) set = 'A'; }
+                            else if (c === 99) set = 'C';
+                            else if (c === 100 && set === 'A') set = 'B';
+                            else if (c === 101 && set === 'B') set = 'A';
+                            else if (c < 96) txt += (set === 'A' && c >= 64) ? String.fromCharCode(c - 64) : String.fromCharCode(c + 32);
+                        }
+                        return txt || null;
+                    }
+                }
+                var m = m128(runs, i, 6, 11, 0, 105);
+                if (m[1] > 1.8) return null;
+                vals.push(m[0]); i += 6;
+                if (vals.length > 80) return null;
+            }
+            return null;
+        }
+        function c39(runs, s) {
+            var txt = '', i = s, n = 0;
+            while (i + 9 <= runs.length) {
+                var seg = runs.slice(i, i + 9), srt = seg.slice().sort(function (a, b) { return a - b; });
+                var thr = (srt[5] + srt[6]) / 2;     // سه پهن از نه
+                if (srt[6] < srt[5] * 1.6 || srt[5] > srt[0] * 1.9 || srt[8] > srt[6] * 1.9) return null;   // نسبتِ پهن/باریکِ نامعتبر
+                var key = seg.map(function (w) { return w > thr ? '1' : '0'; }).join('');
+                var ch = C39[key];
+                if (ch == null) return null;
+                if (n === 0 && ch !== '*') return null;
+                if (n === 0 && !quiet(runs, s, srt[0], 5)) return null;
+                if (n > 0 && ch === '*') return txt.length ? txt : null;
+                if (n > 0) txt += ch;
+                n++; i += 10;               // نه عنصر + فاصلهٔ بینِ حروف
+                if (n > 60) return null;
+            }
+            return null;
+        }
+        function runsOf(line) {
+            var n = line.length, mn = 255, mx = 0, i;
+            for (i = 0; i < n; i++) { if (line[i] < mn) mn = line[i]; if (line[i] > mx) mx = line[i]; }
+            if (mx - mn < 40) return null;
+            var thr = (mn + mx) / 2, runs = [], cur = line[0] < thr, len = 0, first = cur;
+            for (i = 0; i < n; i++) { var dk = line[i] < thr; if (dk === cur) len++; else { runs.push(len); cur = dk; len = 1; } }
+            runs.push(len);
+            return { runs: runs, firstDark: first };
+        }
+        function tryRuns(runs, firstDark) {
+            for (var s = firstDark ? 0 : 1; s < runs.length - 20; s += 2) {
+                var r = ean(runs, s) || c128(runs, s) || c39(runs, s);
+                if (r) return r;
+            }
+            return null;
+        }
+        function up(line, f) {     // بزرگ‌نماییِ خطی برای دقتِ زیرپیکسلیِ لبه‌ها
+            var n = line.length, out = new Uint8Array((n - 1) * f + 1);
+            for (var i = 0; i < n - 1; i++) for (var k = 0; k < f; k++) out[i * f + k] = (line[i] * (f - k) + line[i + 1] * k) / f;
+            out[out.length - 1] = line[n - 1];
+            return out;
+        }
+        function decodeLine(line) {
+            return decodeLine1(line) || (line.length < 2400 ? decodeLine1(up(line, 4)) : null);
+        }
+        function decodeLine1(line) {
+            var o = runsOf(line); if (!o) return null;
+            var r = tryRuns(o.runs, o.firstDark);
+            if (r) return r;
+            var rv = o.runs.slice().reverse();
+            var lastDark = (o.runs.length % 2 === 1) ? o.firstDark : !o.firstDark;
+            return tryRuns(rv, lastDark);
+        }
+        // gray: Uint8Array w×h ؛ rows: کدام خطوط
+        function decode(gray, w, h) {
+            var votes = {}, best = null, bv = 0;
+            for (var k = 0; k < 40; k++) {
+                var y = Math.round(h * (0.15 + 0.7 * ((k * 17) % 40) / 39));
+                var line = gray.subarray(y * w, y * w + w);
+                // هموارسازیِ سه‌نقطه‌ای
+                var sm = new Uint8Array(w);
+                for (var x = 0; x < w; x++) sm[x] = (line[Math.max(0, x - 1)] + 2 * line[x] + line[Math.min(w - 1, x + 1)]) >> 2;
+                var r = decodeLine(sm);
+                if (r) { votes[r] = (votes[r] || 0) + 1; if (votes[r] > bv) { bv = votes[r]; best = r; } if (bv >= 2) return best; }
+            }
+            return null;   // دست‌کم دو خطِ جدا باید یک نتیجه بدهند — جلوی خواندنِ اشتباه گرفته می‌شود
+        }
+        return { decode: decode, decodeLine: decodeLine };
+    })();
+    window.__apxBarcodeDecoder = DEC;   // برای آزمایش
+
+    function grayFrom(src, sw, sh, maxW) {
+        var w = Math.min(maxW || 960, sw), h = Math.round(sh * w / sw);
+        var cv = d.createElement('canvas'); cv.width = w; cv.height = h;
+        var cx = cv.getContext('2d', { willReadFrequently: true });
+        cx.drawImage(src, 0, 0, w, h);
+        var px = cx.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
+        for (var i = 0, j = 0; i < g.length; i++, j += 4) g[i] = (px[j] * 77 + px[j + 1] * 150 + px[j + 2] * 29) >> 8;
+        return { g: g, w: w, h: h, cv: cv };
+    }
+    var detector = null;
+    function getDetector() {
+        if (detector !== null) return detector;
+        detector = false;
+        try {
+            if ('BarcodeDetector' in window) {
+                try { detector = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'qr_code'] }); }
+                catch (e) { detector = new window.BarcodeDetector(); }
+            }
+        } catch (e) { detector = false; }
+        return detector;
+    }
+    function detectIn(src, sw, sh) {
+        var det = getDetector();
+        var js = function () {
+            try {
+                var a = grayFrom(src, sw, sh, 960); var r = DEC.decode(a.g, a.w, a.h);
+                if (!r && sw > 1400) { var b = grayFrom(src, sw, sh, 1600); r = DEC.decode(b.g, b.w, b.h); }
+                return r;
+            } catch (e) { return null; }
+        };
+        if (det) {
+            return det.detect(src).then(function (list) {
+                var v = list && list[0] && (list[0].rawValue || '');
+                return v || js();
+            }).catch(function () { return js(); });
+        }
+        return Promise.resolve(js());
+    }
+
+    var cam = { stream: null, raf: 0, busy: false, lastCode: '', lastAt: 0, isP: false };
+    function stopCam() {
+        try { if (cam.raf) clearTimeout(cam.raf); } catch (e) {}
+        cam.raf = 0;
+        try { if (cam.stream) cam.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+        cam.stream = null;
+    }
+    function status(msg, cls) { var s = $('apx-sc-status'); if (s) { s.textContent = msg; s.className = 'apx-bt-status' + (cls ? ' ' + cls : ''); } }
+    function beep() {
+        try { if (navigator.vibrate) navigator.vibrate(60); } catch (e) {}
+        try {
+            var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+            var ac = beep.ac || (beep.ac = new AC()); var o = ac.createOscillator(), g = ac.createGain();
+            o.frequency.value = 1350; g.gain.value = 0.08; o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.09);
+        } catch (e) {}
+    }
+    function gotCode(code) {
+        code = toEn(code).trim();
+        if (!code) return false;
+        var now = Date.now();
+        if (code === cam.lastCode && now - cam.lastAt < 2200) return false;
+        cam.lastCode = code; cam.lastAt = now;
+        var p = findProduct(code);
+        if (!p) { status('بارکد ' + code + ' در لیستِ اجناس پیدا نشد', 'err'); return false; }
+        var ok = applyProduct(cam.isP, p);
+        if (ok) { beep(); status('✓ «' + (p.name || '') + '» به بل افزوده شد — بارکدِ بعدی را نشان دهید', 'ok'); toast('«' + (p.name || '') + '» افزوده شد'); }
+        else status('افزودنِ «' + (p.name || '') + '» ممکن نشد', 'err');
+        return ok;
+    }
+    function loop() {
+        var v = $('apx-sc-video');
+        if (!v || !cam.stream) return;
+        if (!cam.busy && v.readyState >= 2 && v.videoWidth) {
+            cam.busy = true;
+            detectIn(v, v.videoWidth, v.videoHeight).then(function (code) { cam.busy = false; if (code) gotCode(code); })
+                .catch(function () { cam.busy = false; });
+        }
+        cam.raf = setTimeout(loop, 220);
+    }
+    function camOff(msg) {
+        var box = $('apx-sc-cam'); if (!box) return;
+        var off = box.querySelector('.apx-bt-camoff');
+        if (!off) { off = d.createElement('div'); off.className = 'apx-bt-camoff'; box.appendChild(off); }
+        off.innerHTML = '<i class="fas fa-camera"></i><div>' + esc(msg) + '</div>';
+        var fr = box.querySelector('.apx-bt-frame'), ln = box.querySelector('.apx-bt-line');
+        if (fr) fr.style.display = 'none'; if (ln) ln.style.display = 'none';
+    }
+    function startCam() {
+        var v = $('apx-sc-video'); if (!v) return;
+        if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) || !window.isSecureContext) {
+            camOff('کمرهٔ زنده در این دستگاه در دسترس نیست. با دکمهٔ «عکس از بارکد» از بارکد عکس بگیرید.');
+            return;
+        }
+        status('در انتظارِ اجازهٔ کمره…');
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false })
+            .then(function (s) {
+                if (!$('apx-sc-video')) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
+                cam.stream = s;
+                v.srcObject = s;
+                v.setAttribute('playsinline', ''); v.muted = true;
+                var p = v.play(); if (p && p.catch) p.catch(function () {});
+                status('بارکد را داخلِ کادر بگیرید');
+                loop();
+            })
+            .catch(function (err) {
+                var nm = err && err.name;
+                var nat = false; try { nat = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()); } catch (e) {}
+                if (nat && (nm === 'NotAllowedError' || nm === 'SecurityError')) {
+                    camOff('دکمهٔ «عکس از بارکد» را بزنید؛ کمرهٔ گوشی باز می‌شود و پس از گرفتنِ عکس، جنس خودکار به بل افزوده می‌شود.');
+                    status(''); return;
+                }
+                camOff(nm === 'NotAllowedError' || nm === 'SecurityError'
+                    ? 'اجازهٔ کمره داده نشد. برای اسکنِ زنده، اجازهٔ کمره را برای اپ/مرورگر روشن کنید؛ یا با دکمهٔ «عکس از بارکد» از بارکد عکس بگیرید.'
+                    : (nm === 'NotFoundError' ? 'کمره‌ای پیدا نشد. در کمپیوتر از بارکدخوان استفاده کنید؛ یا از بارکد عکس بگیرید.'
+                        : 'کمره باز نشد. با دکمهٔ «عکس از بارکد» از بارکد عکس بگیرید.'));
+                status('');
+            });
+    }
+    function fromPhoto(file) {
+        if (!file) return;
+        status('در حالِ خواندنِ عکس…');
+        var url = URL.createObjectURL(file);
+        var img = new Image();
+        img.onload = function () {
+            detectIn(img, img.naturalWidth, img.naturalHeight).then(function (code) {
+                URL.revokeObjectURL(url);
+                if (code) { cam.lastCode = ''; gotCode(code); }
+                else status('بارکد در عکس خوانده نشد؛ دوباره و نزدیک‌تر (روشن و بدونِ لرزش) عکس بگیرید', 'err');
+            });
+        };
+        img.onerror = function () { URL.revokeObjectURL(url); status('عکس باز نشد', 'err'); };
+        img.src = url;
+    }
+    window.apxBillScan = function (isP) {
+        isP = !!isP;
+        cam.isP = isP; cam.lastCode = ''; cam.lastAt = 0;
+        var body =
+            '<div class="apx-bt-cam" id="apx-sc-cam"><video id="apx-sc-video" playsinline muted autoplay></video>' +
+                '<div class="apx-bt-frame"></div><div class="apx-bt-line"></div></div>' +
+            '<div class="apx-bt-status" id="apx-sc-status"></div>' +
+            '<div class="apx-bt-btnrow">' +
+                '<button type="button" class="bill-btn-cancel" id="apx-sc-photo"><i class="fas fa-camera"></i> عکس از بارکد</button>' +
+            '</div>' +
+            '<input type="file" id="apx-sc-file" accept="image/*" capture="environment" style="display:none">' +
+            '<div class="apx-bt-hint">بارکدِ هر جنس را جلوی کمره بگیرید؛ جنس خودکار به لیستِ بل افزوده می‌شود و اگر از قبل در بل باشد یک عدد به تعدادش اضافه می‌شود.</div>';
+        var foot = '<button type="button" class="bill-btn-save" data-apx-close data-close><i class="fas fa-check"></i> تمام</button>';
+        openModal('اسکن بارکد', body, foot);
+        $('apx-sc-photo').addEventListener('click', function () { var f = $('apx-sc-file'); if (f) { f.value = ''; f.click(); } });
+        $('apx-sc-file').addEventListener('change', function () { fromPhoto(this.files && this.files[0]); });
+        startCam();
+    };
+
+    // بستنِ پنجره: پیش از «تاییدِ خروج از فرم» (که روی هر .btn-back-header می‌نشیند) گرفته می‌شود،
+    // تا بستنِ همین پنجرهٔ کوچک از بلِ باز بیرون نبرد. دکمهٔ «برگشتِ» اندروید هم همین دکمه را می‌زند.
+    window.addEventListener('click', function (e) {
+        var t = e.target, b = t && t.closest ? t.closest('#apx-bt-modal [data-apx-close]') : null;
+        if (!b) return;
+        e.preventDefault(); e.stopImmediatePropagation(); e.stopPropagation();
+        closeModal();
+    }, true);
+
+    // ── آغاز ──
+    function init() {
+        css();
+        injectPills();
+        wrapEdit();
+    }
+    if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', init); else init();
+    setTimeout(function () { injectPills(); wrapEdit(); }, 1500);
+    d.addEventListener('visibilitychange', function () { if (d.hidden) stopCam(); });
+})();

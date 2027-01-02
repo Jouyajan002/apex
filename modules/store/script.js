@@ -5571,7 +5571,10 @@ function savePurchase() {
         var _secFactor = parseFloat(row.dataset.secondaryFactor) || 0;
         
         if (productId && productId !== 'new' && quantity > 0 && price > 0) {
-            var _purItm = { productId: parseInt(productId), productName, quantity, unit, price, discount, total, unitType: _unitType, secondaryFactor: _secFactor };
+            // (2.1.44) «سطر جدید»ِ بل (SVC-X…) مثلِ خدمت ذخیره می‌شود: شناسهٔ متنی + isService — موجودیِ گدام تغییر نمی‌کند
+            var _apxAdhocP = /^SVC-X/.test(String(productId));
+            var _purItm = { productId: _apxAdhocP ? String(productId) : parseInt(productId), productName, quantity, unit, price, discount, total, unitType: _unitType, secondaryFactor: _secFactor };
+            if (_apxAdhocP) _purItm.isService = true;
             // جزئیاتِ بل برای این قلم = «جزئیات در بل»ِ خودِ جنس؛ در خودِ بل ماندگار می‌شود
             var _dp = _prodsAtPurchase.find(function (p) { return p.id == parseInt(productId); });
             if (_dp && _dp.description && String(_dp.description).trim()) _purItm.details = String(_dp.description).trim();
@@ -27591,7 +27594,7 @@ function handleProductSearch(input, isPurchase) {
                     + '</strong>'
                     + name.substring(matchIdx + userTypedLower.length);
             }
-            const codeStr = p.code ? '<span style="color:#94a3b8;font-size:10.5px;margin-right:6px;">' + p.code + '</span>' : '';
+            const codeStr = p.code ? '<span class="apx-psr-code" style="color:#94a3b8;font-size:10.5px;margin-right:6px;">' + p.code + '</span>' : '';
             const stockStr = (p.stock !== undefined && p.stock !== null)
                 ? '<span style="color:#64748b;font-size:10.5px;margin-right:auto;white-space:nowrap;">' + (typeof _formatQtyWithUnits==='function' ? _formatQtyWithUnits(p.stock, p) : ((p.stock || 0) + ' ' + (p.unit || 'عدد'))) + '</span>'
                 : '';
