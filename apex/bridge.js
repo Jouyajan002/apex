@@ -1559,7 +1559,7 @@
             try { if (A.OTA) A.OTA.confirm(); } catch (e) {}
             setTimeout(function () {
                 var sent = +(rget(P + 'diag_sent') || 0);
-                var imp = APEX_DIAG.all().some(function (x) { return x.t > sent && /^(abrupt_end|init_fail|native_submit|heal_fail|logout|after_logout|logout_loop|ho_run|ho_switch|ho_drop|ho_fail|ho_force|ota_check)$/.test(x.ev); });
+                var imp = APEX_DIAG.all().some(function (x) { return x.t > sent && /^(abrupt_end|init_fail|native_submit|heal_fail|logout|after_logout|logout_loop|ho_run|ho_switch|ho_drop|ho_fail|ho_force|ota_check|ota_mirror)$/.test(x.ev); });
                 if (imp) APEX_DIAG.upload();
             }, 10000);
         } catch (e) {}
@@ -1577,16 +1577,56 @@
                 if (NATIVE && (_inflight || (_retry && _retry.n))) _force = true;
                 if (_force) rset(P + 'ota_force_at', String(Date.now()));
                 var _tries = 0;
+                // (core 2.1.22) آینهٔ بروزرسانی: اگر github.io در دسترس نبود یا جواب نداد (در برخی شبکه‌ها
+                //  بارها «Failed to fetch» دیده شد)، همان بسته‌ها از آینهٔ سرورِ اپیکس گرفته می‌شوند. برنامه هر
+                //  بسته را مثلِ همیشه با sha256 و امضای خودش می‌سنجد؛ بستهٔ بی‌امضا هرگز ذخیره یا اجرا نمی‌شود.
+                //  درخواستِ manifest بیش از ۲۵ ثانیه منتظر نمی‌ماند تا بروزرسانی گیر نکند.
+                var _OTA_MIRROR = 'https://osddigmzfrxiryzerlro.supabase.co/storage/v1/object/public/apex-ota/';
+                var _otaWB = (function () { try { var C = window.APEX_CONFIG || {}; if (C.ENV === 'test') return ''; var w = String(C.WEB_BASE || '').replace(/\/?$/, '/'); return w === 'https://jouyajan002.github.io/apex/' ? w : ''; } catch (e) { return ''; } })();
+                var _otaFetch = function (mirror, fn) {
+                    var of = window.fetch;
+                    if (!_otaWB || typeof of !== 'function') return mirror ? Promise.resolve(null) : Promise.resolve().then(fn);
+                    var wrap = function (u, o) {
+                        try {
+                            var s = typeof u === 'string' ? u : '';
+                            if (s && s.indexOf(_otaWB + 'bundles/') === 0) {
+                                var man = s.indexOf(_otaWB + 'bundles/manifest.json') === 0;
+                                if (mirror) s = _OTA_MIRROR + s.slice(_otaWB.length);
+                                var o2 = {}, k, ac = window.AbortController ? new AbortController() : null, tm = null;
+                                for (k in (o || {})) o2[k] = o[k];
+                                if (ac) { o2.signal = ac.signal; tm = setTimeout(function () { try { ac.abort(); } catch (e) {} }, man ? 25000 : 900000); }
+                                return of.call(window, s, o2).then(function (r) { if (tm) clearTimeout(tm); return r; }, function (e) { if (tm) clearTimeout(tm); throw e; });
+                            }
+                        } catch (e) {}
+                        return of.apply(window, arguments);
+                    };
+                    window.fetch = wrap;
+                    var done = function () { if (window.fetch === wrap) window.fetch = of; };
+                    return Promise.resolve().then(fn).then(function (r) { done(); return r; }, function (e) { done(); throw e; });
+                };
+                var _otaCheck = function (ids, opt) {
+                    return _otaFetch(false, function () { return A.OTA.check(ids, opt); }).then(function (r) {
+                        var failed = (r && r.error) || (Array.isArray(r) && r.some(function (x) { return String(x).charAt(0) === '✗'; }));
+                        if (!failed || !_otaWB) return r;
+                        return _otaFetch(true, function () { return A.OTA.check(ids, { force: true }); }).then(function (m) {
+                            try { APEX_DIAG.log('ota_mirror', { r: Array.isArray(m) ? m.slice(0, 8) : m }); } catch (e) {}
+                            if (!Array.isArray(m)) return r;
+                            var ok1 = Array.isArray(r) ? r.filter(function (x) { return String(x).charAt(0) !== '✗'; }) : [];
+                            return ok1.concat(m.map(function (x) { return String(x).charAt(0) === '✗' ? String(x).replace('✗ ', '✗ mirror ') : x + ' (mirror)'; }));
+                        }, function () { return r; });
+                    });
+                };
+                try { A.otaCheck = _otaCheck; } catch (e) {}   // برای پشتیبانی/آزمون: همان بررسی با آینه
                 var _run = function (forced) {
                     if (!(A.OTA && NATIVE)) return;
                     rset(P + 'ota_inflight', String(Date.now()));
                     var _opt = forced ? { force: true } : undefined, _all = [];
-                    A.OTA.check([MOD, 'core'], _opt).then(function (r1) {
+                    _otaCheck([MOD, 'core'], _opt).then(function (r1) {
                         if (r1 && r1.skipped) return r1;
                         if (Array.isArray(r1)) _all = _all.concat(r1);
                         if (r1 && r1.error) _all.push('✗ manifest: ' + r1.error);
                         if (!_others.length) return _all;
-                        return A.OTA.check(_others, { force: true }).then(function (r2) {
+                        return _otaCheck(_others, { force: true }).then(function (r2) {
                             if (Array.isArray(r2)) _all = _all.concat(r2);
                             if (r2 && r2.error) _all.push('✗ manifest: ' + r2.error);
                             return _all;

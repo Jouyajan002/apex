@@ -144,3 +144,11 @@ jobs:
       - name: انتشار در Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+      # آینهٔ بسته‌ها روی سرورِ اپیکس (Supabase Storage) — برای دستگاه‌هایی که به github.io نمی‌رسند.
+      # فقط با همان کلیدِ امضا؛ برنامه‌ها هر بسته را با امضای خودش می‌سنجند. خطای آینه انتشار را متوقف نمی‌کند.
+      - name: آینهٔ بروزرسانیِ مستقیم
+        continue-on-error: true
+        env:
+          APEX_OTA_PRIVATE_JWK: ${{ secrets.APEX_OTA_PRIVATE_JWK }}
+        run: node tools/mirror-bundles.js --dir dist/bundles
